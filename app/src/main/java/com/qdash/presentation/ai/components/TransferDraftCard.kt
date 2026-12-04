@@ -47,13 +47,18 @@ fun TransferDraftCard(
     
     val isInteractable = !message.isTransferConfirmed && !message.isTransferCancelled
     
+    val cardBg = if (com.qdash.ui.theme.LocalIsDarkTheme.current) {
+        com.qdash.ui.theme.ElevatedSurfaceDark
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
     Card(
-        modifier = modifier
-            .widthIn(max = 300.dp)
-            .fillMaxWidth()
-            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), shape = RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
             Text(
@@ -74,7 +79,7 @@ fun TransferDraftCard(
                         val parsed = amountText.toDoubleOrNull()
                         if (parsed != null) onUpdateField(DraftField.TRANSFER_AMOUNT, parsed)
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     suffix = { Text("دج", fontSize = 11.sp, color = TextGray) },
                     singleLine = true,
@@ -175,7 +180,7 @@ fun TransferDraftCard(
                         noteText = raw
                         onUpdateField(DraftField.TRANSFER_NOTE, raw)
                     },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     textStyle = MaterialTheme.typography.bodySmall,
                     placeholder = { Text("أضف ملاحظة...", fontSize = 11.sp, color = TextGray) },
                     singleLine = true,

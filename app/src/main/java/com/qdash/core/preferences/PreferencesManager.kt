@@ -68,6 +68,23 @@ class PreferencesManager(context: Context) {
         get() = mainPrefs.getBoolean("hide_decimals_enabled", false)
         set(value) = mainPrefs.edit().putBoolean("hide_decimals_enabled", value).apply()
 
+    var screenPrivacyEnabled: Boolean
+        get() = mainPrefs.getBoolean("screen_privacy_enabled", false)
+        set(value) = mainPrefs.edit().putBoolean("screen_privacy_enabled", value).apply()
+
+    var appPinHash: String?
+        get() = mainPrefs.getString("app_pin_hash", null)
+        set(value) {
+            if (value.isNullOrBlank()) {
+                mainPrefs.edit().remove("app_pin_hash").apply()
+            } else {
+                mainPrefs.edit().putString("app_pin_hash", value).apply()
+            }
+        }
+
+    val isAppLockEnabled: Boolean
+        get() = !appPinHash.isNullOrBlank()
+
     var lastBackupDate: String
         get() = mainPrefs.getString("last_backup_date", "غير متوفر") ?: "غير متوفر"
         set(value) = mainPrefs.edit().putString("last_backup_date", value).apply()

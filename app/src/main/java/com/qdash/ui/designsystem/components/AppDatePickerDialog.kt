@@ -1,4 +1,4 @@
-package com.qdash.ui.designsystem.components
+﻿package com.qdash.ui.designsystem.components
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -63,7 +63,7 @@ fun AppDatePickerDialog(
                 if (state) 0f else 25f
             }
 
-            val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+            val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
             val dialogBgColor = if (isDark) ColorTokens.ElevatedSurfaceDark else ColorTokens.SurfaceLight
             val dividerColor = if (isDark) ColorTokens.DividerDark else ColorTokens.BorderLight
 

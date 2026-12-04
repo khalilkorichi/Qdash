@@ -41,6 +41,17 @@ fun FinTrackApp(
 
     // Adjust status bar and navigation bar system icons based on light/dark mode
     val context = LocalContext.current
+    LaunchedEffect(settingsUiState.isScreenPrivacyEnabled) {
+        val activity = context as? ComponentActivity
+        if (settingsUiState.isScreenPrivacyEnabled) {
+            activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    var isUnlocked by remember { mutableStateOf(!settingsUiState.isAppLockEnabled) }
+
     LaunchedEffect(isDarkTheme) {
         val activity = context as? ComponentActivity
         activity?.enableEdgeToEdge(
@@ -67,15 +78,22 @@ fun FinTrackApp(
         CompositionLocalProvider(
             LocalLayoutDirection provides LayoutDirection.Rtl
         ) {
-            FinTrackAppShell(
-                container = container,
-                factory = factory,
-                settingsViewModel = settingsViewModel,
-                startDestination = startDestination,
-                isFirstLaunch = isFirstLaunch,
-                pendingDeepLinkRoute = pendingDeepLinkRoute,
-                onDeepLinkConsumed = onDeepLinkConsumed
-            )
+            if (settingsUiState.isAppLockEnabled && !isUnlocked && !isFirstLaunch) {
+                PinLockOverlay(
+                    onVerifyPin = { pin -> settingsViewModel.verifyAppPin(pin) },
+                    onUnlocked = { isUnlocked = true }
+                )
+            } else {
+                FinTrackAppShell(
+                    container = container,
+                    factory = factory,
+                    settingsViewModel = settingsViewModel,
+                    startDestination = startDestination,
+                    isFirstLaunch = isFirstLaunch,
+                    pendingDeepLinkRoute = pendingDeepLinkRoute,
+                    onDeepLinkConsumed = onDeepLinkConsumed
+                )
+            }
         }
     }
 }

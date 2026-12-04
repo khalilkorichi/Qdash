@@ -51,15 +51,17 @@ fun TransactionDraftCard(
 
     val isInteractable = !message.isConfirmed && !message.isCancelled
 
+    val cardBg = if (com.qdash.ui.theme.LocalIsDarkTheme.current) {
+        com.qdash.ui.theme.ElevatedSurfaceDark
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
     Card(
-        modifier = modifier
-            .widthIn(max = 300.dp)
-            .fillMaxWidth()
-            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), shape = RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = cardBg),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
     ) {
         Column(modifier = Modifier.padding(12.dp)) {
@@ -86,9 +88,7 @@ fun TransactionDraftCard(
                         val parsed = amountText.toDoubleOrNull()
                         if (parsed != null) onUpdateDraftField?.invoke(DraftField.AMOUNT, parsed)
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Bold
                     ),
@@ -322,9 +322,7 @@ fun TransactionDraftCard(
                         noteText = raw
                         onUpdateDraftField?.invoke(DraftField.NOTE, raw)
                     },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(52.dp),
+                    modifier = Modifier.fillMaxWidth(),
                     textStyle = MaterialTheme.typography.bodySmall,
                     placeholder = { Text("أضف ملاحظة...", fontSize = 12.sp, color = TextGray) },
                     singleLine = true,

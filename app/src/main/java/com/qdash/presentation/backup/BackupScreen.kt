@@ -1,4 +1,4 @@
-package com.qdash.presentation.backup
+﻿package com.qdash.presentation.backup
 
 import android.content.Intent
 import android.widget.Toast
@@ -159,7 +159,7 @@ fun BackupScreen(
         },
         modifier = Modifier.fillMaxSize()
     ) { paddingValues ->
-        val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+        val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
         val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
         val infoBannerBg = if (isDark) primaryColor.copy(alpha = 0.12f) else Color(0xFFF8F8F6)
         val infoBannerBorder = if (isDark) primaryColor.copy(alpha = 0.0f) else ColorTokens.BorderLight

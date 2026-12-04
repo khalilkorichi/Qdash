@@ -10,6 +10,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qdash.ui.designsystem.components.AppBottomSheet
 import com.qdash.ui.designsystem.components.AppDatePickerDialog
 import com.qdash.core.utils.AmountConversionEngine
 import com.qdash.core.utils.FormatterUtils
@@ -49,34 +50,33 @@ fun AdvancedFiltersBottomSheet(
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val filterSheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var tempMinAmount by remember { mutableStateOf(filterMinAmount?.toString() ?: "") }
-    var tempStartDate by remember { mutableStateOf(filterStartDate) }
-    var tempEndDate by remember { mutableStateOf(filterEndDate) }
+    var tempMinAmount by remember(filterMinAmount) {
+        mutableStateOf(
+            filterMinAmount?.let {
+                val stripped = java.math.BigDecimal.valueOf(it).stripTrailingZeros()
+                if (stripped.scale() <= 0) stripped.toBigInteger().toString() else stripped.toPlainString()
+            } ?: ""
+        )
+    }
+    var tempStartDate by remember(filterStartDate) { mutableStateOf(filterStartDate) }
+    var tempEndDate by remember(filterEndDate) { mutableStateOf(filterEndDate) }
 
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showEndDatePicker by remember { mutableStateOf(false) }
 
-    ModalBottomSheet(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = filterSheetState,
-        containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        title = "تصفية متقدمة للمعاملات",
+        subtitle = "خصّص العرض حسب الحد الأدنى للمبلغ أو نطاق التاريخ",
         modifier = modifier
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(24.dp)
-                .navigationBarsPadding(),
+                .padding(horizontal = 24.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                text = "تصفية متقدمة للمعاملات",
-                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.Bold),
-                color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Start,
-                modifier = Modifier.fillMaxWidth()
-            )
 
             // 1. Min Amount Filter
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

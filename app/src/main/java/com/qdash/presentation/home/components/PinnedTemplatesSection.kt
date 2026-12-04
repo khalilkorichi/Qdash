@@ -30,6 +30,7 @@ fun PinnedTemplatesSection(
     pinnedTemplates: List<TransactionTemplate>,
     onManageTemplatesClick: () -> Unit,
     onTemplateSelect: (transactionType: String, jsonDraft: String) -> Unit,
+    showBalances: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
@@ -121,7 +122,7 @@ fun PinnedTemplatesSection(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             Text(
-                                text = FormatterUtils.formatCurrency(template.amount),
+                                text = if (showBalances) FormatterUtils.formatCurrency(template.amount) else "•••• دج",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = typeAccentColor
                             )

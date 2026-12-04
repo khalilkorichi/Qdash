@@ -26,7 +26,8 @@ data class SubscriptionsUiState(
 class SubscriptionsViewModel(
     private val subscriptionRepository: SubscriptionRepository,
     private val accountRepository: AccountRepository,
-    private val categoryRepository: CategoryRepository? = null
+    private val categoryRepository: CategoryRepository? = null,
+    private val transactionRepository: TransactionRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(SubscriptionsUiState())
@@ -158,6 +159,59 @@ class SubscriptionsViewModel(
         viewModelScope.launch {
             subscriptionRepository.updateSubscription(subscription.copy(isActive = active))
         }
+    }
+
+    /**
+     * Marks a subscription as paid:
+     * 1) Inserts an EXPENSE transaction (which atomically adjusts account balance & daily aggregates)
+     * 2) Advances [Subscription.nextBillingDate] to the next billing cycle
+     */
+    fun markSubscriptionAsPaid(
+        subscription: Subscription,
+        onComplete: (Boolean, String) -> Unit = { _, _ -> }
+    ) {
+        viewModelScope.launch {
+            val txRepo = transactionRepository
+            if (txRepo == null) {
+                onComplete(false, "تعذر الوصول إلى سجل المعاملات لتسجيل الدفعة.")
+                return@launch
+            }
+            try {
+                val now = System.currentTimeMillis()
+                val resolvedCategoryId = resolveValidCategoryId(subscription.categoryId)
+                val expenseTx = Transaction(
+                    amount = subscription.amount,
+                    type = TransactionType.EXPENSE,
+                    categoryId = resolvedCategoryId,
+                    accountId = subscription.accountId,
+                    note = "تسديد اشتراك: ${subscription.name}",
+                    date = now,
+                    isRecurring = true,
+                    recurringPeriod = subscription.billingCycle,
+                    occurredAt = now
+                )
+                txRepo.insertTransaction(expenseTx)
+
+                val nextDate = calculateNextBillingDate(subscription.nextBillingDate, subscription.billingCycle)
+                subscriptionRepository.updateSubscription(subscription.copy(nextBillingDate = nextDate))
+                onComplete(true, "تم تسديد «${subscription.name}» وخصم المبلغ وتحديث موعد التجديد القادم.")
+            } catch (e: Exception) {
+                val msg = e.localizedMessage ?: "حدث خطأ أثناء تسجيل تسديد الاشتراك."
+                _uiState.update { it.copy(error = msg) }
+                onComplete(false, msg)
+            }
+        }
+    }
+
+    private fun calculateNextBillingDate(currentBillingDate: Long, billingCycle: String): Long {
+        val baseTime = if (currentBillingDate > 0L) currentBillingDate else System.currentTimeMillis()
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = baseTime }
+        when (billingCycle.uppercase(Locale.US)) {
+            "YEARLY" -> cal.add(java.util.Calendar.YEAR, 1)
+            "WEEKLY" -> cal.add(java.util.Calendar.DAY_OF_YEAR, 7)
+            else -> cal.add(java.util.Calendar.MONTH, 1)
+        }
+        return cal.timeInMillis
     }
 
     private suspend fun resolveValidCategoryId(preferredCategoryId: Long): Long {

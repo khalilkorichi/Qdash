@@ -141,11 +141,21 @@ object HomeDashboardCalculator {
             }
             "MONTH" -> {
                 val fmt = SimpleDateFormat("dd", Locale("ar"))
-                val nowMs = System.currentTimeMillis()
+                val todayEnd = Calendar.getInstance().apply {
+                    set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
+                    set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
+                }.timeInMillis
                 val oneDayMs = 24 * 60 * 60 * 1000L
-                for (i in 29 downTo 0 step 5) {
-                    val target = nowMs - i * oneDayMs; val start = target - 5 * oneDayMs
-                    points.add(ExpenseTrendPoint(fmt.format(java.util.Date(target)), expenses.filter { it.date in start..target }.sumOf { it.amount }))
+                val bucketSpanMs = 5L * oneDayMs
+                for (bucket in 5 downTo 0) {
+                    val bucketEnd = todayEnd - bucket * bucketSpanMs
+                    val bucketStart = bucketEnd - bucketSpanMs + 1L
+                    points.add(
+                        ExpenseTrendPoint(
+                            fmt.format(java.util.Date(bucketEnd)),
+                            expenses.filter { it.date in bucketStart..bucketEnd }.sumOf { it.amount }
+                        )
+                    )
                 }
             }
             "YEAR" -> {

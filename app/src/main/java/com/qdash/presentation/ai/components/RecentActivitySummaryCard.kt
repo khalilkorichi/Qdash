@@ -1,11 +1,9 @@
 package com.qdash.presentation.ai.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
@@ -13,14 +11,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.RecentActivitySummary
 import com.qdash.domain.model.Transaction
 import com.qdash.domain.model.TransactionType
-import com.qdash.core.utils.FormatterUtils
 import com.qdash.ui.designsystem.components.AppCircleIconButton
+import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.theme.TextGray
 
 @Composable
@@ -31,74 +30,83 @@ fun RecentActivitySummaryCard(
     onEditClick: ((String, Transaction) -> Unit)?,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    AiSmartCardShell(
+        title = "آخر الحركات المالية",
+        subtitle = if (summary.transactions.isEmpty()) "لا توجد عمليات مسجلة" else "${summary.transactions.size} عمليات أخيرة",
+        icon = Icons.Default.History,
+        accentColor = MaterialTheme.colorScheme.primary,
         modifier = modifier
-            .widthIn(max = 300.dp)
-            .fillMaxWidth()
-            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), shape = RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        if (summary.transactions.isEmpty()) {
             Text(
-                text = "📊 آخر الحركات المالية",
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary
+                text = "لا توجد حركات مالية مسجلة مؤخراً.",
+                style = MaterialTheme.typography.bodySmall,
+                color = TextGray
             )
-            Spacer(modifier = Modifier.height(8.dp))
-            if (summary.transactions.isEmpty()) {
-                Text("لا توجد حركات مالية مؤخراً.", fontSize = 11.sp, color = TextGray)
-            } else {
-                summary.transactions.forEach { tx ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            val typeEmoji = when (tx.type) {
-                                TransactionType.EXPENSE -> "🔴"
-                                TransactionType.INCOME -> "🟢"
-                                TransactionType.TRANSFER -> "🔵"
-                            }
-                            Text(
-                                text = "$typeEmoji ${tx.note ?: "عملية مالية"}",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1
-                            )
-                            Text(
-                                text = FormatterUtils.formatCurrency(tx.amount),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = TextGray
-                            )
-                        }
-                        
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            AppCircleIconButton(
-                                icon = Icons.Default.Edit,
-                                contentDescription = "تعديل",
-                                tint = MaterialTheme.colorScheme.primary,
-                                containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                                size = 30.dp,
-                                iconSize = 15.dp,
-                                onClick = { onEditClick?.invoke(messageId, tx) }
-                            )
-                            AppCircleIconButton(
-                                icon = Icons.Default.Refresh,
-                                contentDescription = "تكرار",
-                                tint = Color(0xFF22C55E),
-                                containerColor = Color(0xFF22C55E).copy(alpha = 0.12f),
-                                size = 30.dp,
-                                iconSize = 15.dp,
-                                onClick = { onDuplicateClick?.invoke(tx) }
-                            )
-                        }
+        } else {
+            summary.transactions.forEachIndexed { index, tx ->
+                val accent = when (tx.type) {
+                    TransactionType.EXPENSE -> ColorTokens.Danger
+                    TransactionType.INCOME -> ColorTokens.Success
+                    TransactionType.TRANSFER -> ColorTokens.Info
+                }
+                val prefix = when (tx.type) {
+                    TransactionType.EXPENSE -> "-"
+                    TransactionType.INCOME -> "+"
+                    TransactionType.TRANSFER -> "⇄ "
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = tx.note?.takeIf { it.isNotBlank() } ?: "عملية مالية",
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "$prefix${FormatterUtils.formatCurrency(tx.amount)}",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                fontSize = 11.sp
+                            ),
+                            color = accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
                     }
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        AppCircleIconButton(
+                            icon = Icons.Default.Edit,
+                            contentDescription = "تعديل",
+                            tint = MaterialTheme.colorScheme.primary,
+                            containerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
+                            size = 32.dp,
+                            iconSize = 15.dp,
+                            onClick = { onEditClick?.invoke(messageId, tx) }
+                        )
+                        AppCircleIconButton(
+                            icon = Icons.Default.Refresh,
+                            contentDescription = "تكرار",
+                            tint = ColorTokens.Success,
+                            containerColor = ColorTokens.Success.copy(alpha = 0.12f),
+                            size = 32.dp,
+                            iconSize = 15.dp,
+                            onClick = { onDuplicateClick?.invoke(tx) }
+                        )
+                    }
+                }
+                if (index < summary.transactions.lastIndex) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f))
                 }
             }
         }

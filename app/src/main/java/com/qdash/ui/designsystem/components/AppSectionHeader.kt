@@ -1,4 +1,4 @@
-package com.qdash.ui.designsystem.components
+﻿package com.qdash.ui.designsystem.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -58,7 +58,7 @@ fun AppSectionHeader(
         else -> Icons.Default.ListAlt
     }
 
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val borderColor = if (isDark) ColorTokens.BorderDark else ColorTokens.BorderLight
 
     Box(

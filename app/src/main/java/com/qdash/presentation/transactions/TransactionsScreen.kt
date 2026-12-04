@@ -343,6 +343,19 @@ fun TransactionsScreen(
             navController?.navigate(route)
             showActionMenuForTransaction = null
         },
+        onDuplicateTransaction = { tx ->
+            val draftJson = org.json.JSONObject().apply {
+                put("amount", tx.amount)
+                put("type", tx.type.name)
+                if (tx.categoryId != null) put("categoryId", tx.categoryId)
+                put("accountId", tx.accountId)
+                if (tx.toAccountId != null) put("toAccountId", tx.toAccountId)
+                if (!tx.note.isNullOrBlank()) put("note", tx.note)
+            }.toString()
+            val route = Screen.AddTransaction.createRoute(tx.type.name, draft = draftJson)
+            navController?.navigate(route)
+            showActionMenuForTransaction = null
+        },
         onDeleteTransactionRequested = { tx ->
             showDeleteDialog = tx
             showActionMenuForTransaction = null

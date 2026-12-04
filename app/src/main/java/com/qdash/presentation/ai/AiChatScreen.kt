@@ -1,4 +1,4 @@
-package com.qdash.presentation.ai
+﻿package com.qdash.presentation.ai
 
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -47,7 +47,7 @@ fun AiChatScreen(
     val listState = rememberLazyListState()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val backgroundColor = if (isDark) ColorTokens.BackgroundDark else ColorTokens.BackgroundLight
 
     LaunchedEffect(initialMessage) {

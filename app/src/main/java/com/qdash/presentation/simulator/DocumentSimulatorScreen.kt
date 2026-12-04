@@ -20,6 +20,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.AbsoluteAlignment
@@ -220,7 +223,54 @@ fun DocumentSimulatorScreen(
                 FinTrackTopBar(
                     title = topBarTitle,
                     showBackButton = true,
-                    onBackClick = onBack
+                    onBackClick = onBack,
+                    actions = {
+                        if (activeTab != SimulatorBottomTab.POSTAL_PROFILES) {
+                            val activeWords = if (uiState.selectedDocType == DocumentType.CHEQUE) {
+                                chequeAmountInWords
+                            } else {
+                                sfpAmountInWords
+                            }
+                            IconButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        runCatching {
+                                            PostalDocumentPdfExporter.exportToPdf(context, uiState, activeWords)
+                                        }.onSuccess { pdfFile ->
+                                            com.qdash.core.utils.FileUtils.openReportFile(context, pdfFile.absolutePath)
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "تعذر تصدير PDF: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.PictureAsPdf,
+                                    contentDescription = "تصدير PDF للطباعة",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    coroutineScope.launch {
+                                        runCatching {
+                                            PostalDocumentPdfExporter.exportToPdf(context, uiState, activeWords)
+                                        }.onSuccess { pdfFile ->
+                                            com.qdash.core.utils.FileUtils.shareReportFile(context, pdfFile.absolutePath)
+                                        }.onFailure { err ->
+                                            Toast.makeText(context, "تعذرت المشاركة: ${err.localizedMessage}", Toast.LENGTH_SHORT).show()
+                                        }
+                                    }
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Share,
+                                    contentDescription = "مشاركة الوثيقة",
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                            }
+                        }
+                    }
                 )
             }
         ) { innerPadding ->

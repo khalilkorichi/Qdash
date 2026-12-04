@@ -16,6 +16,7 @@ fun TransactionsScreenDialogs(
     showActionMenuForTransaction: Transaction?,
     onDismissActionMenu: () -> Unit,
     onEditTransaction: (Transaction) -> Unit,
+    onDuplicateTransaction: (Transaction) -> Unit = {},
     onDeleteTransactionRequested: (Transaction) -> Unit,
     showDeleteDialog: Transaction?,
     onDismissDeleteDialog: () -> Unit,
@@ -45,6 +46,7 @@ fun TransactionsScreenDialogs(
             categories = uiState.categories,
             onDismiss = onDismissActionMenu,
             onEdit = { onEditTransaction(tx) },
+            onDuplicate = { onDuplicateTransaction(tx) },
             onDelete = { onDeleteTransactionRequested(tx) }
         )
     }

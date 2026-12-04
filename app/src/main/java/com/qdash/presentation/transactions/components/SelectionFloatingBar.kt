@@ -1,4 +1,4 @@
-package com.qdash.presentation.transactions.components
+﻿package com.qdash.presentation.transactions.components
 
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
@@ -80,7 +80,7 @@ fun SelectionFloatingBar(
             ) + fadeOut(animationSpec = MotionTokens.tweenMedium()),
             modifier = modifier.navigationBarsPadding()
         ) {
-            val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+            val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
             val barBgColor = if (isDark) ColorTokens.SurfaceDark else ColorTokens.SurfaceLight
             val borderColor = MaterialTheme.colorScheme.outline
             val itemBgColor = if (isDark) ColorTokens.ElevatedSurfaceDark else ColorTokens.BackgroundLight

@@ -53,6 +53,7 @@ fun IncomeHistoryScreen(
     var showDeleteDialog by remember { mutableStateOf<com.qdash.domain.model.Transaction?>(null) }
     var showActionMenuForTransaction by remember { mutableStateOf<com.qdash.domain.model.Transaction?>(null) }
     var filterThisMonthOnly by remember { mutableStateOf(false) }
+    var localSearchQuery by remember { mutableStateOf("") }
 
     val (monthStart, monthEnd) = remember {
         val cal = Calendar.getInstance()
@@ -70,12 +71,18 @@ fun IncomeHistoryScreen(
         Pair(start, cal.timeInMillis)
     }
 
-    // Filter transactions to show only genuine Income (excluding internal transfers)
-    val incomeTransactions = remember(uiState.filteredTransactions, filterThisMonthOnly, monthStart, monthEnd) {
-        uiState.filteredTransactions.filter { tx ->
-            tx.type == TransactionType.INCOME &&
-                tx.kind != TransactionKind.TRANSFER &&
-                (!filterThisMonthOnly || tx.date in monthStart..monthEnd)
+    // Filter from all transactions (isolated from TransactionsScreen's active type/search filters)
+    val incomeTransactions = remember(uiState.transactions, uiState.categories, localSearchQuery, filterThisMonthOnly, monthStart, monthEnd) {
+        val query = localSearchQuery.trim()
+        val categoriesById = uiState.categories.associateBy { it.id }
+        uiState.transactions.filter { tx ->
+            val isGenuineIncome = tx.type == TransactionType.INCOME && tx.kind != TransactionKind.TRANSFER
+            val matchesMonth = !filterThisMonthOnly || tx.date in monthStart..monthEnd
+            val matchesQuery = query.isBlank() ||
+                (tx.note?.contains(query, ignoreCase = true) == true) ||
+                (categoriesById[tx.categoryId]?.name?.contains(query, ignoreCase = true) == true) ||
+                tx.amount.toString().contains(query)
+            isGenuineIncome && matchesMonth && matchesQuery
         }
     }
 
@@ -188,8 +195,8 @@ fun IncomeHistoryScreen(
             ) {
                 // ── Filled Search Field ──────────────────────────────────────
                 TextField(
-                    value = uiState.searchQuery,
-                    onValueChange = { viewModel.onSearchQueryChanged(it) },
+                    value = localSearchQuery,
+                    onValueChange = { localSearchQuery = it },
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("search_input")
@@ -204,10 +211,21 @@ fun IncomeHistoryScreen(
                     leadingIcon = {
                         Icon(
                             Icons.Default.Search,
-                            contentDescription = null,
+                            contentDescription = "بحث",
                             tint = TextGray
                         )
                     },
+                    trailingIcon = if (localSearchQuery.isNotEmpty()) {
+                        {
+                            IconButton(onClick = { localSearchQuery = "" }) {
+                                Icon(
+                                    Icons.Default.Close,
+                                    contentDescription = "مسح البحث",
+                                    tint = TextGray
+                                )
+                            }
+                        }
+                    } else null,
                     singleLine = true,
                     colors = TextFieldDefaults.colors(
                         focusedContainerColor = MaterialTheme.colorScheme.surfaceVariant,

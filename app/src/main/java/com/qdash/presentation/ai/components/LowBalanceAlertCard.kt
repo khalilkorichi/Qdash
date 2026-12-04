@@ -1,11 +1,12 @@
 package com.qdash.presentation.ai.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -13,10 +14,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qdash.domain.model.LowBalanceAlertState
 import com.qdash.core.utils.FormatterUtils
+import com.qdash.domain.model.LowBalanceAlertState
+import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.theme.TextGray
 
 @Composable
@@ -31,29 +35,19 @@ fun LowBalanceAlertCard(
     val currentLimit = editedLimit ?: state.limit
     var inputVal by remember(messageId, currentLimit) { mutableStateOf(currentLimit.toLong().toString()) }
 
-    Card(
+    AiSmartCardShell(
+        title = "تنبيه الرصيد المنخفض",
+        subtitle = if (state.accountsUnderLimit.isEmpty()) "جميع الحسابات ضمن الحد الآمن" else "${state.accountsUnderLimit.size} حساب تحت الحد",
+        icon = Icons.Default.WarningAmber,
+        accentColor = ColorTokens.Danger,
         modifier = modifier
-            .widthIn(max = 300.dp)
-            .fillMaxWidth()
-            .border(BorderStroke(1.dp, Color(0xFFEF4444).copy(alpha = 0.3f)), shape = RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "⚠️ تنبيه الرصيد المنخفض",
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = Color(0xFFEF4444)
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("تنبيه عند:", fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                 OutlinedTextField(
                     value = inputVal,
                     onValueChange = { raw ->
@@ -61,55 +55,68 @@ fun LowBalanceAlertCard(
                         val d = inputVal.toDoubleOrNull() ?: 0.0
                         onLimitFieldChange(messageId, d)
                     },
-                    modifier = Modifier.width(80.dp).height(46.dp),
-                    textStyle = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                    label = { Text("الحد الأدنى", fontSize = 11.sp) },
+                    suffix = { Text("دج", fontSize = 11.sp, color = TextGray) },
+                    modifier = Modifier.weight(1f),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                     singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number
-                    ),
-                    shape = RoundedCornerShape(6.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = MaterialTheme.colorScheme.primary,
-                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
-                    )
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    shape = RoundedCornerShape(12.dp)
                 )
-                Text("دج", fontSize = 11.sp, color = TextGray)
                 Button(
                     onClick = { onSaveLimitClick(messageId, inputVal.toDoubleOrNull() ?: 5000.0) },
-                    shape = RoundedCornerShape(6.dp),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                    modifier = Modifier.height(32.dp)
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                 ) {
-                    Text("حفظ", fontSize = 11.sp)
+                    Text("حفظ", fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
             }
-            
-            Spacer(modifier = Modifier.height(10.dp))
-            
+
             if (state.accountsUnderLimit.isEmpty()) {
-                Text("كل الحسابات فوق الحد المضبوط. ✅", fontSize = 11.sp, color = Color(0xFF22C55E), fontWeight = FontWeight.Bold)
+                Text(
+                    text = "كل الحسابات فوق الحد المضبوط حالياً.",
+                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                    color = ColorTokens.Success
+                )
             } else {
-                state.accountsUnderLimit.forEach { alert ->
-                    val colorHex = alert.color.let { if (it.startsWith("#")) it else "#$it" }
-                    val parsedColor = remember(alert.color) {
-                        try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { Color.Gray }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(modifier = Modifier.size(6.dp).clip(CircleShape).background(parsedColor))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(alert.accountName, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    state.accountsUnderLimit.forEach { alert ->
+                        val colorHex = alert.color.let { if (it.startsWith("#")) it else "#$it" }
+                        val parsedColor = remember(alert.color) {
+                            try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { ColorTokens.Danger }
                         }
-                        Text(
-                            FormatterUtils.formatCurrency(alert.currentBalance),
-                            fontSize = 11.sp,
-                            color = Color(0xFFEF4444),
-                            fontWeight = FontWeight.Bold
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(8.dp)
+                                        .clip(CircleShape)
+                                        .background(parsedColor)
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = alert.accountName,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = FormatterUtils.formatCurrency(alert.currentBalance),
+                                style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
+                                color = ColorTokens.Danger,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
             }

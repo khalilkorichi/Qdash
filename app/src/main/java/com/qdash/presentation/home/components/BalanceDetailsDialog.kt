@@ -1,4 +1,4 @@
-package com.qdash.presentation.home.components
+﻿package com.qdash.presentation.home.components
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.animateFloatAsState
@@ -51,7 +51,8 @@ fun BalanceDetailsDialog(
     onToggleAccountBalanceVisibility: (Long) -> Unit,
     onAccountClick: (Long) -> Unit,
     onDismiss: () -> Unit,
-    primaryColor: Color
+    primaryColor: Color,
+    totalAmana: Double = 0.0
 ) {
     val overlayAlphaState = animateFloatAsState(
         targetValue = if (showBalanceDetails) 0.6f else 0f,
@@ -113,7 +114,7 @@ fun BalanceDetailsDialog(
                     },
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight) {
+                    containerColor = if (com.qdash.ui.theme.LocalIsDarkTheme.current) {
                         ColorTokens.ElevatedSurfaceDark
                     } else {
                         ColorTokens.Primary
@@ -233,6 +234,35 @@ fun BalanceDetailsDialog(
                             )
                         }
 
+                        if (totalAmana > 0.0) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = ColorTokens.Warning.copy(alpha = 0.16f),
+                                border = BorderStroke(1.dp, ColorTokens.Warning.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "الأمانات المحجوزة (مخصومة من الصافي)",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                        color = Color.White.copy(alpha = 0.9f)
+                                    )
+                                    Text(
+                                        text = if (showBalances) "-${FormatterUtils.formatCurrency(totalAmana)}" else "•••• دج",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.ExtraBold),
+                                        color = ColorTokens.WarningDark
+                                    )
+                                }
+                            }
+                        }
+
                         Spacer(modifier = Modifier.height(20.dp))
                         HorizontalDivider(color = Color.White.copy(alpha = 0.15f))
                         Spacer(modifier = Modifier.height(16.dp))
@@ -257,7 +287,7 @@ fun BalanceDetailsDialog(
                                     AccountType.CCP -> Color(0xFFF59E0B)
                                     AccountType.CASH -> Color(0xFF22C55E)
                                     AccountType.SAVINGS -> Color(0xFF3B82F6)
-                                    else -> if (MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight) ColorTokens.TextSecondaryDark else primaryColor
+                                    else -> if (com.qdash.ui.theme.LocalIsDarkTheme.current) ColorTokens.TextSecondaryDark else primaryColor
                                 }
 
                                 Surface(

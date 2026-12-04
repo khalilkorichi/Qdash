@@ -603,7 +603,10 @@ fun NetWealthCard(
     isDark: Boolean,
     Primary: Color,
     PrimaryDark: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    foreignBalances: Map<String, Double> = emptyMap(),
+    totalAmanaDzd: Double = 0.0,
+    usedParallelRates: Boolean = false
 ) {
     Card(
         modifier = modifier
@@ -673,6 +676,55 @@ fun NetWealthCard(
                 }
             }
 
+            if (foreignBalances.isNotEmpty() || totalAmanaDzd > 0.0) {
+                Spacer(modifier = Modifier.height(12.dp))
+                androidx.compose.foundation.lazy.LazyRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    foreignBalances.forEach { (code, amount) ->
+                        item(key = "fx_$code") {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color.White.copy(alpha = 0.16f)
+                            ) {
+                                Text(
+                                    text = if (showTotalBalance) {
+                                        FormatterUtils.formatCurrency(amount, code)
+                                    } else {
+                                        "•••• $code"
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                    if (totalAmanaDzd > 0.0) {
+                        item(key = "amana_deduction") {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = Color(0xFFF59E0B).copy(alpha = 0.25f)
+                            ) {
+                                Text(
+                                    text = if (showTotalBalance) {
+                                        "أمانات: -${FormatterUtils.formatCurrency(totalAmanaDzd)}"
+                                    } else {
+                                        "أمانات: ••••"
+                                    },
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = Color.White,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = Color.White.copy(alpha = 0.2f), thickness = 1.dp)
             Spacer(modifier = Modifier.height(12.dp))
@@ -693,7 +745,11 @@ fun NetWealthCard(
                     color = Color.White.copy(alpha = 0.15f)
                 ) {
                     Text(
-                        text = "مفعلة بالكامل",
+                        text = if (foreignBalances.isNotEmpty()) {
+                            if (usedParallelRates) "تقييم بسعر السكوار" else "تقييم بالسعر الرسمي"
+                        } else {
+                            "مفعلة بالكامل"
+                        },
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
                         style = MaterialTheme.typography.labelSmall,
                         color = Color.White,

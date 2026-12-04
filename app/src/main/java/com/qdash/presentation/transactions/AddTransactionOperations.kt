@@ -305,7 +305,7 @@ fun loadInitialTransaction(
 ) {
     if (transactionId == null || transactions.isEmpty()) return
     val transaction = transactions.find { it.id == transactionId } ?: return
-    val amtStr = transaction.amount.toString().replace(".0", "")
+    val amtStr = formatEditableAmount(transaction.amount)
     val note = transaction.note ?: ""
     val isRecurring = transaction.isRecurring
     val recurringPeriod = transaction.recurringPeriod ?: "MONTHLY"
@@ -505,7 +505,7 @@ fun AddTransactionEffects(
     LaunchedEffect(draftJson, uiState.categories) {
         if (!hasLoadedDraft && !draftJson.isNullOrBlank()) {
             parseDraftJson(draftJson) { amt, tp, catId, subcatId, accId, targetAccId, notes ->
-                val amtStr = if (amt > 0.0) amt.toString().replace(".0", "") else "0"
+                val amtStr = if (amt > 0.0) formatEditableAmount(amt) else "0"
                 onRawAmountChange(TextFieldValue(amtStr, selection = TextRange(amtStr.length)))
                 onTypeChange(tp)
                 val resolvedCat = catId?.let { id -> uiState.categories.find { it.id == id } }
@@ -555,9 +555,10 @@ fun AddTransactionEffects(
     LaunchedEffect(selectedCategoryId, uiState.categories) {
         if (selectedCategoryId != null) {
             val category = uiState.categories.find { it.id == selectedCategoryId }
-            if (category?.name?.contains("راتب") == true || category?.name?.contains("الراتب") == true) {
-                onSalaryAutomationChange(true)
-            }
+            val isSalaryCategory = category?.name?.contains("راتب") == true || category?.name?.contains("الراتب") == true
+            onSalaryAutomationChange(isSalaryCategory)
+        } else {
+            onSalaryAutomationChange(false)
         }
     }
 
@@ -632,6 +633,20 @@ fun performConfirmedSavingsTransaction(
             kind = kind,
             occurredAt = occurredAt
         )
+    }
+}
+
+/**
+ * Formats a Double amount cleanly for editable numeric inputs without decimal corruption
+ * (e.g. 100.05 -> "100.05", 100.0 -> "100", 15000000.0 -> "15000000").
+ */
+internal fun formatEditableAmount(amount: Double): String {
+    if (!amount.isFinite() || amount == 0.0) return "0"
+    val stripped = java.math.BigDecimal.valueOf(amount).stripTrailingZeros()
+    return if (stripped.scale() <= 0) {
+        stripped.toBigInteger().toString()
+    } else {
+        stripped.toPlainString()
     }
 }
 

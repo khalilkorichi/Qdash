@@ -1,22 +1,45 @@
 package com.qdash.presentation.ai.components
 
+import android.widget.Toast
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.Transaction
 import com.qdash.presentation.ai.AiChatMessage
 import com.qdash.presentation.ai.DraftField
+import com.qdash.ui.theme.LocalIsDarkTheme
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
+/**
+ * Unified, Notion-sleek chat bubble & embedded smart card renderer used across
+ * both full-screen AiChatScreen and MiniChatOverlay.
+ *
+ * Guarantees:
+ * - Consistent RTL alignment & comfortable responsive width (no cramped 300dp overlaps)
+ * - Clean assistant header (avatar + title + time + 1-tap copy)
+ * - Strictly single primary smart card rendered underneath without duplication or overlap
+ */
 @Composable
 fun ChatBubbleItem(
     message: AiChatMessage,
@@ -30,132 +53,235 @@ fun ChatBubbleItem(
     onSaveLowBalanceLimit: ((Double) -> Unit)? = null,
     onUpdateLowBalanceLimitField: ((Double) -> Unit)? = null,
     onDuplicateTransaction: ((Transaction) -> Unit)? = null,
-    onStartEditingTransaction: ((String, Transaction) -> Unit)? = null
+    onStartEditingTransaction: ((String, Transaction) -> Unit)? = null,
+    isCompact: Boolean = false
 ) {
-    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
-    // In RTL: Alignment.Start = Right (User side), Alignment.End = Left (AI side, matching AiMessageBubble)
-    val alignment = if (isRtl) {
-        if (message.isUser) Alignment.Start else Alignment.End
-    } else {
-        if (message.isUser) Alignment.End else Alignment.Start
+    val formattedTime = remember(message.timestamp) {
+        SimpleDateFormat("HH:mm", Locale.US).format(Date(message.timestamp))
     }
-    val bgColor = if (message.isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface
-    val textColor = if (message.isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
-    val shape = if (message.isUser) {
-        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 4.dp, bottomEnd = 16.dp)
-    } else {
-        RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp)
+
+    if (message.isUser) {
+        // User bubble: Right-aligned in RTL (Alignment.Start)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 3.dp),
+            horizontalAlignment = Alignment.Start
+        ) {
+            Surface(
+                color = MaterialTheme.colorScheme.primary,
+                shape = RoundedCornerShape(
+                    topStart = 18.dp,
+                    topEnd = 18.dp,
+                    bottomStart = 4.dp,
+                    bottomEnd = 18.dp
+                ),
+                modifier = Modifier.widthIn(max = if (isCompact) 260.dp else 300.dp)
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                    Text(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontWeight = FontWeight.Medium,
+                            lineHeight = 22.sp
+                        ),
+                        color = MaterialTheme.colorScheme.onPrimary
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(3.dp))
+            Text(
+                text = formattedTime,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
+        }
+        return
     }
+
+    // AI Response: Full comfortable width with clean header, rich Markdown, and single smart card slot
+    val clipboard = LocalClipboardManager.current
+    val context = LocalContext.current
+    val isDark = LocalIsDarkTheme.current
+    val bubbleBg = if (isDark) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface
+    val cardWidthFraction = if (isCompact) 1f else 0.96f
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalAlignment = alignment
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.End
     ) {
-        Surface(
-            color = bgColor,
-            shape = shape,
-            border = if (message.isUser) null else BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            modifier = Modifier.widthIn(max = 300.dp)
+        Column(
+            modifier = Modifier.fillMaxWidth(cardWidthFraction),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
-                MarkdownMessageText(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = textColor
-                )
+            // ── AI Text & Analysis Card ──
+            Surface(
+                color = bubbleBg,
+                shape = RoundedCornerShape(
+                    topStart = 18.dp,
+                    topEnd = 18.dp,
+                    bottomStart = 18.dp,
+                    bottomEnd = 6.dp
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    // Header row: Avatar + Assistant label + Time + Copy
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(26.dp)
+                                    .clip(CircleShape)
+                                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = "قداشّ الذكي",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+                            Text(
+                                text = "قداشّ الذكي",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp
+                                ),
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = "• $formattedTime",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+
+                        IconButton(
+                            onClick = {
+                                clipboard.setText(AnnotatedString(message.text))
+                                Toast.makeText(context, "تم نسخ الرد", Toast.LENGTH_SHORT).show()
+                            },
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ContentCopy,
+                                contentDescription = "نسخ الرد",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+                    )
+
+                    MarkdownMessageText(
+                        text = message.text,
+                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                }
             }
-        }
 
-        // Wallet / Portfolio balance card
-        if (message.walletSnapshot != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            WalletAccountsBalanceCard(
-                snapshot = message.walletSnapshot,
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-        }
+            // ── Strict Single Primary Smart Card Slot (Zero Stacking/Duplication) ──
+            when {
+                message.transferDraftState != null -> {
+                    TransferDraftCard(
+                        draft = message.transferDraftState,
+                        message = message,
+                        accounts = accounts,
+                        onUpdateField = { field, value -> onUpdateDraftField?.invoke(field, value) },
+                        onConfirm = { onConfirmTransfer?.invoke() },
+                        onCancel = { onCancelTransfer?.invoke() },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-        // Recent Activity Summary Card
-        if (message.recentActivitySummary != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            RecentActivitySummaryCard(
-                summary = message.recentActivitySummary,
-                messageId = message.id,
-                onDuplicateClick = onDuplicateTransaction,
-                onEditClick = onStartEditingTransaction,
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-        }
+                message.draftTransaction != null -> {
+                    TransactionDraftCard(
+                        draft = message.draftTransaction,
+                        message = message,
+                        accounts = accounts,
+                        categories = categories,
+                        onUpdateDraftField = onUpdateDraftField,
+                        onConfirmDraft = onConfirmDraft,
+                        onCancelDraft = onCancelDraft,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    // Only show Quick Impact Preview if it actually has non-empty impact metrics
+                    val impact = message.quickImpactPreviewState
+                    if (impact != null && !message.isConfirmed && !message.isCancelled &&
+                        (impact.budgetLimit != null || impact.goalName != null || impact.debtName != null)
+                    ) {
+                        QuickImpactPreviewCard(
+                            state = impact,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                }
 
-        // Wallet Distribution Suggestion Card
-        if (message.walletDistributionSuggestion != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            WalletDistributionSuggestionCard(
-                suggestion = message.walletDistributionSuggestion,
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-        }
+                message.selectedAccountDetailsState != null -> {
+                    SelectedAccountDetailsCard(
+                        state = message.selectedAccountDetailsState,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-        // Low Balance Alert Card
-        if (message.lowBalanceAlertState != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            LowBalanceAlertCard(
-                state = message.lowBalanceAlertState,
-                messageId = message.id,
-                editedLimit = message.editedLowBalanceLimit,
-                onLimitFieldChange = { _, limit -> onUpdateLowBalanceLimitField?.invoke(limit) },
-                onSaveLimitClick = { _, limit -> onSaveLowBalanceLimit?.invoke(limit) },
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-        }
+                message.recentActivitySummary != null -> {
+                    RecentActivitySummaryCard(
+                        summary = message.recentActivitySummary,
+                        messageId = message.id,
+                        onDuplicateClick = onDuplicateTransaction,
+                        onEditClick = onStartEditingTransaction,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-        // Transfer Draft Card
-        if (message.transferDraftState != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            TransferDraftCard(
-                draft = message.transferDraftState,
-                message = message,
-                accounts = accounts,
-                onUpdateField = { field, value -> onUpdateDraftField?.invoke(field, value) },
-                onConfirm = { onConfirmTransfer?.invoke() },
-                onCancel = { onCancelTransfer?.invoke() },
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-        }
+                message.walletDistributionSuggestion != null -> {
+                    WalletDistributionSuggestionCard(
+                        suggestion = message.walletDistributionSuggestion,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-        // Selected Account Details Card
-        if (message.selectedAccountDetailsState != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            SelectedAccountDetailsCard(
-                state = message.selectedAccountDetailsState,
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-        }
+                message.lowBalanceAlertState != null -> {
+                    LowBalanceAlertCard(
+                        state = message.lowBalanceAlertState,
+                        messageId = message.id,
+                        editedLimit = message.editedLowBalanceLimit,
+                        onLimitFieldChange = { _, limit -> onUpdateLowBalanceLimitField?.invoke(limit) },
+                        onSaveLimitClick = { _, limit -> onSaveLowBalanceLimit?.invoke(limit) },
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-        // Quick Impact Preview Card
-        if (message.quickImpactPreviewState != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            QuickImpactPreviewCard(
-                state = message.quickImpactPreviewState,
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
-        }
-
-        // Transaction Draft Card
-        if (message.draftTransaction != null) {
-            Spacer(modifier = Modifier.height(6.dp))
-            TransactionDraftCard(
-                draft = message.draftTransaction,
-                message = message,
-                accounts = accounts,
-                categories = categories,
-                onUpdateDraftField = onUpdateDraftField,
-                onConfirmDraft = onConfirmDraft,
-                onCancelDraft = onCancelDraft,
-                modifier = Modifier.widthIn(max = 300.dp)
-            )
+                message.walletSnapshot != null -> {
+                    WalletAccountsBalanceCard(
+                        snapshot = message.walletSnapshot,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
         }
     }
 }

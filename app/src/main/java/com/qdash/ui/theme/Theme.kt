@@ -4,10 +4,18 @@ import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 import com.qdash.ui.designsystem.tokens.ColorTokens
+
+/**
+ * Reliable dark-theme indicator for design-system components, replacing brittle
+ * color-equality checks against BackgroundLight.
+ */
+val LocalIsDarkTheme = compositionLocalOf { false }
 
 private val DarkColorScheme = darkColorScheme(
     primary = Color(0xFF818CF8), // Vibrant Indigo-400 for dark mode buttons/actions
@@ -60,9 +68,11 @@ fun KdachTheme(
         else -> LightColorScheme
     }
 
-    MaterialTheme(
-        colorScheme = colorScheme,
-        typography = Typography,
-        content = content
-    )
+    CompositionLocalProvider(LocalIsDarkTheme provides darkTheme) {
+        MaterialTheme(
+            colorScheme = colorScheme,
+            typography = Typography,
+            content = content
+        )
+    }
 }

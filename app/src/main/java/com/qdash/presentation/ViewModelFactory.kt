@@ -64,7 +64,8 @@ class ViewModelFactory(
                     container.transactionTemplateRepository,
                     container.preferencesManager,
                     container.aiRepository,
-                    container.amanaRepository
+                    container.amanaRepository,
+                    container.exchangeRateRepository
                 ) as T
             }
             modelClass.isAssignableFrom(com.qdash.presentation.transactions.AddTransactionViewModel::class.java) -> {
@@ -94,7 +95,9 @@ class ViewModelFactory(
                     container.categoryRepository,
                     container.preferencesManager,
                     container.deleteAccountUseCase,
-                    container.updateAccountsOrderUseCase
+                    container.updateAccountsOrderUseCase,
+                    container.amanaRepository,
+                    container.exchangeRateRepository
                 ) as T
             }
             modelClass.isAssignableFrom(SavingsViewModel::class.java) -> {
@@ -126,8 +129,10 @@ class ViewModelFactory(
             }
             modelClass.isAssignableFrom(SubscriptionsViewModel::class.java) -> {
                 SubscriptionsViewModel(
-                    container.subscriptionRepository,
-                    container.accountRepository
+                    subscriptionRepository = container.subscriptionRepository,
+                    accountRepository = container.accountRepository,
+                    categoryRepository = container.categoryRepository,
+                    transactionRepository = container.transactionRepository
                 ) as T
             }
             modelClass.isAssignableFrom(AnalyticsViewModel::class.java) -> {
@@ -176,7 +181,10 @@ class ViewModelFactory(
                 ) as T
             }
             modelClass.isAssignableFrom(CategoriesViewModel::class.java) -> {
-                CategoriesViewModel(container.categoryRepository) as T
+                CategoriesViewModel(
+                    categoryRepository = container.categoryRepository,
+                    categorizationRepository = container.categorizationRepository
+                ) as T
             }
             modelClass.isAssignableFrom(FinancialPlansViewModel::class.java) -> {
                 FinancialPlansViewModel(container.financialPlanRepository) as T

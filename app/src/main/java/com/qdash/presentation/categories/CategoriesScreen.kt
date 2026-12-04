@@ -30,7 +30,7 @@ fun CategoriesScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     var selectedTab by remember { mutableIntStateOf(0) }
-    val tabs = listOf("مصروف", "دخل")
+    val tabs = listOf("مصروف", "دخل", "قواعد التصنيف")
     var showAddDialog by remember { mutableStateOf(false) }
     var addDialogParentCategory by remember { mutableStateOf<Category?>(null) }
     var expandedCategoryId by remember { mutableStateOf<Long?>(null) }
@@ -110,7 +110,15 @@ fun CategoriesScreen(
                 }
             }
 
-            if (uiState.isLoading) {
+            if (selectedTab == 2) {
+                com.qdash.presentation.categories.components.CategoryRulesTabContent(
+                    rules = uiState.categoryRules,
+                    categories = uiState.allCategories,
+                    onAddRule = viewModel::addCategoryRule,
+                    onToggleRule = viewModel::toggleCategoryRule,
+                    onDeleteRule = viewModel::deleteCategoryRule
+                )
+            } else if (uiState.isLoading) {
                 LazyColumn(
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)

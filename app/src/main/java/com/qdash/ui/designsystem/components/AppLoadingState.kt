@@ -1,4 +1,4 @@
-package com.qdash.ui.designsystem.components
+﻿package com.qdash.ui.designsystem.components
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.BorderStroke
@@ -115,7 +115,7 @@ fun Modifier.shimmerEffect(
     val isPowerSaveMode = remember(powerManager) { 
         powerManager?.isPowerSaveMode ?: false 
     }
-    val isDark = MaterialTheme.colorScheme.background != com.qdash.ui.designsystem.tokens.ColorTokens.BackgroundLight
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     
     // Power-saving mode mitigation: halt animation cycles entirely
     if (isPowerSaveMode) {

@@ -31,6 +31,8 @@ fun GeneralTab(
     onToggleAmountWords: (Boolean) -> Unit,
     onToggleWesternNumerals: (Boolean) -> Unit,
     onToggleAlgerianMonths: (Boolean) -> Unit = {},
+    onToggleScreenPrivacy: (Boolean) -> Unit = {},
+    onAppPinClick: () -> Unit = {},
     onNavigateToBudgetGoals: () -> Unit,
     onNavigateToDebts: () -> Unit,
     onNavigateToTransfer: () -> Unit,
@@ -154,6 +156,31 @@ fun GeneralTab(
                     Switch(
                         checked = uiState.useAlgerianMonths,
                         onCheckedChange = onToggleAlgerianMonths,
+                        colors = SwitchDefaults.colors(checkedTrackColor = Primary)
+                    )
+                }
+            )
+
+            Spacer(modifier = Modifier.height(6.dp))
+            SettingsSectionTitle("الأمان والخصوصية")
+
+            SettingsNavItem(
+                icon = Icons.Default.Lock,
+                iconTint = if (uiState.isAppLockEnabled) IncomeGreen else Primary,
+                title = "قفل التطبيق برمز سري (PIN)",
+                subtitle = if (uiState.isAppLockEnabled) "مفعّل — اضغط لتغيير الرمز السري أو إيقافه" else "معطّل — أضف رمزاً سرياً من 4 أرقام لحماية بياناتك",
+                onClick = onAppPinClick
+            )
+
+            SettingsItem(
+                icon = Icons.Default.PrivacyTip,
+                iconTint = Color(0xFF0EA5E9),
+                title = "حماية الشاشة ومنع التصوير",
+                subtitle = "منع لقطات الشاشة وإخفاء الأرصدة في قائمة التطبيقات المفتوحة",
+                trailing = {
+                    Switch(
+                        checked = uiState.isScreenPrivacyEnabled,
+                        onCheckedChange = onToggleScreenPrivacy,
                         colors = SwitchDefaults.colors(checkedTrackColor = Primary)
                     )
                 }

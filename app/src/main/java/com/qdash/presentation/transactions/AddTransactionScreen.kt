@@ -220,6 +220,7 @@ fun AddTransactionScreen(
         modifier = modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .imePadding()
             .testTag("add_transaction_screen")
     ) {
         FinTrackTopBar(

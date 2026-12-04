@@ -1,4 +1,4 @@
-package com.qdash.presentation.backup.components
+﻿package com.qdash.presentation.backup.components
 
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
@@ -35,7 +35,7 @@ import com.qdash.ui.designsystem.tokens.ShapeTokens
 @Composable
 fun ProcessingOverlayDialog(isLoading: Boolean) {
     if (isLoading) {
-        val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+        val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
         val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
 
         Dialog(
@@ -222,7 +222,7 @@ fun ComingSoonBottomSheet(
     onDismissRequest: () -> Unit
 ) {
     if (showComingSoonSheet) {
-        val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+        val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
         val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
 
         ModalBottomSheet(
@@ -463,7 +463,7 @@ fun RestorePreviewDialog(
     onConfirm: (selectedTables: List<String>) -> Unit
 ) {
     if (restorePreview != null) {
-        val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+        val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
         val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
 
         var restoreAccountsAndTransactions by remember { mutableStateOf(true) }

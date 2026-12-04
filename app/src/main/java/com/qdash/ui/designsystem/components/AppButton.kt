@@ -1,4 +1,4 @@
-package com.qdash.ui.designsystem.components
+﻿package com.qdash.ui.designsystem.components
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
@@ -52,7 +52,7 @@ fun AppButton(
         label = "button_scale"
     )
 
-    val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
 
     // Colors mapping based on variant and intent
     val intentColor = when (intent) {

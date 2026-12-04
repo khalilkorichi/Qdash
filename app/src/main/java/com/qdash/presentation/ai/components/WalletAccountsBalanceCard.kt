@@ -45,13 +45,17 @@ fun WalletAccountsBalanceCard(
 ) {
     var expanded by remember { mutableStateOf(true) }
 
+    val cardBg = if (com.qdash.ui.theme.LocalIsDarkTheme.current) {
+        com.qdash.ui.theme.ElevatedSurfaceDark
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+
     Card(
-        modifier = modifier
-            .widthIn(max = 300.dp)
-            .fillMaxWidth(),
+        modifier = modifier.fillMaxWidth(),
         shape = ShapeTokens.Xl,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = cardBg
         ),
         border = androidx.compose.foundation.BorderStroke(
             1.dp,

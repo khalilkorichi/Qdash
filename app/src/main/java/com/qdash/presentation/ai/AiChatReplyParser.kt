@@ -18,6 +18,17 @@ import com.qdash.domain.usecase.ai.EvaluateLowBalanceAlertsUseCase
 import com.qdash.domain.usecase.ai.GetQuickImpactPreviewUseCase
 import kotlinx.coroutines.flow.first
 
+enum class SmartBoxType {
+    NONE,
+    TRANSFER_DRAFT,
+    TRANSACTION_DRAFT,
+    SELECTED_ACCOUNT,
+    RECENT_ACTIVITY,
+    WALLET_DISTRIBUTION,
+    LOW_BALANCE_ALERT,
+    WALLET_BALANCE
+}
+
 class AiChatReplyParser(
     private val transactionRepository: TransactionRepository,
     private val savingRepository: SavingRepository,
@@ -26,6 +37,21 @@ class AiChatReplyParser(
     private val evaluateLowBalanceAlertsUseCase: EvaluateLowBalanceAlertsUseCase,
     private val getQuickImpactPreviewUseCase: GetQuickImpactPreviewUseCase
 ) {
+
+    fun resolveSmartBoxType(
+        userPrompt: String?,
+        aiReply: String,
+        accounts: List<Account>
+    ): SmartBoxType = AiSmartBoxResolver.resolve(
+        userPrompt = userPrompt,
+        aiReply = aiReply,
+        accounts = accounts,
+        parseAmount = ::parseDarijaAmount,
+        isSelectedAccount = ::isSelectedAccountDetailsReply,
+        isRecentActivity = ::isRecentActivityReply,
+        isWalletDistribution = ::isWalletDistributionReply,
+        isLowBalanceAlert = ::isLowBalanceAlertReply
+    )
 
     fun isGeneralBalanceReply(text: String): Boolean {
         val lower = text.lowercase()
@@ -126,8 +152,9 @@ class AiChatReplyParser(
     }
 
     fun buildWalletSnapshot(accounts: List<Account>): WalletSnapshot {
-        val totalBalance = accounts.filter { !it.isArchived }.sumOf { it.balance }
-        val items = accounts.filter { !it.isArchived }.map { acc ->
+        val activeAccounts = accounts.filter { it.isActive && !it.isArchived }
+        val totalBalance = activeAccounts.sumOf { it.balance }
+        val items = activeAccounts.map { acc ->
             val typeLabel = when (acc.type) {
                 com.qdash.domain.model.AccountType.BANK -> "بنك"
                 com.qdash.domain.model.AccountType.CCP -> "CCP"

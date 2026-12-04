@@ -2,14 +2,19 @@ package com.qdash.presentation.analytics
 
 import android.content.Context
 import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.qdash.ui.designsystem.components.AppCustomDialog
+import com.qdash.ui.designsystem.components.AppDialog
+import com.qdash.ui.designsystem.tokens.ColorTokens
 
 @Composable
 fun ExplanationInfoDialog(
@@ -17,23 +22,17 @@ fun ExplanationInfoDialog(
     message: String,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("حسناً", fontWeight = FontWeight.Bold)
-            }
-        },
-        title = {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-            )
-        },
-        text = {
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp)
+        title = title,
+        text = message,
+        confirmButtonText = "حسناً",
+        onConfirm = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Info,
+                contentDescription = "معلومات",
+                tint = ColorTokens.Info
             )
         }
     )
@@ -43,32 +42,27 @@ fun ExplanationInfoDialog(
 fun ExportProgressDialog(
     progressText: String
 ) {
-    AlertDialog(
+    AppCustomDialog(
         onDismissRequest = {},
-        confirmButton = {},
-        title = {
+        title = "جاري تصدير التقرير",
+        dismissButtonText = null
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 12.dp)
+        ) {
+            CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
-                text = "جاري تصدير التقرير",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+                text = progressText,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center
             )
-        },
-        text = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 16.dp)
-            ) {
-                CircularProgressIndicator(color = MaterialTheme.colorScheme.primary)
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = progressText,
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
-    )
+    }
 }
 
 @Composable
@@ -77,30 +71,23 @@ fun ExportResultDialog(
     context: Context,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    val fileName = fileUri.substringAfterLast('/')
+    AppDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                TextButton(onClick = {
-                    com.qdash.core.utils.FileUtils.openPdfFile(context, fileUri)
-                }) {
-                    Text("فتح التقرير")
-                }
-                TextButton(onClick = onDismiss) {
-                    Text("حسناً")
-                }
-            }
+        title = "تم التصدير بنجاح",
+        text = "تم حفظ التقرير المالي «$fileName» بنجاح وهو جاهز للعرض أو المشاركة.",
+        confirmButtonText = "فتح التقرير",
+        onConfirm = {
+            com.qdash.core.utils.FileUtils.openPdfFile(context, fileUri)
         },
-        title = {
-            Text(
-                text = "تم التصدير بنجاح",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+        dismissButtonText = "إغلاق",
+        onDismiss = onDismiss,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.CheckCircle,
+                contentDescription = "نجاح",
+                tint = ColorTokens.Success
             )
-        },
-        text = {
-            Text(text = "تم حفظ التقرير المالي الشامل بصيغة PDF بنجاح في المسار:\n\n$fileUri")
         }
     )
 }
@@ -110,21 +97,19 @@ fun ExportErrorDialog(
     errorMessage: String,
     onDismiss: () -> Unit
 ) {
-    AlertDialog(
+    AppDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("حسناً")
-            }
-        },
-        title = {
-            Text(
-                text = "فشل تصدير التقرير",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
+        title = "فشل تصدير التقرير",
+        text = "حدث خطأ أثناء تصدير التقرير:\n$errorMessage",
+        confirmButtonText = "حسناً",
+        onConfirm = onDismiss,
+        isDestructive = true,
+        icon = {
+            Icon(
+                imageVector = Icons.Default.ErrorOutline,
+                contentDescription = "خطأ",
+                tint = ColorTokens.Danger
             )
-        },
-        text = {
-            Text(text = "حدث خطأ أثناء تصدير التقرير:\n\n$errorMessage")
         }
     )
 }

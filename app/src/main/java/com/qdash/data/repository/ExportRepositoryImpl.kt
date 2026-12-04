@@ -379,6 +379,83 @@ class ExportRepositoryImpl(
         }
     }
 
+    override suspend fun exportCsvReport(request: ExportReportRequest): ExportResult = withContext(Dispatchers.IO) {
+        try {
+            val reportsDir = File(context.cacheDir, "reports").apply { mkdirs() }
+            val db = database ?: (context.applicationContext as? com.qdash.FinTrackApp)?.container?.database
+            val allAccounts = accountDao.getAllAccounts().first()
+            val accountsMap = allAccounts.associateBy { it.id }
+            val categoriesMap = db?.categoryDao()?.getAllCategories()?.first()?.associateBy { it.id } ?: emptyMap()
+
+            val now = System.currentTimeMillis()
+            val oneDayMs = 86_400_000L
+            val (startDate, endDate) = request.dateRange ?: when (request.reportType.uppercase(Locale.ROOT)) {
+                "ANNUAL" -> (now - 365L * oneDayMs) to now
+                else -> (now - 30L * oneDayMs) to now
+            }
+
+            val rawTransactions = transactionDao.getTransactionsByDateRangeList(startDate, endDate)
+            val filtered = rawTransactions.filter { tx ->
+                val accountMatch = request.selectedAccounts.isEmpty() || tx.accountId in request.selectedAccounts
+                val categoryMatch = request.selectedCategories.isEmpty() ||
+                    (tx.categoryId != null && tx.categoryId in request.selectedCategories)
+                accountMatch && categoryMatch
+            }.sortedByDescending { it.date }
+
+            val baseName = sanitizeReportFileName(request.fileName ?: "qdash_report_${System.currentTimeMillis()}")
+            val cleanName = if (baseName.endsWith(".csv", ignoreCase = true)) baseName else "$baseName.csv"
+            val file = File(reportsDir, cleanName)
+
+            val dateFmt = SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US)
+            fun csvEscape(value: String): String {
+                val safe = value.replace("\"", "\"\"")
+                return "\"$safe\""
+            }
+
+            FileOutputStream(file).bufferedWriter(Charsets.UTF_8).use { writer ->
+                // UTF-8 BOM so Microsoft Excel renders Arabic text properly
+                writer.write("\uFEFF")
+                writer.write("التاريخ,النوع,الفئة,الحساب,العملة,المبلغ,الملاحظة\n")
+                filtered.forEach { tx ->
+                    val typeLabel = when (tx.type) {
+                        "INCOME" -> "دخل"
+                        "TRANSFER" -> "تحويل"
+                        else -> "مصروف"
+                    }
+                    val catName = categoriesMap[tx.categoryId]?.name ?: "عام"
+                    val acc = accountsMap[tx.accountId]
+                    val accName = acc?.name ?: "غير محدد"
+                    val currency = acc?.currency ?: "DZD"
+                    val line = listOf(
+                        csvEscape(dateFmt.format(Date(tx.date))),
+                        csvEscape(typeLabel),
+                        csvEscape(catName),
+                        csvEscape(accName),
+                        csvEscape(currency),
+                        String.format(Locale.US, "%.2f", tx.amount),
+                        csvEscape(tx.note.orEmpty())
+                    ).joinToString(",")
+                    writer.write("$line\n")
+                }
+            }
+
+            ExportResult(
+                success = true,
+                fileName = cleanName,
+                fileUri = file.absolutePath,
+                message = "تم تصدير ${filtered.size} عملية بنجاح بصيغة CSV (متوافق مع Excel)."
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            ExportResult(
+                success = false,
+                fileName = "",
+                fileUri = null,
+                message = "حدث خطأ أثناء تصدير ملف CSV: ${e.localizedMessage}"
+            )
+        }
+    }
+
     private fun localizeReportType(reportType: String): String {
         return when (reportType.trim().uppercase(Locale.ROOT)) {
             "MONTHLY" -> "التقرير المالي الشهري"

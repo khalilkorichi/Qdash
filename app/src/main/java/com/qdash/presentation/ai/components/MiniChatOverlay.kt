@@ -392,7 +392,8 @@ fun MiniChatOverlay(
                                 onSaveLowBalanceLimit = { limit -> onSaveLowBalanceLimit?.invoke(message.id, limit) },
                                 onUpdateLowBalanceLimitField = { limit -> onUpdateLowBalanceLimitField?.invoke(message.id, limit) },
                                 onDuplicateTransaction = onDuplicateTransaction,
-                                onStartEditingTransaction = onStartEditingTransaction
+                                onStartEditingTransaction = onStartEditingTransaction,
+                                isCompact = true
                             )
                         }
 
@@ -684,11 +685,11 @@ fun MarkdownMessageText(
     val accentColor = MaterialTheme.colorScheme.primary
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
+        verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         var inCodeBlock = false
         var codeBlockLanguage = ""
-        val codeBlockLines = remember { mutableStateListOf<String>() }
+        val codeBlockLines = mutableListOf<String>()
 
         var i = 0
         while (i < lines.size) {
@@ -719,6 +720,45 @@ fun MarkdownMessageText(
                     codeBlockLines.add(line)
                 } else {
                     when {
+                        // Blockquote / Financial Insight Callout: > text
+                        trimmed.startsWith("> ") || trimmed.startsWith(">") -> {
+                            val quoteContent = trimmed.removePrefix(">").trim()
+                            if (quoteContent.isNotEmpty()) {
+                                Surface(
+                                    color = accentColor.copy(alpha = 0.08f),
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(0.5.dp, accentColor.copy(alpha = 0.22f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 2.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .width(3.dp)
+                                                .height(20.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(accentColor)
+                                        )
+                                        Text(
+                                            text = parseMarkdown(quoteContent, color),
+                                            style = style.copy(
+                                                color = color,
+                                                fontWeight = FontWeight.Medium,
+                                                lineHeight = 21.sp
+                                            ),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         // Horizontal rule: --- or *** or ___
                         trimmed.matches("^[-*_]{3,}$".toRegex()) -> {
                             Box(

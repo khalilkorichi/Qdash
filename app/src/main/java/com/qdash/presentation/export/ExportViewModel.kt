@@ -37,12 +37,20 @@ class ExportViewModel(
         }
     }
 
-    fun generateReport(reportType: String, accounts: List<Long>, includeDebt: Boolean, includeSavings: Boolean) {
+    fun generateReport(
+        reportType: String,
+        accounts: List<Long>,
+        includeDebt: Boolean,
+        includeSavings: Boolean,
+        format: String = "PDF",
+        dateRange: Pair<Long, Long>? = null
+    ) {
         viewModelScope.launch {
+            val isCsv = format.equals("CSV", ignoreCase = true)
             _uiState.update {
                 it.copy(
                     isLoading = true,
-                    progressText = "جاري إنشاء ملف التقرير بصيغة PDF...",
+                    progressText = if (isCsv) "جاري تصدير جدول المعاملات بصيغة CSV (Excel)..." else "جاري إنشاء ملف التقرير بصيغة PDF...",
                     exportResult = null,
                     error = null
                 )
@@ -50,12 +58,17 @@ class ExportViewModel(
 
             val request = ExportReportRequest(
                 reportType = reportType,
+                dateRange = dateRange,
                 selectedAccounts = accounts,
                 includeDebtSection = includeDebt,
                 includeSavingsSection = includeSavings,
                 language = "AR"
             )
-            val result = exportRepository.exportPdfReport(request)
+            val result = if (isCsv) {
+                exportRepository.exportCsvReport(request)
+            } else {
+                exportRepository.exportPdfReport(request)
+            }
             if (result.success) {
                 _uiState.update { it.copy(isLoading = false, progressText = "", exportResult = result) }
             } else {

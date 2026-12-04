@@ -12,6 +12,10 @@ import java.io.FileOutputStream
 
 object FileUtils {
     fun openPdfFile(context: Context, filePath: String) {
+        openReportFile(context, filePath)
+    }
+
+    fun openReportFile(context: Context, filePath: String) {
         try {
             val file = File(filePath)
             if (!file.exists()) {
@@ -23,8 +27,13 @@ object FileUtils {
                 "${context.packageName}.provider",
                 file
             )
+            val mimeType = when {
+                file.name.endsWith(".csv", ignoreCase = true) -> "text/csv"
+                file.name.endsWith(".png", ignoreCase = true) -> "image/png"
+                else -> "application/pdf"
+            }
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, "application/pdf")
+                setDataAndType(uri, mimeType)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
@@ -32,6 +41,39 @@ object FileUtils {
         } catch (e: Exception) {
             e.printStackTrace()
             Toast.makeText(context, "لا يمكن فتح الملف: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    fun shareReportFile(context: Context, filePath: String) {
+        try {
+            val file = File(filePath)
+            if (!file.exists()) {
+                Toast.makeText(context, "الملف غير موجود!", Toast.LENGTH_SHORT).show()
+                return
+            }
+            val uri = FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.provider",
+                file
+            )
+            val mimeType = when {
+                file.name.endsWith(".csv", ignoreCase = true) -> "text/csv"
+                file.name.endsWith(".png", ignoreCase = true) -> "image/png"
+                else -> "application/pdf"
+            }
+            val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                type = mimeType
+                putExtra(Intent.EXTRA_STREAM, uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(
+                Intent.createChooser(shareIntent, "مشاركة التقرير المالي").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        } catch (e: Exception) {
+            e.printStackTrace()
+            Toast.makeText(context, "تعذرت مشاركة الملف: ${e.localizedMessage}", Toast.LENGTH_LONG).show()
         }
     }
 

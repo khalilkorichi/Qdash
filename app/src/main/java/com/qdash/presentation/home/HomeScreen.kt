@@ -120,7 +120,7 @@ fun HomeScreen(
                             onAddIncomeClick = onAddIncomeClick,
                             onCardClick = { showBalanceDetails = true },
                             showBalances = showBalances,
-                            onToggleShowBalances = { viewModel.toggleShowBalances() }
+                            onToggleShowBalances = onToggleShowBalances
                         )
                     }
 
@@ -178,7 +178,8 @@ fun HomeScreen(
                                             onManageTemplatesClick = { navController?.navigate(Screen.Templates.route) },
                                             onTemplateSelect = { type, json ->
                                                 navController?.navigate(Screen.AddTransaction.createRoute(type, draft = json))
-                                            }
+                                            },
+                                            showBalances = showBalances
                                         )
                                     }
                                 }
@@ -343,7 +344,8 @@ fun HomeScreen(
             onToggleAccountBalanceVisibility = onToggleAccountBalance,
             onAccountClick = onAccountClick,
             onDismiss = { showBalanceDetails = false },
-            primaryColor = primary
+            primaryColor = primary,
+            totalAmana = uiState.totalAmana
         )
     } // end root Box
 }

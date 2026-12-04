@@ -61,7 +61,8 @@ class HomeViewModel(
     private val templateRepository: TransactionTemplateRepository,
     private val preferencesManager: PreferencesManager,
     private val aiRepository: com.qdash.domain.repository.AiRepository,
-    private val amanaRepository: com.qdash.domain.repository.AmanaRepository
+    private val amanaRepository: com.qdash.domain.repository.AmanaRepository,
+    private val exchangeRateRepository: com.qdash.domain.repository.ExchangeRateRepository? = null
 ) : ViewModel() {
 
     private val initialOrder = preferencesManager.dashboardSectionsOrder.split(",").filter { it.isNotBlank() }
@@ -102,7 +103,8 @@ class HomeViewModel(
         templateRepository.getPinnedTemplates(),
         _chartPeriod,
         dashboardConfigChangedTrigger,
-        amanaRepository.getTotalAmanaAmount()
+        amanaRepository.getTotalAmanaAmount(),
+        exchangeRateRepository?.getAllRatesFlow() ?: flowOf(emptyList<com.qdash.domain.model.ExchangeRate>())
     ) { array ->
         val accounts = array[0] as List<Account>
         val transactions = array[1] as List<Transaction>
@@ -113,12 +115,17 @@ class HomeViewModel(
         val period = array[6] as String
         // array[7] is dashboardConfigChangedTrigger (Unit)
         val totalAmana = array[8] as Double
+        val exchangeRates = array[9] as List<com.qdash.domain.model.ExchangeRate>
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-            // Only active (non-archived, isActive=true) accounts contribute to net worth
-            val activeAccounts = accounts.filter { it.isActive }
-            // Personal Net Worth = Active Accounts Total - Total Amanas
-            val totalBal = activeAccounts.sumOf { it.balance } - totalAmana
+            // Only active, non-archived accounts contribute to net worth (foreign currencies converted to DZD)
+            val valuation = com.qdash.domain.usecase.currency.CurrencyValuationHelper.computeNetWorth(
+                accounts = accounts,
+                rates = exchangeRates,
+                totalAmanaDzd = totalAmana,
+                preferParallel = true
+            )
+            val totalBal = valuation.netWorthDzd
             val stats = HomeDashboardCalculator.computeMonthlyStats(transactions, categories)
             val trendPoints = HomeDashboardCalculator.computeTrendPoints(transactions, period)
 

@@ -1,4 +1,4 @@
-package com.qdash.presentation.backup.components
+﻿package com.qdash.presentation.backup.components
 
 import android.content.Intent
 import android.net.Uri
@@ -33,7 +33,7 @@ fun BackupTabHeader(
     activeTab: Int,
     onTabSelect: (Int) -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val tabUnselectedBg = if (isDark) MaterialTheme.colorScheme.surface.copy(alpha = 0.5f) else Color(0xFFF3F3F1)
     val tabUnselectedBorder = if (isDark) MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f) else ColorTokens.BorderLight
@@ -131,7 +131,7 @@ fun ManualBackupTabContent(
     onExportJsonClick: () -> Unit
 ) {
     val context = LocalContext.current
-    val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
     val cardBgColor = if (isDark) ColorTokens.CardDark else ColorTokens.CardLight
@@ -523,7 +523,7 @@ fun CloudBackupTabContent(
     onTriggerDriveRestore: () -> Unit,
     onLaunchGoogleSignIn: () -> Unit
 ) {
-    val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
     val textMutedColor = if (isDark) ColorTokens.TextMutedDark else ColorTokens.TextSecondaryLight
 

@@ -49,6 +49,7 @@ import com.qdash.domain.model.Subscription
 import com.qdash.presentation.navigation.LocalBottomBarPadding
 import com.qdash.presentation.navigation.LocalNavController
 import com.qdash.ui.designsystem.components.*
+import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.theme.*
 import kotlinx.coroutines.flow.flowOf
@@ -82,6 +83,7 @@ fun SubscriptionsScreen(
     var showAddSubDialog by remember { mutableStateOf(false) }
     var editingSubscription by remember { mutableStateOf<Subscription?>(null) }
     var deletingSubscription by remember { mutableStateOf<Subscription?>(null) }
+    var payingSubscription by remember { mutableStateOf<Subscription?>(null) }
 
     Scaffold(
         modifier = modifier
@@ -225,6 +227,7 @@ fun SubscriptionsScreen(
                             accountName = accName,
                             categoryName = catName,
                             onToggleActive = { active -> viewModel.toggleSubscriptionActive(sub, active) },
+                            onMarkAsPaidClick = { payingSubscription = sub },
                             onEditClick = { editingSubscription = sub },
                             onDeleteClick = { deletingSubscription = sub }
                         )
@@ -300,6 +303,36 @@ fun SubscriptionsScreen(
             isDestructive = true
         )
     }
+
+    payingSubscription?.let { targetSub ->
+        val accName = uiState.accounts.firstOrNull { it.id == targetSub.accountId }?.name ?: "الحساب المرتبط"
+        val amountLabel = if (targetSub.currency.equals("DZD", ignoreCase = true) || targetSub.currency.isBlank()) {
+            FormatterUtils.formatCurrency(targetSub.amount)
+        } else {
+            "${String.format(Locale.US, "%.2f", targetSub.amount)} ${targetSub.currency.uppercase(Locale.US)}"
+        }
+        AppDialog(
+            onDismissRequest = { payingSubscription = null },
+            title = "تسديد الاشتراك الآن",
+            text = "سيتم خصم $amountLabel من «$accName» وتسجيل معاملة مصروف تلقائياً، ثم ترحيل موعد التجديد للدورة القادمة.",
+            confirmButtonText = "تأكيد التسديد",
+            onConfirm = {
+                viewModel.markSubscriptionAsPaid(targetSub) { _, message ->
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+                payingSubscription = null
+            },
+            dismissButtonText = "إلغاء",
+            onDismiss = { payingSubscription = null },
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "تسديد",
+                    tint = ColorTokens.Success
+                )
+            }
+        )
+    }
 }
 
 @Composable
@@ -308,6 +341,7 @@ private fun SubscriptionCardRow(
     accountName: String,
     categoryName: String?,
     onToggleActive: (Boolean) -> Unit,
+    onMarkAsPaidClick: () -> Unit,
     onEditClick: () -> Unit,
     onDeleteClick: () -> Unit
 ) {
@@ -442,7 +476,36 @@ private fun SubscriptionCardRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (subscription.isActive) {
+                        Surface(
+                            onClick = onMarkAsPaidClick,
+                            shape = ShapeTokens.Full,
+                            color = ColorTokens.Success.copy(alpha = 0.14f)
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = "تسديد الاشتراك",
+                                    tint = ColorTokens.Success,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                                Text(
+                                    text = "تسديد",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ColorTokens.Success
+                                )
+                            }
+                        }
+                    }
                     AppCircleIconButton(
                         icon = Icons.Default.Edit,
                         contentDescription = "تعديل الاشتراك",

@@ -1,4 +1,4 @@
-package com.qdash.presentation.notifications
+﻿package com.qdash.presentation.notifications
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -44,6 +44,7 @@ import androidx.compose.material.icons.automirrored.filled.TrendingUp
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CreditCard
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.FilterListOff
 import androidx.compose.material.icons.filled.Lightbulb
@@ -105,7 +106,7 @@ private val EntranceEasing = CubicBezierEasing(0.22f, 1f, 0.36f, 1f)
 @Composable
 internal fun notificationVisual(type: NotificationType): TypeVisual {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
 
     val successColor = if (isDark) ColorTokens.SuccessDark else Color(0xFF16A34A)
     val dangerColor = if (isDark) ColorTokens.DangerDark else Color(0xFFDC2626)
@@ -186,7 +187,7 @@ internal fun FilterRow(
     onFilterSelected: (FilterChipInfo) -> Unit
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val surfaceColor = if (isDark) ColorTokens.CardDark else ColorTokens.SurfaceLight
     val defaultBorderColor = if (isDark) ColorTokens.BorderDark else ColorTokens.BorderLight
 
@@ -352,7 +353,7 @@ internal fun SectionHeader(
     count: Int? = null,
     modifier: Modifier = Modifier
 ) {
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val pillBg = if (isDark) ColorTokens.CardDark else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f)
     val borderColor = if (isDark) ColorTokens.BorderDark else ColorTokens.BorderLight
 
@@ -417,20 +418,34 @@ internal fun SwipeableNotificationItem(
     }
 
     val currentOnDelete by rememberUpdatedState(onDelete)
+    val currentOnMarkAsRead by rememberUpdatedState(onMarkAsRead)
     val dismissState = rememberSwipeToDismissBoxState(
         confirmValueChange = { value ->
-            if (value == SwipeToDismissBoxValue.EndToStart || value == SwipeToDismissBoxValue.StartToEnd) {
-                currentOnDelete(notification)
-                true
-            } else {
-                false
+            when (value) {
+                SwipeToDismissBoxValue.StartToEnd -> {
+                    if (!notification.isRead) {
+                        currentOnMarkAsRead(notification)
+                    }
+                    false // Snap back after marking read
+                }
+                SwipeToDismissBoxValue.EndToStart -> {
+                    currentOnDelete(notification)
+                    true
+                }
+                SwipeToDismissBoxValue.Settled -> false
             }
         }
     )
 
+    LaunchedEffect(notification.id) {
+        if (dismissState.currentValue != SwipeToDismissBoxValue.Settled) {
+            dismissState.snapTo(SwipeToDismissBoxValue.Settled)
+        }
+    }
+
     SwipeToDismissBox(
         state = dismissState,
-        enableDismissFromStartToEnd = true,
+        enableDismissFromStartToEnd = !notification.isRead,
         enableDismissFromEndToStart = true,
         modifier = modifier
             .fillMaxWidth()
@@ -442,18 +457,15 @@ internal fun SwipeableNotificationItem(
         backgroundContent = {
             val direction = dismissState.dismissDirection
             if (direction != SwipeToDismissBoxValue.Settled) {
-                val errorColor = MaterialTheme.colorScheme.error
-                val alignment = if (direction == SwipeToDismissBoxValue.StartToEnd) {
-                    Alignment.CenterStart
-                } else {
-                    Alignment.CenterEnd
-                }
+                val isMarkRead = direction == SwipeToDismissBoxValue.StartToEnd
+                val accentColor = if (isMarkRead) ColorTokens.Success else MaterialTheme.colorScheme.error
+                val alignment = if (isMarkRead) Alignment.CenterStart else Alignment.CenterEnd
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .clip(ShapeTokens.Xl)
-                        .background(errorColor.copy(alpha = 0.14f))
-                        .border(1.dp, errorColor.copy(alpha = 0.30f), ShapeTokens.Xl)
+                        .background(accentColor.copy(alpha = 0.14f))
+                        .border(1.dp, accentColor.copy(alpha = 0.30f), ShapeTokens.Xl)
                         .padding(horizontal = 20.dp),
                     contentAlignment = alignment
                 ) {
@@ -462,14 +474,14 @@ internal fun SwipeableNotificationItem(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.DeleteOutline,
-                            contentDescription = null,
-                            tint = errorColor,
+                            imageVector = if (isMarkRead) Icons.Default.DoneAll else Icons.Default.DeleteOutline,
+                            contentDescription = if (isMarkRead) "تحديد كمقروء" else "حذف",
+                            tint = accentColor,
                             modifier = Modifier.size(20.dp)
                         )
                         Text(
-                            text = "حذف",
-                            color = errorColor,
+                            text = if (isMarkRead) "مقروء" else "حذف",
+                            color = accentColor,
                             fontWeight = FontWeight.Bold,
                             fontSize = 13.sp
                         )
@@ -499,7 +511,7 @@ internal fun NotificationItemCard(
     val actionSpec = remember(notification) { resolveNotificationAction(notification) }
     val visual = notificationVisual(effectiveType)
     val categoryLabel = remember(effectiveType) { notificationCategoryLabel(effectiveType) }
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val errorColor = MaterialTheme.colorScheme.error
     val successColor = if (isDark) ColorTokens.SuccessDark else Color(0xFF16A34A)
 
@@ -794,7 +806,7 @@ internal fun EmptyState(
     onResetFilter: (() -> Unit)? = null
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
 
     Column(
         modifier = Modifier
@@ -883,7 +895,7 @@ internal fun FilterChipsRowSkeleton(modifier: Modifier = Modifier) {
 
 @Composable
 internal fun NotificationItemSkeleton(modifier: Modifier = Modifier) {
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val surfaceColor = if (isDark) ColorTokens.CardDark else ColorTokens.SurfaceLight
     val borderColor = if (isDark) ColorTokens.BorderDark else ColorTokens.BorderLight
 

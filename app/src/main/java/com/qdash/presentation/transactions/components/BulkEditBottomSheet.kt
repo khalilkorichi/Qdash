@@ -1,4 +1,4 @@
-package com.qdash.presentation.transactions.components
+﻿package com.qdash.presentation.transactions.components
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -48,7 +48,7 @@ fun BulkEditBottomSheet(
     var categoryDropdownExpanded by remember { mutableStateOf(false) }
     var accountDropdownExpanded by remember { mutableStateOf(false) }
 
-    val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val borderColor = MaterialTheme.colorScheme.outline
     val triggerBgColor = if (isDark) ColorTokens.CardDark else ColorTokens.SurfaceLight
 

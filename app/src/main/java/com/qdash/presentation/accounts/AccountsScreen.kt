@@ -1,4 +1,4 @@
-package com.qdash.presentation.accounts
+﻿package com.qdash.presentation.accounts
 
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
@@ -55,7 +55,7 @@ fun AccountsScreen(
     modifier: Modifier = Modifier
 ) {
     val Primary = MaterialTheme.colorScheme.primary
-    val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val PrimaryDark = if (isDark) MaterialTheme.colorScheme.primaryContainer else com.qdash.ui.theme.PrimaryDark
 
     val accountColorPalette = remember(Primary) {
@@ -187,23 +187,32 @@ fun AccountsScreen(
                         val netWorthAccounts = remember(uiState.accounts) {
                             uiState.accounts.filter { !it.isArchived && it.isActive }
                         }
-                        val total = netWorthAccounts.sumOf { it.balance }
                         NetWealthCard(
-                            total = total,
+                            total = uiState.netWorthDzd,
                             showTotalBalance = showTotalBalance,
                             onToggleTotalBalance = { viewModel.toggleTotalBalanceVisibility() },
                             activeAccountsCount = netWorthAccounts.size,
                             isDark = isDark,
                             Primary = Primary,
-                            PrimaryDark = PrimaryDark
+                            PrimaryDark = PrimaryDark,
+                            foreignBalances = uiState.foreignBalances,
+                            totalAmanaDzd = uiState.totalAmanaDzd,
+                            usedParallelRates = uiState.usedParallelRates
                         )
                     }
                 }
 
                 item {
+                    val navController = com.qdash.presentation.navigation.LocalNavController.current
                     AccountActionsRow(
                         onAddAccountClick = { onNavigateToAddAccount(null) },
-                        onTransferClick = { showTransferDialog = true },
+                        onTransferClick = {
+                            if (navController != null) {
+                                navController.navigate(com.qdash.presentation.navigation.Screen.Transfer.route)
+                            } else {
+                                showTransferDialog = true
+                            }
+                        },
                         isLoading = uiState.isLoading,
                         accountsCount = uiState.accounts.size
                     )

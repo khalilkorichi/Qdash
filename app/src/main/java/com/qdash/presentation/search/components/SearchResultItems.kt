@@ -201,7 +201,7 @@ fun AccountResultItem(
         }
 
         Text(
-            text = formatAmount(account.balance),
+            text = com.qdash.core.utils.FormatterUtils.formatCurrency(account.balance, account.currency),
             fontWeight = FontWeight.Bold,
             fontSize = 14.sp,
             color = if (account.balance >= 0) IncomeGreen else ExpenseRed

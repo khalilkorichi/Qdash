@@ -71,6 +71,20 @@ class TransferViewModel(
                 onComplete(false)
                 return@launch
             }
+            val currentAccounts = _uiState.value.accounts
+            val fromAcc = currentAccounts.find { it.id == fromAccountId }
+            val toAcc = currentAccounts.find { it.id == toAccountId }
+            if (fromAcc != null && toAcc != null && !fromAcc.currency.equals(toAcc.currency, ignoreCase = true)) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        success = false,
+                        error = "لا يمكن التحويل المباشر بين عملتين مختلفتين (${fromAcc.currency} ← ${toAcc.currency}) دون تحويل الصرف."
+                    )
+                }
+                onComplete(false)
+                return@launch
+            }
             _uiState.update { it.copy(isLoading = true, success = false, error = null) }
             val isValid = validateTransferUseCase(fromAccountId, amount, feeAmount)
             if (!isValid) {

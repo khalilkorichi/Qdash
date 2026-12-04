@@ -1,4 +1,4 @@
-package com.qdash.ui.designsystem.components
+﻿package com.qdash.ui.designsystem.components
 
 import android.text.format.DateFormat
 import androidx.compose.animation.core.*
@@ -69,7 +69,7 @@ fun AppTimePickerDialog(
     confirmButtonColor: Color = MaterialTheme.colorScheme.primary
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
-        val isDark = MaterialTheme.colorScheme.background != ColorTokens.BackgroundLight
+        val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
         val dialogBgColor = if (isDark) ColorTokens.ElevatedSurfaceDark else ColorTokens.SurfaceLight
         val dividerColor = if (isDark) ColorTokens.DividerDark else ColorTokens.BorderLight
         val textPrimary = if (isDark) ColorTokens.TextPrimaryDark else ColorTokens.TextPrimaryLight

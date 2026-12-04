@@ -109,6 +109,8 @@ fun SettingsScreen(
 
     var showConfirmRestoreDialog by remember { mutableStateOf(false) }
     var showDashboardCustomizationDialog by remember { mutableStateOf(false) }
+    var showAppPinDialog by remember { mutableStateOf(false) }
+    var pinInput by remember { mutableStateOf("") }
 
     val pagerState = rememberPagerState(initialPage = 0) { settingsTabs.size }
 
@@ -224,6 +226,11 @@ fun SettingsScreen(
                     onToggleAmountWords = { viewModel.toggleAmountWords(it) },
                     onToggleWesternNumerals = { viewModel.toggleWesternNumerals(it) },
                     onToggleAlgerianMonths = { viewModel.toggleAlgerianMonths(it) },
+                    onToggleScreenPrivacy = { viewModel.toggleScreenPrivacy(it) },
+                    onAppPinClick = {
+                        pinInput = ""
+                        showAppPinDialog = true
+                    },
                     onNavigateToBudgetGoals = onNavigateToBudgetGoals,
                     onNavigateToDebts = onNavigateToDebts,
                     onNavigateToTransfer = onNavigateToTransfer,
@@ -347,5 +354,60 @@ fun SettingsScreen(
                 Toast.makeText(context, "تم حفظ تاريخ الميلاد بنجاح!", Toast.LENGTH_SHORT).show()
             }
         )
+    }
+
+    // ─── App PIN Lock Dialog ──────────────────────────────────────────────────
+    if (showAppPinDialog) {
+        AppCustomDialog(
+            onDismissRequest = { showAppPinDialog = false },
+            title = if (uiState.isAppLockEnabled) "إدارة الرمز السري (PIN)" else "تفعيل قفل التطبيق",
+            subtitle = "أدخل رمزاً سرياً مكوّناً من 4 أرقام لحماية بياناتك المالية عند فتح التطبيق",
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = "قفل التطبيق",
+                    tint = Primary
+                )
+            },
+            confirmButtonText = if (uiState.isAppLockEnabled) "تحديث الرمز" else "حفظ وتفعيل",
+            confirmEnabled = pinInput.length == 4,
+            onConfirm = {
+                viewModel.setAppPin(pinInput)
+                showAppPinDialog = false
+                Toast.makeText(context, "تم تفعيل قفل التطبيق بالرمز السري بنجاح", Toast.LENGTH_SHORT).show()
+            },
+            dismissButtonText = "إلغاء"
+        ) {
+            OutlinedTextField(
+                value = pinInput,
+                onValueChange = { raw ->
+                    pinInput = raw.filter { it.isDigit() }.take(4)
+                },
+                label = { Text("الرمز السري (4 أرقام)") },
+                singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
+                ),
+                modifier = Modifier.fillMaxWidth()
+            )
+            if (uiState.isAppLockEnabled) {
+                Spacer(modifier = Modifier.height(10.dp))
+                TextButton(
+                    onClick = {
+                        viewModel.clearAppPin()
+                        showAppPinDialog = false
+                        Toast.makeText(context, "تم إيقاف قفل التطبيق", Toast.LENGTH_SHORT).show()
+                    },
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "إيقاف قفل التطبيق بالرمز السري",
+                        color = ExpenseRed,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
     }
 }

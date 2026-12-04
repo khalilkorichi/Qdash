@@ -42,7 +42,9 @@ data class SettingsUiState(
     val customOpenRouterApiKey: String = "",
     val dashboardSectionsOrder: List<String> = emptyList(),
     val dashboardSectionsVisibility: Map<String, Boolean> = emptyMap(),
-    val lastSyncTimestamp: Long = 0L
+    val lastSyncTimestamp: Long = 0L,
+    val isScreenPrivacyEnabled: Boolean = false,
+    val isAppLockEnabled: Boolean = false
 )
 
 class SettingsViewModel(
@@ -80,13 +82,43 @@ class SettingsViewModel(
             notifSmartReminders = preferencesManager.notifSmartReminders,
             customGeminiApiKey = preferencesManager.customGeminiApiKey,
             customOpenRouterApiKey = preferencesManager.customOpenRouterApiKey,
-            lastSyncTimestamp = preferencesManager.lastSyncTimestamp
+            lastSyncTimestamp = preferencesManager.lastSyncTimestamp,
+            isScreenPrivacyEnabled = preferencesManager.screenPrivacyEnabled,
+            isAppLockEnabled = preferencesManager.isAppLockEnabled
         )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     init {
         loadBackupPreferences()
+    }
+
+    fun toggleScreenPrivacy(enabled: Boolean) {
+        preferencesManager.screenPrivacyEnabled = enabled
+        _uiState.update { it.copy(isScreenPrivacyEnabled = enabled) }
+    }
+
+    fun setAppPin(pin: String) {
+        val cleaned = pin.filter { it.isDigit() }
+        if (cleaned.length != 4) return
+        preferencesManager.appPinHash = hashPin(cleaned)
+        _uiState.update { it.copy(isAppLockEnabled = true) }
+    }
+
+    fun clearAppPin() {
+        preferencesManager.appPinHash = null
+        _uiState.update { it.copy(isAppLockEnabled = false) }
+    }
+
+    fun verifyAppPin(pin: String): Boolean {
+        val stored = preferencesManager.appPinHash ?: return true
+        return stored == hashPin(pin.filter { it.isDigit() })
+    }
+
+    private fun hashPin(pin: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+        val bytes = digest.digest("qdash_pin_salt_v1:$pin".toByteArray(Charsets.UTF_8))
+        return bytes.joinToString("") { "%02x".format(it) }
     }
 
     private fun loadBackupPreferences() {

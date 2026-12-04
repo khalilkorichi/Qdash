@@ -1,4 +1,4 @@
-package com.qdash.presentation.notifications
+﻿package com.qdash.presentation.notifications
 
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -53,7 +53,7 @@ fun NotificationsScreen(
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val errorColor = MaterialTheme.colorScheme.error
-    val isDark = MaterialTheme.colorScheme.background == ColorTokens.BackgroundDark
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val grouped by viewModel.groupedNotifications.collectAsStateWithLifecycle()
     val isRefreshing = uiState.isRefreshing

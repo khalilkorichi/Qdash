@@ -19,6 +19,7 @@ import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.Transaction
 import com.qdash.domain.model.TransactionType
+import com.qdash.ui.designsystem.components.AppBottomSheet
 import com.qdash.ui.theme.ExpenseRed
 import com.qdash.ui.theme.IncomeGreen
 import com.qdash.ui.theme.TextGray
@@ -32,6 +33,7 @@ fun TransactionActionMenuDialog(
     onDismiss: () -> Unit,
     onEdit: () -> Unit,
     onDelete: () -> Unit,
+    onDuplicate: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -42,66 +44,63 @@ fun TransactionActionMenuDialog(
         primaryColor
     }
     val txAmountText = FormatterUtils.formatCurrency(transaction.amount)
+    val txDisplayTitle = transaction.note?.takeIf { it.isNotBlank() } ?: cat?.name ?: "عملية مالية"
 
-    AlertDialog(
+    AppBottomSheet(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
-        containerColor = MaterialTheme.colorScheme.surface,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         modifier = modifier
-            .fillMaxWidth(0.9f)
-            .padding(16.dp),
-        title = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .background(catColor.copy(alpha = 0.14f), CircleShape),
+                contentAlignment = Alignment.Center
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(60.dp)
-                        .background(catColor.copy(alpha = 0.15f), CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = when (transaction.type) {
-                            TransactionType.EXPENSE -> Icons.Default.ArrowUpward
-                            TransactionType.INCOME -> Icons.Default.ArrowDownward
-                            TransactionType.TRANSFER -> Icons.Default.SwapHoriz
-                        },
-                        contentDescription = null,
-                        tint = when (transaction.type) {
-                            TransactionType.EXPENSE -> ExpenseRed
-                            TransactionType.INCOME -> IncomeGreen
-                            TransactionType.TRANSFER -> TransferBlue
-                        },
-                        modifier = Modifier.size(28.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.height(12.dp))
-                Text(
-                    text = "التحكم بالعملية المالية",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 18.sp
-                    ),
-                    textAlign = TextAlign.Center,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "${transaction.note ?: cat?.name ?: "عملية مالية"} • $txAmountText",
-                    style = MaterialTheme.typography.bodyMedium,
-                    textAlign = TextAlign.Center,
-                    color = TextGray,
-                    fontWeight = FontWeight.Bold
+                Icon(
+                    imageVector = when (transaction.type) {
+                        TransactionType.EXPENSE -> Icons.Default.ArrowUpward
+                        TransactionType.INCOME -> Icons.Default.ArrowDownward
+                        TransactionType.TRANSFER -> Icons.Default.SwapHoriz
+                    },
+                    contentDescription = "نوع العملية",
+                    tint = when (transaction.type) {
+                        TransactionType.EXPENSE -> ExpenseRed
+                        TransactionType.INCOME -> IncomeGreen
+                        TransactionType.TRANSFER -> TransferBlue
+                    },
+                    modifier = Modifier.size(26.dp)
                 )
             }
-        },
-        text = {
+            Spacer(modifier = Modifier.height(10.dp))
+            Text(
+                text = "التحكم بالعملية المالية",
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp
+                ),
+                textAlign = TextAlign.Center,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "$txDisplayTitle • $txAmountText",
+                style = MaterialTheme.typography.bodyMedium,
+                textAlign = TextAlign.Center,
+                color = TextGray,
+                fontWeight = FontWeight.Bold
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // Option 1: Edit Transaction
@@ -120,7 +119,7 @@ fun TransactionActionMenuDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Edit,
-                            contentDescription = null,
+                            contentDescription = "تعديل",
                             tint = primaryColor,
                             modifier = Modifier.size(22.dp)
                         )
@@ -135,7 +134,40 @@ fun TransactionActionMenuDialog(
                     }
                 }
 
-                // Option 2: Delete Transaction
+                // Option 2: Duplicate Transaction (if provided)
+                if (onDuplicate != null) {
+                    Surface(
+                        onClick = onDuplicate,
+                        shape = RoundedCornerShape(16.dp),
+                        color = TransferBlue.copy(alpha = 0.10f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Start
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ContentCopy,
+                                contentDescription = "تكرار العملية",
+                                tint = TransferBlue,
+                                modifier = Modifier.size(22.dp)
+                            )
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Text(
+                                text = "تكرار العملية كعملية جديدة",
+                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                                textAlign = TextAlign.Start
+                            )
+                        }
+                    }
+                }
+
+                // Option 3: Delete Transaction
                 Surface(
                     onClick = onDelete,
                     shape = RoundedCornerShape(16.dp),
@@ -151,7 +183,7 @@ fun TransactionActionMenuDialog(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Delete,
-                            contentDescription = null,
+                            contentDescription = "حذف",
                             tint = ExpenseRed,
                             modifier = Modifier.size(22.dp)
                         )
@@ -166,18 +198,6 @@ fun TransactionActionMenuDialog(
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = onDismiss,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "إلغاء",
-                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
-                    color = TextGray
-                )
-            }
         }
-    )
+    }
 }

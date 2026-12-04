@@ -31,10 +31,15 @@ fun DeleteTransactionDialog(
     onDismiss: () -> Unit,
     onConfirm: () -> Unit
 ) {
+    val itemLabel = when (transaction.type) {
+        com.qdash.domain.model.TransactionType.INCOME -> "هذا الدخل"
+        com.qdash.domain.model.TransactionType.TRANSFER -> "هذا التحويل"
+        else -> "هذا الإنفاق"
+    }
     AppDialog(
         onDismissRequest = onDismiss,
         title = "حذف العملية المالية",
-        text = "هل أنت متأكد من رغبتك في حذف هذا الإنفاق؟ سيتم موازنة الرصيد وتحديث الحساب تلقائياً.",
+        text = "هل أنت متأكد من رغبتك في حذف $itemLabel؟ سيتم موازنة الرصيد وتحديث الحساب تلقائياً.",
         confirmButtonText = "نعم، حذف",
         onConfirm = onConfirm,
         dismissButtonText = "إلغاء",
@@ -42,7 +47,7 @@ fun DeleteTransactionDialog(
         icon = {
             Icon(
                 imageVector = Icons.Default.Delete,
-                contentDescription = null,
+                contentDescription = "حذف",
                 tint = ColorTokens.Danger
             )
         }

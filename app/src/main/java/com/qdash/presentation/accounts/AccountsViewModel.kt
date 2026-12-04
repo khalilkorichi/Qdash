@@ -23,7 +23,11 @@ data class AccountsUiState(
     val deleteError: String? = null,
     val editingAccount: Account? = null,
     val showBalances: Boolean = true,
-    val accountBalancesVisibility: Map<Long, Boolean> = emptyMap()
+    val accountBalancesVisibility: Map<Long, Boolean> = emptyMap(),
+    val netWorthDzd: Double = 0.0,
+    val totalAmanaDzd: Double = 0.0,
+    val foreignBalances: Map<String, Double> = emptyMap(),
+    val usedParallelRates: Boolean = false
 )
 
 class AccountsViewModel(
@@ -32,7 +36,9 @@ class AccountsViewModel(
     private val categoryRepository: CategoryRepository,
     private val preferencesManager: PreferencesManager,
     private val deleteAccountUseCase: DeleteAccountUseCase,
-    private val updateAccountsOrderUseCase: UpdateAccountsOrderUseCase
+    private val updateAccountsOrderUseCase: UpdateAccountsOrderUseCase,
+    private val amanaRepository: AmanaRepository? = null,
+    private val exchangeRateRepository: ExchangeRateRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AccountsUiState())
@@ -79,8 +85,29 @@ class AccountsViewModel(
                     accountRepository.getAllAccounts(),
                     accountRepository.getArchivedAccounts(),
                     transactionRepository.getAllTransactions(),
-                    categoryRepository.getAllCategories()
-                ) { active, archived, txs, cats ->
+                    categoryRepository.getAllCategories(),
+                    amanaRepository?.getTotalAmanaAmount() ?: flowOf(0.0),
+                    exchangeRateRepository?.getAllRatesFlow() ?: flowOf(emptyList<ExchangeRate>())
+                ) { array ->
+                    @Suppress("UNCHECKED_CAST")
+                    val active = array[0] as List<Account>
+                    @Suppress("UNCHECKED_CAST")
+                    val archived = array[1] as List<Account>
+                    @Suppress("UNCHECKED_CAST")
+                    val txs = array[2] as List<Transaction>
+                    @Suppress("UNCHECKED_CAST")
+                    val cats = array[3] as List<Category>
+                    val totalAmana = array[4] as Double
+                    @Suppress("UNCHECKED_CAST")
+                    val rates = array[5] as List<ExchangeRate>
+
+                    val valuation = com.qdash.domain.usecase.currency.CurrencyValuationHelper.computeNetWorth(
+                        accounts = active,
+                        rates = rates,
+                        totalAmanaDzd = totalAmana,
+                        preferParallel = true
+                    )
+
                     AccountsUiState(
                         accounts = active,
                         archivedAccounts = archived,
@@ -88,6 +115,10 @@ class AccountsViewModel(
                         categories = cats,
                         showBalances = preferencesManager.showBalanceTotal,
                         accountBalancesVisibility = active.associate { it.id to preferencesManager.getShowBalanceAcc(it.id) },
+                        netWorthDzd = valuation.netWorthDzd,
+                        totalAmanaDzd = valuation.totalAmanaDzd,
+                        foreignBalances = valuation.foreignBalances,
+                        usedParallelRates = valuation.usedParallelRates,
                         isLoading = false
                     )
                 }

@@ -682,33 +682,21 @@ internal fun MessagesLazyColumn(
                     enter = fadeIn(androidx.compose.animation.core.tween(MotionTokens.DurationMedium)) +
                         slideInVertically { it / 2 }
                 ) {
-                    if (message.hasSmartAiContent()) {
-                        ChatBubbleItem(
-                            message = message,
-                            accounts = accounts,
-                            categories = categories,
-                            onConfirmDraft = { onConfirmDraft(message.id) },
-                            onCancelDraft = { onCancelDraft(message.id) },
-                            onUpdateDraftField = { field, value -> onUpdateDraftField(message.id, field, value) },
-                            onConfirmTransfer = { onConfirmTransfer(message.id) },
-                            onCancelTransfer = { onCancelTransfer(message.id) },
-                            onSaveLowBalanceLimit = { limit -> onSaveLowBalanceLimit(message.id, limit) },
-                            onUpdateLowBalanceLimitField = { limit -> onUpdateLowBalanceLimitField(message.id, limit) },
-                            onDuplicateTransaction = onDuplicateTransaction,
-                            onStartEditingTransaction = onStartEditingTransaction
-                        )
-                    } else if (message.isUser) {
-                        UserMessageBubble(message = message, maxWidth = userMaxWidth)
-                    } else {
-                        val isFirstInGroup = index == 0 || messages[index - 1].isUser
-                        AiMessageBubble(
-                            message = message,
-                            isFirstInGroup = isFirstInGroup,
-                            isLatestAiMessage = message.id == latestAiMessageId,
-                            maxWidth = aiMaxWidth,
-                            onViewDetails = onViewDetails
-                        )
-                    }
+                    ChatBubbleItem(
+                        message = message,
+                        accounts = accounts,
+                        categories = categories,
+                        onConfirmDraft = { onConfirmDraft(message.id) },
+                        onCancelDraft = { onCancelDraft(message.id) },
+                        onUpdateDraftField = { field, value -> onUpdateDraftField(message.id, field, value) },
+                        onConfirmTransfer = { onConfirmTransfer(message.id) },
+                        onCancelTransfer = { onCancelTransfer(message.id) },
+                        onSaveLowBalanceLimit = { limit -> onSaveLowBalanceLimit(message.id, limit) },
+                        onUpdateLowBalanceLimitField = { limit -> onUpdateLowBalanceLimitField(message.id, limit) },
+                        onDuplicateTransaction = onDuplicateTransaction,
+                        onStartEditingTransaction = onStartEditingTransaction,
+                        isCompact = false
+                    )
                 }
             }
 

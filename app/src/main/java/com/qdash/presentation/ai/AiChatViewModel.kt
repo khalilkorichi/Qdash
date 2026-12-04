@@ -309,54 +309,77 @@ class AiChatViewModel(
             val categories = categoryRepository.getAllCategories().first()
 
             aiRepository.getMessagesBySession(sessionTitle).collectLatest { dbMessages ->
+                var lastUserPrompt: String? = null
+                var turnSmartBoxAssigned = false
+
                 val uiMessages = dbMessages.map { msg ->
                     val isAiMessage = msg.sender == ChatSender.AI
-                    val isTransferReply = isAiMessage && parser.isTransferDraftReply(msg.message)
-                    val isDraftReply = isAiMessage && !isTransferReply && parser.isTransactionDraftReply(msg.message)
-                    val isAccountDetailsReply = isAiMessage && !isTransferReply && !isDraftReply && parser.isSelectedAccountDetailsReply(msg.message, accounts)
-                    val isRecentReply = isAiMessage && !isTransferReply && !isDraftReply && !isAccountDetailsReply && parser.isRecentActivityReply(msg.message)
-                    val isDistributionReply = isAiMessage && !isTransferReply && !isDraftReply && !isAccountDetailsReply && parser.isWalletDistributionReply(msg.message)
-                    val isLowBalanceReply = isAiMessage && !isTransferReply && !isDraftReply && !isAccountDetailsReply && parser.isLowBalanceAlertReply(msg.message)
-                    val isBalanceReply = isAiMessage && !isTransferReply && !isDraftReply && !isAccountDetailsReply && !isRecentReply && !isDistributionReply && !isLowBalanceReply && parser.isGeneralBalanceReply(msg.message)
+                    if (!isAiMessage) {
+                        lastUserPrompt = msg.message
+                        turnSmartBoxAssigned = false
+                    }
 
-                    val draftTx = if (isDraftReply) {
-                        parser.parseDraftTransactionFromText(msg.message, accounts, categories)
-                    } else null
-
-                    val walletSnapshot = if (isBalanceReply) {
-                        parser.buildWalletSnapshot(accounts)
-                    } else null
-
-                    val recentActivity = if (isRecentReply) {
-                        parser.getRecentActivitySummary()
-                    } else null
-
-                    val walletDistribution = if (isDistributionReply) {
-                        parser.getWalletDistributionSuggestion()
-                    } else null
-
-                    val lowBalanceAlert = if (isLowBalanceReply) {
-                        parser.evaluateLowBalanceAlerts()
-                    } else null
-
-                    val transferDraft = if (isTransferReply) {
-                        parser.parseTransferDraftFromText(msg.message, accounts)
-                    } else null
-
-                    val selectedAccountDetails = if (isAccountDetailsReply) {
-                        parser.buildSelectedAccountDetails(msg.message, accounts)
-                    } else null
-
-                    val quickImpactPreview = if (isAiMessage && draftTx != null) {
-                        parser.getQuickImpactPreview(draftTx.amount, draftTx.type, draftTx.categoryId, draftTx.accountId)
-                    } else null
+                    // Strict single-winner smart box per AI turn (also deduplicates legacy [NEXT]-split DB rows)
+                    val boxType = if (isAiMessage && !turnSmartBoxAssigned) {
+                        parser.resolveSmartBoxType(lastUserPrompt, msg.message, accounts)
+                    } else {
+                        SmartBoxType.NONE
+                    }
 
                     val isDraftConfirmed = msg.draftStatus == "CONFIRMED"
                     val isDraftCancelled = msg.draftStatus == "CANCELLED"
 
+                    val draftTx = if (boxType == SmartBoxType.TRANSACTION_DRAFT) {
+                        parser.parseDraftTransactionFromText(msg.message, accounts, categories)
+                            ?: lastUserPrompt?.let { parser.parseDraftTransactionFromText(it, accounts, categories) }
+                    } else null
+
+                    val transferDraft = if (boxType == SmartBoxType.TRANSFER_DRAFT) {
+                        parser.parseTransferDraftFromText(msg.message, accounts)
+                            ?: lastUserPrompt?.let { parser.parseTransferDraftFromText(it, accounts) }
+                    } else null
+
+                    val walletSnapshot = if (boxType == SmartBoxType.WALLET_BALANCE) {
+                        parser.buildWalletSnapshot(accounts)
+                    } else null
+
+                    val recentActivity = if (boxType == SmartBoxType.RECENT_ACTIVITY) {
+                        parser.getRecentActivitySummary()
+                    } else null
+
+                    val walletDistribution = if (boxType == SmartBoxType.WALLET_DISTRIBUTION) {
+                        parser.getWalletDistributionSuggestion()
+                    } else null
+
+                    val lowBalanceAlert = if (boxType == SmartBoxType.LOW_BALANCE_ALERT) {
+                        parser.evaluateLowBalanceAlerts()
+                    } else null
+
+                    val selectedAccountDetails = if (boxType == SmartBoxType.SELECTED_ACCOUNT) {
+                        parser.buildSelectedAccountDetails(lastUserPrompt ?: msg.message, accounts)
+                    } else null
+
+                    // Only attach QuickImpactPreview if a pending draft exists AND it has real budget/goal/debt impact
+                    val quickImpactPreview = if (isAiMessage && draftTx != null && !isDraftConfirmed && !isDraftCancelled) {
+                        parser.getQuickImpactPreview(draftTx.amount, draftTx.type, draftTx.categoryId, draftTx.accountId)
+                            ?.takeIf { it.budgetLimit != null || it.goalName != null || it.debtName != null }
+                    } else null
+
+                    val hasAssignedBox = draftTx != null ||
+                        transferDraft != null ||
+                        walletSnapshot != null ||
+                        recentActivity != null ||
+                        walletDistribution != null ||
+                        lowBalanceAlert != null ||
+                        selectedAccountDetails != null
+
+                    if (hasAssignedBox) {
+                        turnSmartBoxAssigned = true
+                    }
+
                     AiChatMessage(
                         id = msg.id.toString(),
-                        text = msg.message,
+                        text = msg.message.replace("[NEXT]", "\n\n").trim(),
                         isUser = msg.sender == ChatSender.USER,
                         timestamp = msg.timestamp,
                         draftTransaction = draftTx,

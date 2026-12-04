@@ -1,20 +1,23 @@
 package com.qdash.presentation.ai.components
 
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PieChart
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.qdash.domain.model.WalletDistributionSuggestion
 import com.qdash.core.utils.FormatterUtils
+import com.qdash.domain.model.WalletDistributionSuggestion
+import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.theme.TextGray
 
 @Composable
@@ -22,54 +25,55 @@ fun WalletDistributionSuggestionCard(
     suggestion: WalletDistributionSuggestion,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    AiSmartCardShell(
+        title = "مقترح توزيع أرصدة المحفظة",
+        subtitle = "توزيع متوازن لتخفيف مخاطر السيولة بين الحسابات الفعالة",
+        icon = Icons.Default.PieChart,
+        accentColor = ColorTokens.Info,
         modifier = modifier
-            .widthIn(max = 300.dp)
-            .fillMaxWidth()
-            .border(BorderStroke(1.dp, MaterialTheme.colorScheme.outline), shape = RoundedCornerShape(16.dp)),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
-            Text(
-                text = "💡 مقترح توزيع أرصدة المحفظة",
-                fontWeight = FontWeight.Bold,
-                fontSize = 13.sp,
-                color = MaterialTheme.colorScheme.primary
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "توزيع متوازن ومقترح للأرصدة الكلية بالتساوي بين الحسابات الفعالة لتخفيف مخاطر السيولة.",
-                style = MaterialTheme.typography.labelSmall,
-                color = TextGray
-            )
-            Spacer(modifier = Modifier.height(10.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             suggestion.items.forEach { item ->
                 val colorHex = item.color.let { if (it.startsWith("#")) it else "#$it" }
                 val parsedColor = remember(item.color) {
-                    try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { Color.Gray }
+                    try { Color(android.graphics.Color.parseColor(colorHex)) } catch (_: Exception) { ColorTokens.Info }
                 }
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                val progress = (item.suggestedPercentage / 100.0).toFloat().coerceIn(0f, 1f)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(item.accountName, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            "${FormatterUtils.formatCurrency(item.currentBalance)} / ${FormatterUtils.formatCurrency(item.suggestedBalance)}",
-                            fontSize = 11.sp,
-                            color = TextGray
+                            text = item.accountName,
+                            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "${FormatterUtils.formatCurrency(item.currentBalance)} ← ${FormatterUtils.formatCurrency(item.suggestedBalance)}",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                            color = TextGray,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
                     LinearProgressIndicator(
-                        progress = (item.suggestedPercentage / 100f).toFloat(),
+                        progress = { progress },
                         color = parsedColor,
-                        trackColor = parsedColor.copy(alpha = 0.15f),
+                        trackColor = parsedColor.copy(alpha = 0.16f),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)
-                            .clip(RoundedCornerShape(3.dp))
+                            .clip(RoundedCornerShape(4.dp))
                     )
                 }
             }
