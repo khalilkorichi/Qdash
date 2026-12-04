@@ -225,15 +225,13 @@ fun ComingSoonBottomSheet(
         val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
         val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
 
-        ModalBottomSheet(
+        com.qdash.ui.designsystem.components.AppBottomSheet(
             onDismissRequest = onDismissRequest,
-            sheetState = rememberModalBottomSheetState(),
-            shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)
+            title = "المزامنة السحابية (Google Drive)",
+            subtitle = "قريباً في الإصدارات القادمة"
         ) {
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
@@ -245,18 +243,11 @@ fun ComingSoonBottomSheet(
                 ) {
                     Icon(
                         imageVector = Icons.Default.Cloud,
-                        contentDescription = null,
+                        contentDescription = "المزامنة السحابية",
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(24.dp)
                     )
                 }
-
-                Text(
-                    text = "المزامنة السحابية (Google Drive) - قريباً",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
 
                 Text(
                     text = "الميزة قيد التطوير حالياً. لضمان أقصى درجات الخصوصية والأمان المالي وحماية بياناتك الحساسة، تم تفعيل النسخ الاحتياطي اليدوي الكامل والمشفّر محلياً (BackupFormatV2).\n\nسنقوم بتوفير إمكانية الربط السحابي المباشر بمجرد اكتمال اختبارات المزامنة والتحقق الأمني.",

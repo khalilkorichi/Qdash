@@ -44,7 +44,8 @@ data class SettingsUiState(
     val dashboardSectionsVisibility: Map<String, Boolean> = emptyMap(),
     val lastSyncTimestamp: Long = 0L,
     val isScreenPrivacyEnabled: Boolean = false,
-    val isAppLockEnabled: Boolean = false
+    val isAppLockEnabled: Boolean = false,
+    val isBiometricUnlockEnabled: Boolean = false
 )
 
 class SettingsViewModel(
@@ -84,7 +85,8 @@ class SettingsViewModel(
             customOpenRouterApiKey = preferencesManager.customOpenRouterApiKey,
             lastSyncTimestamp = preferencesManager.lastSyncTimestamp,
             isScreenPrivacyEnabled = preferencesManager.screenPrivacyEnabled,
-            isAppLockEnabled = preferencesManager.isAppLockEnabled
+            isAppLockEnabled = preferencesManager.isAppLockEnabled,
+            isBiometricUnlockEnabled = preferencesManager.biometricUnlockEnabled
         )
     )
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
@@ -107,7 +109,13 @@ class SettingsViewModel(
 
     fun clearAppPin() {
         preferencesManager.appPinHash = null
-        _uiState.update { it.copy(isAppLockEnabled = false) }
+        preferencesManager.biometricUnlockEnabled = false
+        _uiState.update { it.copy(isAppLockEnabled = false, isBiometricUnlockEnabled = false) }
+    }
+
+    fun toggleBiometricUnlock(enabled: Boolean) {
+        preferencesManager.biometricUnlockEnabled = enabled
+        _uiState.update { it.copy(isBiometricUnlockEnabled = enabled) }
     }
 
     fun verifyAppPin(pin: String): Boolean {

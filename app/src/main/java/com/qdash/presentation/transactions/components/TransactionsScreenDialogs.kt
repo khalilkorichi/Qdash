@@ -5,7 +5,6 @@ import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import com.qdash.domain.model.Transaction
 import com.qdash.presentation.transactions.BulkDeleteDialog
-import com.qdash.presentation.transactions.BulkCategoryDialog
 import com.qdash.presentation.transactions.DeleteTransactionDialog
 import com.qdash.presentation.transactions.TransactionsUiState
 
@@ -24,9 +23,6 @@ fun TransactionsScreenDialogs(
     showBulkDeleteDialog: Boolean,
     onDismissBulkDelete: () -> Unit,
     onConfirmBulkDelete: () -> Unit,
-    showBulkCategoryDialog: Boolean,
-    onDismissBulkCategory: () -> Unit,
-    onConfirmBulkCategory: (Long) -> Unit,
     showFilterSheet: Boolean,
     onDismissFilterSheet: () -> Unit,
     onApplyFilters: (Double?, Long?, Long?) -> Unit,
@@ -66,15 +62,6 @@ fun TransactionsScreenDialogs(
             selectedCount = uiState.selectedTransactionIds.size,
             onDismiss = onDismissBulkDelete,
             onConfirm = onConfirmBulkDelete
-        )
-    }
-
-    // —— Bulk Category Selection Dialog
-    if (showBulkCategoryDialog) {
-        BulkCategoryDialog(
-            categories = uiState.categories,
-            onDismiss = onDismissBulkCategory,
-            onConfirm = onConfirmBulkCategory
         )
     }
 

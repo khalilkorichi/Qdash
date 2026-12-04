@@ -303,9 +303,14 @@ fun CategoryColorPickerDialog(
                             accentColor = accentColor,
                             modifier = Modifier.weight(1.15f)
                         )
+                        val displayedPct = if (category.amount > 0.0) {
+                            ((displayedTotal / category.amount) * category.percentage * 100.0).toInt().coerceIn(0, 100)
+                        } else {
+                            (category.percentage * 100).toInt()
+                        }
                         SummaryStatTile(
                             label = "العدد والنسبة",
-                            value = "${displayedTxs.size} عملية (${(category.percentage * 100).toInt()}%)",
+                            value = "${displayedTxs.size} عملية ($displayedPct%)",
                             accentColor = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.weight(1f)
                         )

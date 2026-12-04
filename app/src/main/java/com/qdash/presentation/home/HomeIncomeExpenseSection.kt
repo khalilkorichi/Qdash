@@ -12,6 +12,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -67,6 +69,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 //  IncomeExpenseSplitCards â€” savings bar and split cards
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun IncomeExpenseSplitCards(
     monthlyIncome: Double,
@@ -76,6 +79,7 @@ fun IncomeExpenseSplitCards(
     totalAmana: Double = 0.0,
     accounts: List<Account> = emptyList(),
     recentTransactions: List<Transaction> = emptyList(),
+    monthlySavingsTransfers: List<Transaction> = emptyList(),
     onIncomeShowAllClick: () -> Unit,
     onExpenseShowAllClick: () -> Unit,
     showBalances: Boolean,
@@ -203,146 +207,161 @@ fun IncomeExpenseSplitCards(
             }
         }
 
-        // Savings details dialog
+        // Savings details bottom sheet (scrollable, full monthly savings transfers)
         if (showSavingsDetailDialog) {
             fun formatProtected(amount: Double): String =
                 if (showBalances) FormatterUtils.formatCurrency(amount) else "•••• دج"
 
-            AlertDialog(
+            AppBottomSheet(
                 onDismissRequest = { showSavingsDetailDialog = false },
-                title = {
-                    Text(
-                        text = "تفاصيل الادخار الشهري",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Right,
+                title = "تفاصيل الادخار الشهري",
+                subtitle = "ملخص الدخل والمصاريف وتحويلات حسابات الادخار هذا الشهر"
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 520.dp)
+                        .verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    // Summary breakdown card
+                    Surface(
+                        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
                         modifier = Modifier.fillMaxWidth()
-                    )
-                },
-                text = {
-                    Column(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Summary breakdown card
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f)
-                            ),
-                            modifier = Modifier.fillMaxWidth()
+                        Column(
+                            modifier = Modifier.padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("إجمالي الدخل الشهري:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
-                                    Text(
-                                        text = formatProtected(monthlyIncome),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = IncomeGreen
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("إجمالي المصاريف الشهرية:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
-                                    Text(
-                                        text = formatProtected(monthlyExpense),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = ExpenseRed
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("معدل الادخار الشهري:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
-                                    val savingsPercent = (savingsRatio * 100).toInt()
-                                    val rateText = if (savingsPercent >= 0) "+$savingsPercent%" else "$savingsPercent%"
-                                    Text(
-                                        text = rateText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (savingsPercent >= 0) IncomeGreen else ExpenseRed
-                                    )
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("الفائض/العجز الشهري:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
-                                    val netSaved = monthlyIncome - monthlyExpense
-                                    Text(
-                                        text = formatProtected(netSaved),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (netSaved >= 0) IncomeGreen else ExpenseRed
-                                    )
-                                }
-                                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Text("الرصيد الصافي المتوفر:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
-                                    val currentAvailableBalance = accounts
-                                        .filter { it.isActive && !it.isArchived }
-                                        .sumOf { it.balance } - totalAmana
-                                    Text(
-                                        text = formatProtected(currentAvailableBalance),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = FontWeight.Bold,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                }
+                                Text("إجمالي الدخل الشهري:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
+                                Text(
+                                    text = formatProtected(monthlyIncome),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = IncomeGreen
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("إجمالي المصاريف الشهرية:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
+                                Text(
+                                    text = formatProtected(monthlyExpense),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = ExpenseRed
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("معدل الادخار الشهري:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
+                                val savingsPercent = (savingsRatio * 100).toInt()
+                                val rateText = if (savingsPercent >= 0) "+$savingsPercent%" else "$savingsPercent%"
+                                Text(
+                                    text = rateText,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (savingsPercent >= 0) IncomeGreen else ExpenseRed
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("الفائض/العجز الشهري:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
+                                val netSaved = monthlyIncome - monthlyExpense
+                                Text(
+                                    text = formatProtected(netSaved),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (netSaved >= 0) IncomeGreen else ExpenseRed
+                                )
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text("الرصيد الصافي المتوفر:", style = MaterialTheme.typography.bodyMedium, color = TextGray)
+                                val currentAvailableBalance = accounts
+                                    .filter { it.isActive && !it.isArchived }
+                                    .sumOf { it.balance } - totalAmana
+                                Text(
+                                    text = formatProtected(currentAvailableBalance),
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
                             }
                         }
+                    }
 
-                        // Direct transfers to active savings accounts
-                        val savingsAccounts = accounts.filter { it.isActive && !it.isArchived && it.type == AccountType.SAVINGS }
-                        val savingsAccIds = savingsAccounts.map { it.id }.toSet()
-                        
-                        val directSavingTxs = recentTransactions.filter { tx ->
+                    // Direct transfers to active savings accounts (full month list)
+                    val savingsAccounts = accounts.filter { it.isActive && !it.isArchived && it.type == AccountType.SAVINGS }
+                    val savingsAccIds = savingsAccounts.map { it.id }.toSet()
+                    val directSavingTxs = monthlySavingsTransfers.ifEmpty {
+                        recentTransactions.filter { tx ->
                             tx.type == TransactionType.TRANSFER && tx.toAccountId in savingsAccIds
                         }
+                    }
 
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
                         Text(
-                            text = "تحويلات حسابات الادخار:",
+                            text = "تحويلات حسابات الادخار هذا الشهر",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Right,
-                            modifier = Modifier.fillMaxWidth()
+                            color = MaterialTheme.colorScheme.onSurface
                         )
-
                         if (directSavingTxs.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                directSavingTxs.forEach { tx ->
-                                    val accFromName = accounts.find { it.id == tx.accountId }?.name ?: "حساب"
-                                    val accToName = savingsAccounts.find { it.id == tx.toAccountId }?.name ?: "ادخار"
+                            Text(
+                                text = formatProtected(directSavingTxs.sumOf { it.amount }),
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = IncomeGreen
+                            )
+                        }
+                    }
+
+                    if (directSavingTxs.isNotEmpty()) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            directSavingTxs.forEach { tx ->
+                                val accFromName = accounts.find { it.id == tx.accountId }?.name ?: "حساب"
+                                val accToName = savingsAccounts.find { it.id == tx.toAccountId }?.name ?: "ادخار"
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.22f),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
+                                            .padding(horizontal = 12.dp, vertical = 10.dp),
                                         horizontalArrangement = Arrangement.SpaceBetween,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
-                                        Column {
+                                        Column(modifier = Modifier.weight(1f)) {
                                             Text(
                                                 text = "تحويل: $accFromName ➔ $accToName",
                                                 style = MaterialTheme.typography.bodyMedium,
-                                                fontWeight = FontWeight.SemiBold
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                             Text(
                                                 text = FormatterUtils.formatDate(tx.date),
@@ -350,6 +369,7 @@ fun IncomeExpenseSplitCards(
                                                 color = TextGray
                                             )
                                         }
+                                        Spacer(modifier = Modifier.width(8.dp))
                                         Text(
                                             text = formatProtected(tx.amount),
                                             style = MaterialTheme.typography.bodyMedium,
@@ -359,26 +379,29 @@ fun IncomeExpenseSplitCards(
                                     }
                                 }
                             }
-                        } else {
-                            Text(
-                                text = "لا توجد تحويلات مباشرة لحسابات الادخار هذا الشهر. الفائض يمثل الفارق الإيجابي بين مداخيلك ومصاريفك.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = TextGray,
-                                textAlign = TextAlign.Center,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 8.dp)
-                            )
                         }
+                    } else {
+                        Text(
+                            text = "لا توجد تحويلات مباشرة لحسابات الادخار هذا الشهر. الفائض يمثل الفارق الإيجابي بين مداخيلك ومصاريفك.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = TextGray,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                        )
                     }
-                },
-                confirmButton = {
-                    TextButton(onClick = { showSavingsDetailDialog = false }) {
-                        Text("إغلاق", color = Primary)
+
+                    Spacer(modifier = Modifier.height(4.dp))
+                    Button(
+                        onClick = { showSavingsDetailDialog = false },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Text("إغلاق", fontWeight = FontWeight.Bold)
                     }
-                },
-                shape = RoundedCornerShape(20.dp)
-            )
+                }
+            }
         }
 
         // Two split cards at the bottom

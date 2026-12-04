@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -16,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -31,12 +33,35 @@ import com.qdash.ui.designsystem.tokens.ColorTokens
 fun PinLockOverlay(
     onVerifyPin: (String) -> Boolean,
     onUnlocked: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isBiometricEnabled: Boolean = false
 ) {
     var enteredPin by remember { mutableStateOf("") }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     val haptic = LocalHapticFeedback.current
+    val context = LocalContext.current
     val primary = MaterialTheme.colorScheme.primary
+    val canUseBiometric = remember(context, isBiometricEnabled) {
+        isBiometricEnabled && com.qdash.core.security.BiometricAuthHelper.canAuthenticate(context)
+    }
+
+    fun triggerBiometric() {
+        errorMessage = null
+        com.qdash.core.security.BiometricAuthHelper.authenticate(
+            context = context,
+            onSuccess = {
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                onUnlocked()
+            },
+            onError = { msg -> errorMessage = msg }
+        )
+    }
+
+    LaunchedEffect(canUseBiometric) {
+        if (canUseBiometric) {
+            triggerBiometric()
+        }
+    }
 
     fun onDigitPressed(digit: String) {
         if (enteredPin.length >= 4) return
@@ -166,7 +191,26 @@ fun PinLockOverlay(
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Spacer(modifier = Modifier.size(72.dp))
+                    if (canUseBiometric) {
+                        Surface(
+                            onClick = { triggerBiometric() },
+                            shape = CircleShape,
+                            color = primary.copy(alpha = 0.12f),
+                            border = BorderStroke(1.dp, primary.copy(alpha = 0.35f)),
+                            modifier = Modifier.size(72.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Fingerprint,
+                                    contentDescription = "الفتح بالبصمة",
+                                    tint = primary,
+                                    modifier = Modifier.size(28.dp)
+                                )
+                            }
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(72.dp))
+                    }
                     PinKeyButton(
                         label = "0",
                         onClick = { onDigitPressed("0") }

@@ -149,24 +149,43 @@ fun BudgetGoalCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Premium Custom double box indicator to support horizontal gradient fills
-            Box(
+            val periodSpan = (budget.endDate - budget.startDate).coerceAtLeast(1L)
+            val timeElapsedFraction = ((now - budget.startDate).toFloat() / periodSpan.toFloat()).coerceIn(0.02f, 0.98f)
+            val isFastPace = budget.usagePercent > timeElapsedFraction + 0.12 && budget.remainingAmount >= 0
+
+            // Premium Custom double box indicator with burn-rate time pace marker
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(10.dp)
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                    .height(16.dp),
+                contentAlignment = Alignment.CenterStart
             ) {
                 Box(
                     modifier = Modifier
-                        .fillMaxHeight()
-                        .fillMaxWidth(progress)
+                        .fillMaxWidth()
+                        .height(10.dp)
                         .clip(RoundedCornerShape(5.dp))
-                        .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(progressColor, progressColor.copy(alpha = 0.7f))
+                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.4f))
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(progress)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(progressColor, progressColor.copy(alpha = 0.7f))
+                                )
                             )
-                        )
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .offset(x = maxWidth * timeElapsedFraction - 1.5.dp)
+                        .width(3.dp)
+                        .height(16.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.75f))
                 )
             }
 
@@ -183,11 +202,23 @@ fun BudgetGoalCard(
                     color = if (budget.remainingAmount < 0) ExpenseRed else IncomeGreen
                 )
 
-                Text(
-                    text = com.qdash.core.utils.FormatterUtils.convertNumerals("${(budget.usagePercent * 100).toInt()}%"),
-                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
-                    color = progressColor
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (isFastPace) {
+                        Text(
+                            text = "وتيرة سريعة • انقضى ${(timeElapsedFraction * 100).toInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                            color = SavingsAmber
+                        )
+                    }
+                    Text(
+                        text = com.qdash.core.utils.FormatterUtils.convertNumerals("${(budget.usagePercent * 100).toInt()}%"),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = progressColor
+                    )
+                }
             }
         }
     }

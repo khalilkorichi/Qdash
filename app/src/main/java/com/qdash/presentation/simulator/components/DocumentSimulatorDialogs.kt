@@ -26,30 +26,13 @@ fun AutofillProfileBottomSheet(
     onProfileSelected: (PostalProfile) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    ModalBottomSheet(
+    com.qdash.ui.designsystem.components.AppBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = rememberModalBottomSheetState(),
+        title = "اختر حساباً للتعبئة التلقائية",
+        subtitle = "سيتم إدخال الاسم، اللقب، CCP، والمفتاح فوراً في الوثيقة.",
         modifier = modifier
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp)
-        ) {
-            Text(
-                text = "اختر حساباً للتعبئة التلقائية",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = "سيتم إدخال الاسم، اللقب، CCP، والمفتاح فوراً في الوثيقة.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
+        Column(modifier = Modifier.fillMaxWidth()) {
             if (profiles.isEmpty()) {
                 Box(
                     modifier = Modifier
@@ -66,7 +49,8 @@ fun AutofillProfileBottomSheet(
                 }
             } else {
                 LazyColumn(
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.heightIn(max = 360.dp)
                 ) {
                     items(profiles) { profile ->
                         Row(
@@ -99,7 +83,6 @@ fun AutofillProfileBottomSheet(
                     }
                 }
             }
-            Spacer(modifier = Modifier.height(24.dp))
         }
     }
 }

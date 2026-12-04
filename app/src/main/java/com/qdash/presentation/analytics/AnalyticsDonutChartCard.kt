@@ -245,20 +245,23 @@ fun InteractiveDonutCard(
         }
     }
 
-    // Bouncy animated progresses mapped to each category share to allow smooth transitions
+    // Bouncy animated progresses mapped to each category share (keyed to keep Compose slot table stable)
     val animatedProgresses = chartShares.associate { share ->
         val isSelected = selectedCategory?.categoryName == share.categoryName ||
                 selectedCategory?.categoryId == share.categoryId ||
                 (share.categoryId == -99L && selectedCategory != null && smallShares.any { it.categoryId == selectedCategory.categoryId }) ||
                 hierarchicalShares.any { h -> h.rootShare.categoryId == share.categoryId && h.subcategoryShares.any { it.categoryId == selectedCategory?.categoryId } }
-        share.categoryName to animateFloatAsState(
-            targetValue = if (isSelected) 1f else 0f,
-            animationSpec = spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            ),
-            label = "anim_${share.categoryName}"
-        ).value
+        val animatedVal = key(share.categoryId, share.categoryName) {
+            animateFloatAsState(
+                targetValue = if (isSelected) 1f else 0f,
+                animationSpec = spring(
+                    dampingRatio = Spring.DampingRatioMediumBouncy,
+                    stiffness = Spring.StiffnessLow
+                ),
+                label = "anim_${share.categoryName}"
+            ).value
+        }
+        share.categoryName to animatedVal
     }
     // Cache all share parsed colors once including synthetic and small shares and subcategories
     val parsedShareColors = remember(shares, rootShares, chartShares, categories) {

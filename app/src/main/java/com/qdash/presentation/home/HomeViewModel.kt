@@ -32,6 +32,8 @@ data class HomeUiState(
     val expenseChangePercent: Double = 0.0,
     val accounts: List<Account> = emptyList(),
     val recentTransactions: List<Transaction> = emptyList(),
+    val monthlySavingsTransfers: List<Transaction> = emptyList(),
+    val safeToSpendInfo: HomeDashboardCalculator.SafeToSpendInfo? = null,
     val categories: List<Category> = emptyList(),
     val upcomingSubscriptions: List<Subscription> = emptyList(),
     val budgetUsagePercent: Float = 0f,
@@ -128,6 +130,13 @@ class HomeViewModel(
             val totalBal = valuation.netWorthDzd
             val stats = HomeDashboardCalculator.computeMonthlyStats(transactions, categories)
             val trendPoints = HomeDashboardCalculator.computeTrendPoints(transactions, period)
+            val monthlySavingsTransfers = HomeDashboardCalculator.computeMonthlySavingsTransfers(transactions, accounts)
+            val safeToSpendInfo = HomeDashboardCalculator.computeSafeToSpend(
+                monthlyIncome = stats.monthlyIncome,
+                monthlyExpense = stats.monthlyExpense,
+                netAvailableBalance = totalBal,
+                subscriptions = subscriptions
+            )
 
             val sectionsOrder = preferencesManager.dashboardSectionsOrder.split(",").filter { it.isNotBlank() }
 
@@ -140,6 +149,8 @@ class HomeViewModel(
                 expenseChangePercent = stats.expenseChangePercent,
                 accounts = accounts,
                 recentTransactions = recentTransactions,
+                monthlySavingsTransfers = monthlySavingsTransfers,
+                safeToSpendInfo = safeToSpendInfo,
                 categories = categories,
                 upcomingSubscriptions = subscriptions.filter { it.isActive }.sortedBy { it.nextBillingDate },
                 budgetUsagePercent = stats.budgetUsagePercent,

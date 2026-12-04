@@ -365,14 +365,25 @@ fun BalanceDetailsDialog(
 
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             val isVisible = showBalances && (accountBalancesVisibility[acc.id] ?: true)
                                             Text(
-                                                text = if (isVisible) FormatterUtils.formatCurrency(acc.balance) else "•••• دج",
+                                                text = if (isVisible) FormatterUtils.formatCurrency(acc.balance, acc.currency) else "•••• ${acc.currency.ifBlank { "دج" }}",
                                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                                                 color = Color.White
                                             )
+                                            IconButton(
+                                                onClick = { onToggleAccountBalanceVisibility(acc.id) },
+                                                modifier = Modifier.size(28.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isVisible) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                                    contentDescription = if (isVisible) "إخفاء رصيد الحساب" else "إظهار رصيد الحساب",
+                                                    tint = Color.White.copy(alpha = 0.65f),
+                                                    modifier = Modifier.size(16.dp)
+                                                )
+                                            }
                                             Icon(
                                                 imageVector = Icons.Default.ChevronLeft,
                                                 contentDescription = "عرض التفاصيل",

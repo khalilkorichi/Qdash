@@ -1659,6 +1659,90 @@ class AiRepositoryImpl(
 
         return tools
     }
+
+    override suspend fun scanReceipt(
+        imageBase64: String,
+        mimeType: String,
+        availableCategoryNames: List<String>
+    ): com.qdash.domain.repository.ReceiptScanResult? = withContext(Dispatchers.IO) {
+        val apiKey = effectiveGeminiApiKey()
+        if (apiKey.isBlank()) return@withContext null
+
+        val categoriesHint = if (availableCategoryNames.isNotEmpty()) {
+            availableCategoryNames.joinToString("، ")
+        } else {
+            "طعام، تسوق، فواتير، نقل، صحة، أخرى"
+        }
+
+        val promptText = """
+            اقرأ صورة الفاتورة أو الإيصال واستخرج المعلومات المالية بدقة (بالدينار الجزائري إن أمكن).
+            أرجع JSON فقط بدون أي شرح أو علامات Markdown بهذا الشكل تماماً:
+            {"amount": 1250.0, "merchant": "اسم المتجر أو وصف مختصر بالعربية", "category": "أقرب فئة من القائمة", "summary": "ملخص من سطر واحد"}
+            قائمة الفئات المتاحة: $categoriesHint
+            إذا لم تجد مبلغاً واضحاً ضع amount = 0.
+        """.trimIndent()
+
+        val payload = JSONObject().apply {
+            put("contents", JSONArray().put(JSONObject().apply {
+                put("role", "user")
+                put("parts", JSONArray().apply {
+                    put(JSONObject().put("text", promptText))
+                    put(JSONObject().put("inline_data", JSONObject().apply {
+                        put("mime_type", mimeType)
+                        put("data", imageBase64)
+                    }))
+                })
+            }))
+            put("generationConfig", JSONObject().apply {
+                put("temperature", 0.1)
+                put("responseMimeType", "application/json")
+            })
+        }
+
+        val url = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent"
+        val request = Request.Builder()
+            .url(url)
+            .addHeader("x-goog-api-key", apiKey)
+            .addHeader("Content-Type", "application/json")
+            .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .build()
+
+        runCatching {
+            okHttpClient.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) return@use null
+                val body = response.body?.string() ?: return@use null
+                val json = JSONObject(body)
+                val text = json.optJSONArray("candidates")
+                    ?.optJSONObject(0)
+                    ?.optJSONObject("content")
+                    ?.optJSONArray("parts")
+                    ?.optJSONObject(0)
+                    ?.optString("text", "")
+                    ?.trim()
+                    .orEmpty()
+                if (text.isBlank()) return@use null
+
+                val startIdx = text.indexOf('{')
+                val endIdx = text.lastIndexOf('}')
+                val cleanJson = if (startIdx >= 0 && endIdx > startIdx) {
+                    text.substring(startIdx, endIdx + 1)
+                } else text
+
+                val parsed = JSONObject(cleanJson)
+                val amount = parsed.optDouble("amount", 0.0).takeIf { it.isFinite() && it > 0.0 }
+                val merchant = parsed.optString("merchant", "").trim().takeIf { it.isNotBlank() }
+                val category = parsed.optString("category", "").trim().takeIf { it.isNotBlank() }
+                val summary = parsed.optString("summary", "").trim().takeIf { it.isNotBlank() }
+
+                com.qdash.domain.repository.ReceiptScanResult(
+                    amount = amount,
+                    merchantOrNote = merchant,
+                    suggestedCategoryName = category,
+                    rawSummary = summary
+                )
+            }
+        }.getOrNull()
+    }
 }
 
 class AiAllProvidersFailedException(message: String) : Exception(message)

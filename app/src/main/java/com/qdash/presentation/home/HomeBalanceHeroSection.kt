@@ -81,7 +81,8 @@ fun PremiumTopBalanceCard(
     onCardClick: () -> Unit,
     showBalances: Boolean,
     onToggleShowBalances: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    safeToSpendInfo: HomeDashboardCalculator.SafeToSpendInfo? = null
 ) {
     val Primary = MaterialTheme.colorScheme.primary
     val navController = com.qdash.presentation.navigation.LocalNavController.current
@@ -363,7 +364,49 @@ fun PremiumTopBalanceCard(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(28.dp))
+                // Safe-to-Spend Daily Pill
+                if (safeToSpendInfo != null) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    val pillAccent = if (safeToSpendInfo.isOverBudget) ExpenseRed else IncomeGreen
+                    val dailyFormatted = if (showBalances) {
+                        FormatterUtils.formatCurrency(safeToSpendInfo.dailyAmount)
+                    } else {
+                        "•••• دج"
+                    }
+                    val pillText = if (safeToSpendInfo.isOverBudget) {
+                        "تجاوزت حد الدخل الشهري • باقي ${safeToSpendInfo.daysLeftInMonth} يوم"
+                    } else {
+                        "المتاح يومياً: $dailyFormatted • باقي ${safeToSpendInfo.daysLeftInMonth} يوم"
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(100.dp),
+                        color = Color.White.copy(alpha = 0.10f),
+                        border = BorderStroke(1.dp, pillAccent.copy(alpha = 0.45f))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = if (safeToSpendInfo.isOverBudget) Icons.Default.WarningAmber else Icons.Default.AutoGraph,
+                                contentDescription = "المتاح للإنفاق اليومي",
+                                tint = pillAccent,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = pillText,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White.copy(alpha = 0.92f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(22.dp))
 
                 // Bottom actions row (matches image layout: Pill Add button + 3 circular buttons)
                 Row(

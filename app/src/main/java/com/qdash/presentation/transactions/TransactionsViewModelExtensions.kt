@@ -274,7 +274,8 @@ fun TransactionsViewModel.addTransaction(
     recurringPeriod: String? = null,
     tags: String? = null,
     kind: TransactionKind? = null,
-    occurredAt: Long? = null
+    occurredAt: Long? = null,
+    isSalaryAutomation: Boolean = false
 ) {
     viewModelScope.launch {
         _uiState.update { it.copy(isSaving = true, saveCompleted = false, error = null) }
@@ -306,7 +307,7 @@ fun TransactionsViewModel.addTransaction(
             )
             transactionRepository.insertTransaction(transaction)
 
-            if (type == TransactionType.INCOME) {
+            if (type == TransactionType.INCOME && isSalaryAutomation) {
                 val category = _uiState.value.categories.find { it.id == categoryId }
                 if (category?.name?.contains("راتب") == true || category?.name?.contains("الراتب") == true) {
                     val sources = incomeRepository.getAllIncomeSources().firstOrNull() ?: emptyList()
@@ -346,7 +347,8 @@ fun TransactionsViewModel.updateTransaction(
     recurringPeriod: String? = null,
     tags: String? = null,
     kind: TransactionKind? = null,
-    occurredAt: Long? = null
+    occurredAt: Long? = null,
+    isSalaryAutomation: Boolean = false
 ) {
     viewModelScope.launch {
         _uiState.update { it.copy(isSaving = true, saveCompleted = false, error = null) }

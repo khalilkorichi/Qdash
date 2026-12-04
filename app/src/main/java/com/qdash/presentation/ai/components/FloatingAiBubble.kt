@@ -4,14 +4,18 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material3.Icon
@@ -29,10 +33,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingAiBubble(
     onClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isDocked: Boolean = false,
+    onToggleDock: (() -> Unit)? = null
 ) {
     // One-time startup scale and alpha animatables
     val scale = remember { Animatable(1.0f) }
@@ -53,14 +60,54 @@ fun FloatingAiBubble(
         }
     }
 
-    // Single-tap AI FAB Sphere (no docking friction or periodic tooltip loop)
+    val aiGradient = remember {
+        Brush.linearGradient(
+            colors = listOf(
+                Color(0xFF8B5CF6), // Premium Violet
+                Color(0xFF3B82F6), // Deep Royal Blue
+                Color(0xFF10B981)  // Emerald Teal
+            )
+        )
+    }
+
+    if (isDocked) {
+        // Compact edge-docked tab (long-press FAB to dock; tap to restore)
+        Box(
+            modifier = modifier
+                .width(34.dp)
+                .height(48.dp)
+                .shadow(elevation = 6.dp, shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
+                .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
+                .background(aiGradient)
+                .border(
+                    BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp)
+                )
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { onToggleDock?.invoke() }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = Icons.Default.AutoAwesome,
+                contentDescription = "إظهار المساعد الذكي",
+                tint = Color.White,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+        return
+    }
+
+    // Single-tap AI FAB Sphere; long-press docks compactly to screen edge
     Box(
         modifier = modifier
-            .size(76.dp)
-            .clickable(
+            .size(72.dp)
+            .combinedClickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
-                onClick = onClick
+                onClick = onClick,
+                onLongClick = { onToggleDock?.invoke() }
             ),
         contentAlignment = Alignment.Center
     ) {
@@ -78,29 +125,21 @@ fun FloatingAiBubble(
         // Main AI FAB (Glossy Premium sphere styling)
         Box(
             modifier = Modifier
-                .size(58.dp)
+                .size(56.dp)
                 .shadow(elevation = 10.dp, shape = CircleShape)
                 .clip(CircleShape)
                 .border(
                     BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
                     CircleShape
                 )
-                .background(
-                    brush = Brush.linearGradient(
-                        colors = listOf(
-                            Color(0xFF8B5CF6), // Premium Violet
-                            Color(0xFF3B82F6), // Deep Royal Blue
-                            Color(0xFF10B981)  // Emerald Teal
-                        )
-                    )
-                ),
+                .background(brush = aiGradient),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = Icons.Default.AutoAwesome,
-                contentDescription = "الذكاء الاصطناعي",
+                contentDescription = "الذكاء الاصطناعي (اضغط مطولاً للتصغير)",
                 tint = Color.White,
-                modifier = Modifier.size(26.dp)
+                modifier = Modifier.size(25.dp)
             )
         }
     }

@@ -35,7 +35,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.Category
+import com.qdash.domain.model.Debt
+import com.qdash.domain.model.SavingGoal
+import com.qdash.domain.model.Subscription
 import com.qdash.domain.model.Transaction
+import com.qdash.domain.model.TransactionTemplate
 import com.qdash.presentation.components.UnifiedCategoryIcon
 import com.qdash.presentation.components.safeParseColor
 import com.qdash.presentation.search.SearchUiState
@@ -43,7 +47,7 @@ import com.qdash.ui.designsystem.components.AppCircleIconButton
 import com.qdash.ui.designsystem.components.shimmerEffect
 import com.qdash.ui.theme.TextGray
 
-val ADVANCED_FILTERS = listOf("المعاملات", "الحسابات", "الفئات", "المصاريف", "المداخيل")
+val ADVANCED_FILTERS = listOf("المعاملات", "الحسابات", "الفئات", "الديون", "الاشتراكات", "الأهداف", "القوالب", "المصاريف", "المداخيل")
 
 data class QuickSearchSuggestion(
     val icon: ImageVector,
@@ -100,7 +104,7 @@ fun SearchTopBar(
                     .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(12.dp))
                     .testTag("search_text_field")
                     .focusRequester(focusRequester),
-                placeholder = { Text("ابحث عن المعاملات، الحسابات، أو الفئات…", color = TextGray, fontSize = 13.sp) },
+                placeholder = { Text("ابحث في المعاملات، الحسابات، الديون، الاشتراكات…", color = TextGray, fontSize = 13.sp) },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
@@ -452,35 +456,15 @@ fun SearchSectionHeader(title: String, count: Int) {
 }
 
 @Composable
-fun ShowMoreRow(count: Int, label: String, onClick: () -> Unit) {
-    TextButton(
-        onClick = onClick,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-    ) {
-        Text(
-            text = "عرض المزيد ($count $label)",
-            color = MaterialTheme.colorScheme.primary,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(Modifier.width(4.dp))
-        Icon(
-            Icons.Default.ExpandMore,
-            contentDescription = "توسيع",
-            tint = MaterialTheme.colorScheme.primary,
-            modifier = Modifier.size(16.dp)
-        )
-    }
-}
-
-@Composable
 fun SearchResultsList(
     uiState: SearchUiState,
     onTransactionClick: (Transaction) -> Unit,
     onAccountClick: (Account) -> Unit = {},
-    onCategoryClick: (Category) -> Unit = {}
+    onCategoryClick: (Category) -> Unit = {},
+    onDebtClick: (Debt) -> Unit = {},
+    onSubscriptionClick: (Subscription) -> Unit = {},
+    onSavingGoalClick: (SavingGoal) -> Unit = {},
+    onTemplateClick: (TransactionTemplate) -> Unit = {}
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("search_results_list"),
@@ -488,6 +472,13 @@ fun SearchResultsList(
         verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         if (uiState.transactions.isNotEmpty()) {
+            item(key = "tx_summary_banner") {
+                SearchTransactionsSummaryBanner(
+                    count = uiState.transactions.size,
+                    incomeTotal = uiState.matchedIncomeTotal,
+                    expenseTotal = uiState.matchedExpenseTotal
+                )
+            }
             item { SearchSectionHeader(title = "المعاملات", count = uiState.transactions.size) }
             itemsIndexed(uiState.transactions, key = { _, tx -> "tx_${tx.id}" }) { index, transaction ->
                 AnimatedResultItem(index = index) {
@@ -520,6 +511,38 @@ fun SearchResultsList(
                 }
             }
         }
+        if (uiState.debts.isNotEmpty()) {
+            item { SearchSectionHeader(title = "الديون والسلف", count = uiState.debts.size) }
+            itemsIndexed(uiState.debts, key = { _, debt -> "debt_${debt.id}" }) { index, debt ->
+                AnimatedResultItem(index = index) {
+                    DebtResultItem(debt = debt, onClick = { onDebtClick(debt) })
+                }
+            }
+        }
+        if (uiState.subscriptions.isNotEmpty()) {
+            item { SearchSectionHeader(title = "الاشتراكات", count = uiState.subscriptions.size) }
+            itemsIndexed(uiState.subscriptions, key = { _, sub -> "sub_${sub.id}" }) { index, sub ->
+                AnimatedResultItem(index = index) {
+                    SubscriptionResultItem(subscription = sub, onClick = { onSubscriptionClick(sub) })
+                }
+            }
+        }
+        if (uiState.savingGoals.isNotEmpty()) {
+            item { SearchSectionHeader(title = "أهداف الادخار", count = uiState.savingGoals.size) }
+            itemsIndexed(uiState.savingGoals, key = { _, goal -> "goal_${goal.id}" }) { index, goal ->
+                AnimatedResultItem(index = index) {
+                    SavingGoalResultItem(goal = goal, onClick = { onSavingGoalClick(goal) })
+                }
+            }
+        }
+        if (uiState.templates.isNotEmpty()) {
+            item { SearchSectionHeader(title = "القوالب السريعة", count = uiState.templates.size) }
+            itemsIndexed(uiState.templates, key = { _, tpl -> "tpl_${tpl.id}" }) { index, tpl ->
+                AnimatedResultItem(index = index) {
+                    TemplateResultItem(template = tpl, onClick = { onTemplateClick(tpl) })
+                }
+            }
+        }
     }
 }
 
@@ -547,7 +570,7 @@ fun SearchEmptyState(query: String) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "لم نعثر على أي معاملة، حساب، أو فئة مطابقة للكلمة \"$query\"",
+            text = "لم نعثر على أي معاملة، حساب، فئة، دين، اشتراك، أو هدف مطابق لـ \"$query\"",
             fontSize = 12.sp,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,

@@ -73,7 +73,7 @@ fun AnalyticsInsightsTabContent(
                     periodStart = periodStart,
                     periodEnd = periodEnd
                 )
-                if (uiState.selectedPeriod == "MONTH" && uiState.spendingsByCategory.isNotEmpty()) {
+                if (uiState.spendingsByCategory.isNotEmpty()) {
                     SalaryCycleCard(
                         uiState = uiState,
                         onAiChatClick = onAiChatClick,

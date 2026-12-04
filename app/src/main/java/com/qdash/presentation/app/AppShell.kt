@@ -135,11 +135,7 @@ internal fun FinTrackAppShell(
     }
 
     val dynamicBottomPadding by animateDpAsState(
-        targetValue = if (isBottomScreen && isBottomControlsVisible) {
-            if (isUpdateBarVisible) 172.dp else 96.dp
-        } else {
-            16.dp
-        },
+        targetValue = if (isBottomScreen && isBottomControlsVisible) 96.dp else 16.dp,
         animationSpec = tween(250),
         label = "dynamic_bottom_bar_padding"
     )
@@ -170,16 +166,16 @@ internal fun FinTrackAppShell(
                 )
             }
 
-            // ── Global In-App Update Bottom Bar ──────────────────────────────
+            // ── Global In-App Update Top Banner (eliminates bottom congestion) ──
             val context = LocalContext.current
             AnimatedVisibility(
-                visible = isBottomScreen && isUpdateBarVisible && isBottomControlsVisible,
-                enter = slideInVertically(initialOffsetY = { it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
-                exit = slideOutVertically(targetOffsetY = { it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300)),
+                visible = isBottomScreen && isUpdateBarVisible,
+                enter = slideInVertically(initialOffsetY = { -it }, animationSpec = tween(300)) + fadeIn(animationSpec = tween(300)),
+                exit = slideOutVertically(targetOffsetY = { -it }, animationSpec = tween(300)) + fadeOut(animationSpec = tween(300)),
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 92.dp)
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(top = 6.dp)
             ) {
                 UpdateBottomBar(
                     uiState = updateUiState,
@@ -234,14 +230,11 @@ internal fun FinTrackAppShell(
             val aiChatState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
 
             val aiBubbleBottomPadding by animateDpAsState(
-                targetValue = if (isBottomScreen && isBottomControlsVisible) {
-                    if (isUpdateBarVisible) 172.dp else 96.dp
-                } else {
-                    16.dp
-                },
+                targetValue = if (isBottomScreen && isBottomControlsVisible) 96.dp else 16.dp,
                 animationSpec = tween(300),
                 label = "ai_bubble_bottom_padding"
             )
+            var isAiBubbleDocked by remember { mutableStateOf(false) }
 
             AnimatedVisibility(
                 visible = isBottomScreen,
@@ -252,12 +245,24 @@ internal fun FinTrackAppShell(
                     modifier = Modifier
                         .fillMaxSize()
                         .navigationBarsPadding()
-                        .padding(bottom = aiBubbleBottomPadding, start = 16.dp, end = 16.dp),
+                        .padding(
+                            bottom = aiBubbleBottomPadding,
+                            start = if (isAiBubbleDocked) 0.dp else 16.dp,
+                            end = if (isAiBubbleDocked) 0.dp else 16.dp
+                        ),
                     contentAlignment = Alignment.BottomEnd // Left side in RTL
                 ) {
                     if (!aiChatState.isMiniChatOpen) {
                         com.qdash.presentation.ai.components.FloatingAiBubble(
-                            onClick = { aiChatViewModel.toggleMiniChat() }
+                            isDocked = isAiBubbleDocked,
+                            onToggleDock = { isAiBubbleDocked = !isAiBubbleDocked },
+                            onClick = {
+                                if (isAiBubbleDocked) {
+                                    isAiBubbleDocked = false
+                                } else {
+                                    aiChatViewModel.toggleMiniChat()
+                                }
+                            }
                         )
                     } else {
                         com.qdash.presentation.ai.components.MiniChatOverlay(

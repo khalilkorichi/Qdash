@@ -78,6 +78,7 @@ class UpdatesViewModel(
     val downloadedApks = _downloadedApks.asStateFlow()
 
     private var wasInstallationTriggered = false
+    private var pendingInstallAfterPermission = false
     private var lastTriggeredApkFile: File? = null
     private var lastUpdateInfo: UpdateInfo? = null
     private var currentProgress = 0
@@ -329,9 +330,19 @@ class UpdatesViewModel(
     }
 
     fun installUpdate(context: Context, info: UpdateInfo, file: File) {
+        if (!file.exists() || file.length() <= 0L) {
+            _uiState.value = UpdateUiState.DownloadFailed(info, "ملف التحديث غير موجود، يرجى إعادة التحميل.")
+            return
+        }
+
         // Check unknown source install permissions on API 26+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             if (!context.packageManager.canRequestPackageInstalls()) {
+                // Keep UI in ReadyToInstall and remember pending install so onResumeCheck auto-launches installer
+                pendingInstallAfterPermission = true
+                lastTriggeredApkFile = file
+                lastUpdateInfo = info
+                _uiState.value = UpdateUiState.ReadyToInstall(info, file)
                 val intent = Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES).apply {
                     data = Uri.parse("package:${context.packageName}")
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -349,6 +360,7 @@ class UpdatesViewModel(
         }
 
         try {
+            pendingInstallAfterPermission = false
             wasInstallationTriggered = true
             lastTriggeredApkFile = file
             lastUpdateInfo = info
@@ -358,11 +370,23 @@ class UpdatesViewModel(
         }
     }
 
-    fun onResumeCheck() {
+    fun onResumeCheck(resumeContext: Context? = null) {
+        val file = lastTriggeredApkFile
+        val info = lastUpdateInfo
+
+        if (pendingInstallAfterPermission && file != null && info != null) {
+            pendingInstallAfterPermission = false
+            val ctx = resumeContext ?: context
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O || ctx.packageManager.canRequestPackageInstalls()) {
+                installUpdate(ctx, info, file)
+            } else {
+                _uiState.value = UpdateUiState.ReadyToInstall(info, file)
+            }
+            return
+        }
+
         if (wasInstallationTriggered) {
             wasInstallationTriggered = false
-            val file = lastTriggeredApkFile
-            val info = lastUpdateInfo
             if (file != null && info != null) {
                 if (info.versionCode > 0 && BuildConfig.VERSION_CODE >= info.versionCode) {
                     val versionStr = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"

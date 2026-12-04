@@ -40,6 +40,8 @@ import com.qdash.ui.designsystem.tokens.*
 @Composable
 fun FinTrackTopBar(
     title: String,
+    subtitle: String? = null,
+    unreadCount: Int = 0,
     onNotificationClick: () -> Unit = {},
     showBackButton: Boolean = false,
     onBackClick: () -> Unit = {},
@@ -49,6 +51,7 @@ fun FinTrackTopBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .statusBarsPadding()
             .padding(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -78,35 +81,63 @@ fun FinTrackTopBar(
                     .size(44.dp)
                     .clip(CircleShape)
                     .background(Primary.copy(alpha = 0.1f))
-                    .clickable { 
+                    .clickable {
                         navController?.navigate(com.qdash.presentation.navigation.Screen.Notifications.route) {
                             launchSingleTop = true
                         } ?: onNotificationClick()
                     },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(
-                    imageVector = Icons.Default.Notifications,
-                    contentDescription = "الإشعارات",
-                    tint = Primary,
-                    modifier = Modifier.size(20.dp)
-                )
+                BadgedBox(
+                    badge = {
+                        if (unreadCount > 0) {
+                            Badge(containerColor = ExpenseRed, contentColor = Color.White) {
+                                Text(
+                                    text = if (unreadCount > 9) "9+" else unreadCount.toString(),
+                                    fontSize = 8.sp,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Notifications,
+                        contentDescription = "الإشعارات",
+                        tint = Primary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
             }
         }
 
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleLarge.copy(
-                fontWeight = FontWeight.ExtraBold,
-                fontSize = 18.sp,
-                letterSpacing = (-0.3).sp
-            ),
-            color = MaterialTheme.colorScheme.onBackground,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.weight(1f)
-        )
+        Column(
+            modifier = Modifier.weight(1f),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 18.sp,
+                    letterSpacing = (-0.3).sp
+                ),
+                color = MaterialTheme.colorScheme.onBackground,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (!subtitle.isNullOrBlank()) {
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
 
         Row(
             verticalAlignment = Alignment.CenterVertically,

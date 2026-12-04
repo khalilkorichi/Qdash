@@ -85,6 +85,18 @@ class PreferencesManager(context: Context) {
     val isAppLockEnabled: Boolean
         get() = !appPinHash.isNullOrBlank()
 
+    var biometricUnlockEnabled: Boolean
+        get() = mainPrefs.getBoolean("biometric_unlock_enabled", false)
+        set(value) {
+            mainPrefs.edit().putBoolean("biometric_unlock_enabled", value).apply()
+        }
+
+    var daretGroupsJson: String
+        get() = mainPrefs.getString("daret_groups_json", "[]") ?: "[]"
+        set(value) {
+            mainPrefs.edit().putString("daret_groups_json", value).apply()
+        }
+
     var lastBackupDate: String
         get() = mainPrefs.getString("last_backup_date", "غير متوفر") ?: "غير متوفر"
         set(value) = mainPrefs.edit().putString("last_backup_date", value).apply()

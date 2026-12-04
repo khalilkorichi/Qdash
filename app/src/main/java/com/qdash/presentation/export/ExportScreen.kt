@@ -28,6 +28,7 @@ fun ExportScreen(
     var showStartDatePicker by remember { mutableStateOf(false) }
     var showEndDatePicker by remember { mutableStateOf(false) }
     val selectedAccounts = remember { mutableStateListOf<Long>() }
+    val selectedCategories = remember { mutableStateListOf<Long>() }
     var includeDebtSection by remember { mutableStateOf(true) }
     var includeSavingsSection by remember { mutableStateOf(true) }
 
@@ -189,6 +190,58 @@ fun ExportScreen(
                         )
                     }
 
+                    if (uiState.categories.isNotEmpty()) {
+                        item {
+                            com.qdash.ui.designsystem.components.AppCard(
+                                modifier = Modifier.fillMaxWidth(),
+                                variant = com.qdash.ui.designsystem.components.CardVariant.SOLID,
+                                shape = com.qdash.ui.designsystem.tokens.ShapeTokens.Xl,
+                                backgroundColor = MaterialTheme.colorScheme.surface
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (selectedCategories.isEmpty()) "الفئات المشمولة (الكل)" else "الفئات المحددة (${selectedCategories.size})",
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                            color = MaterialTheme.colorScheme.onSurface
+                                        )
+                                        if (selectedCategories.isNotEmpty()) {
+                                            TextButton(onClick = { selectedCategories.clear() }) {
+                                                Text("تضمين الكل")
+                                            }
+                                        }
+                                    }
+                                    androidx.compose.foundation.lazy.LazyRow(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        items(uiState.categories.size) { idx ->
+                                            val cat = uiState.categories[idx]
+                                            val isSelected = selectedCategories.contains(cat.id)
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = {
+                                                    if (isSelected) selectedCategories.remove(cat.id)
+                                                    else selectedCategories.add(cat.id)
+                                                },
+                                                label = { Text(cat.name) }
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     item {
                         ExportOptionsSection(
                             includeSavingsSection = includeSavingsSection,
@@ -206,7 +259,8 @@ fun ExportScreen(
                                     includeDebt = includeDebtSection,
                                     includeSavings = includeSavingsSection,
                                     format = selectedFormat,
-                                    dateRange = resolvedDateRange
+                                    dateRange = resolvedDateRange,
+                                    selectedCategories = selectedCategories.toList()
                                 )
                             },
                             error = uiState.error

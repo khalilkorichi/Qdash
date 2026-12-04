@@ -750,49 +750,6 @@ fun NumPad(onKeyPress: (String) -> Unit) {
 }
 
 // ─────────────────────────────────────────────────────────
-//  SaveTransactionButton
-// ─────────────────────────────────────────────────────────
-
-@Composable
-fun SaveTransactionButton(
-    accentColor: Color,
-    isEnabled: Boolean,
-    isEditMode: Boolean = false,
-    onClick: () -> Unit
-) {
-    Box(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
-        Button(
-            onClick = onClick,
-            enabled = isEnabled,
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .testTag("save_transaction_button"),
-            shape = RoundedCornerShape(14.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = accentColor,
-                disabledContainerColor = accentColor.copy(alpha = 0.35f)
-            ),
-            elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Check,
-                contentDescription = null,
-                tint = Color.White,
-                modifier = Modifier.size(20.dp)
-            )
-            Spacer(modifier = Modifier.width(8.dp))
-            Text(
-                text = if (isEditMode) "حفظ التعديلات" else "تسجيل العملية المالية",
-                style = MaterialTheme.typography.titleMedium.copy(fontSize = 15.sp),
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-        }
-    }
-}
-
-// ─────────────────────────────────────────────────────────
 //  CategoryIconView
 // ─────────────────────────────────────────────────────────
 

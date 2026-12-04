@@ -27,6 +27,92 @@ object HomeDashboardCalculator {
         val categoryMonthlySpent: Map<Long, Double> = emptyMap()
     )
 
+    @androidx.compose.runtime.Immutable
+    data class SafeToSpendInfo(
+        val dailyAmount: Double,
+        val daysLeftInMonth: Int,
+        val upcomingBillsThisMonth: Double,
+        val isOverBudget: Boolean
+    )
+
+    /**
+     * Computes all current-month transfers directed to active savings accounts.
+     */
+    fun computeMonthlySavingsTransfers(
+        transactions: List<Transaction>,
+        accounts: List<com.qdash.domain.model.Account>
+    ): List<Transaction> {
+        val currentMonthStart = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, 1)
+            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val currentMonthEnd = Calendar.getInstance().apply {
+            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
+            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+
+        val savingsAccountIds = accounts
+            .filter { it.isActive && !it.isArchived && it.type == com.qdash.domain.model.AccountType.SAVINGS }
+            .map { it.id }
+            .toSet()
+
+        if (savingsAccountIds.isEmpty()) return emptyList()
+
+        return transactions
+            .filter { tx ->
+                tx.type == TransactionType.TRANSFER &&
+                    tx.toAccountId in savingsAccountIds &&
+                    tx.date in currentMonthStart..currentMonthEnd
+            }
+            .sortedByDescending { it.date }
+    }
+
+    /**
+     * Computes daily safe-to-spend budget for the remaining days of the current month,
+     * accounting for upcoming active subscriptions due before month end.
+     */
+    fun computeSafeToSpend(
+        monthlyIncome: Double,
+        monthlyExpense: Double,
+        netAvailableBalance: Double,
+        subscriptions: List<com.qdash.domain.model.Subscription>,
+        nowMillis: Long = System.currentTimeMillis()
+    ): SafeToSpendInfo? {
+        if (monthlyIncome <= 0.0 && netAvailableBalance <= 0.0) return null
+
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val today = cal.get(Calendar.DAY_OF_MONTH)
+        val totalDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+        val daysLeft = (totalDaysInMonth - today + 1).coerceAtLeast(1)
+
+        val monthEnd = (cal.clone() as Calendar).apply {
+            set(Calendar.DAY_OF_MONTH, totalDaysInMonth)
+            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
+        }.timeInMillis
+
+        val upcomingBills = subscriptions
+            .filter { it.isActive && it.nextBillingDate in nowMillis..monthEnd }
+            .sumOf { it.amount }
+
+        val remainingPool = if (monthlyIncome > 0.0) {
+            monthlyIncome - monthlyExpense - upcomingBills
+        } else {
+            netAvailableBalance - upcomingBills
+        }
+
+        val isOver = remainingPool < 0.0
+        val daily = (remainingPool.coerceAtLeast(0.0)) / daysLeft
+        return SafeToSpendInfo(
+            dailyAmount = daily,
+            daysLeftInMonth = daysLeft,
+            upcomingBillsThisMonth = upcomingBills,
+            isOverBudget = isOver
+        )
+    }
+
     /**
      * Computes monthly income/expense totals, MoM change %, and budget consumption ratio.
      */

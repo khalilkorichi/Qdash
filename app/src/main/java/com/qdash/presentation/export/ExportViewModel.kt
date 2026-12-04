@@ -11,6 +11,7 @@ import kotlinx.coroutines.launch
 @Immutable
 data class ExportUiState(
     val accounts: List<Account> = emptyList(),
+    val categories: List<Category> = emptyList(),
     val isLoading: Boolean = false,
     val progressText: String = "",
     val exportResult: ExportResult? = null,
@@ -19,7 +20,8 @@ data class ExportUiState(
 
 class ExportViewModel(
     private val exportRepository: ExportRepository,
-    private val accountRepository: AccountRepository
+    private val accountRepository: AccountRepository,
+    private val categoryRepository: CategoryRepository? = null
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ExportUiState())
@@ -35,6 +37,13 @@ class ExportViewModel(
                 _uiState.update { it.copy(accounts = accounts) }
             }
         }
+        categoryRepository?.let { repo ->
+            viewModelScope.launch {
+                repo.getAllCategories().collect { categories ->
+                    _uiState.update { it.copy(categories = categories) }
+                }
+            }
+        }
     }
 
     fun generateReport(
@@ -43,7 +52,8 @@ class ExportViewModel(
         includeDebt: Boolean,
         includeSavings: Boolean,
         format: String = "PDF",
-        dateRange: Pair<Long, Long>? = null
+        dateRange: Pair<Long, Long>? = null,
+        selectedCategories: List<Long> = emptyList()
     ) {
         viewModelScope.launch {
             val isCsv = format.equals("CSV", ignoreCase = true)
@@ -60,6 +70,7 @@ class ExportViewModel(
                 reportType = reportType,
                 dateRange = dateRange,
                 selectedAccounts = accounts,
+                selectedCategories = selectedCategories,
                 includeDebtSection = includeDebt,
                 includeSavingsSection = includeSavings,
                 language = "AR"

@@ -124,7 +124,8 @@ class ViewModelFactory(
             modelClass.isAssignableFrom(ExportViewModel::class.java) -> {
                 ExportViewModel(
                     container.exportRepository,
-                    container.accountRepository
+                    container.accountRepository,
+                    container.categoryRepository
                 ) as T
             }
             modelClass.isAssignableFrom(SubscriptionsViewModel::class.java) -> {
@@ -174,10 +175,14 @@ class ViewModelFactory(
             }
             modelClass.isAssignableFrom(SearchViewModel::class.java) -> {
                 SearchViewModel(
-                    container.transactionRepository,
-                    container.categoryRepository,
-                    container.accountRepository,
-                    container.preferencesManager
+                    transactionRepo = container.transactionRepository,
+                    categoryRepo = container.categoryRepository,
+                    accountRepo = container.accountRepository,
+                    preferencesManager = container.preferencesManager,
+                    debtRepo = container.debtRepository,
+                    subscriptionRepo = container.subscriptionRepository,
+                    savingRepo = container.savingRepository,
+                    templateRepo = container.transactionTemplateRepository
                 ) as T
             }
             modelClass.isAssignableFrom(CategoriesViewModel::class.java) -> {

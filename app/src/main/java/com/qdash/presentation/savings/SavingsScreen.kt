@@ -45,6 +45,7 @@ fun SavingsScreen(
 
     // Sub-screen navigation state
     var activeGoalForDetails by remember { mutableStateOf<SavingGoal?>(null) }
+    var selectedSavingsTab by remember { mutableIntStateOf(0) } // 0 = Goals, 1 = Daret (الجمعية)
 
     BackHandler(enabled = activeGoalForDetails != null) {
         activeGoalForDetails = null
@@ -128,17 +129,44 @@ fun SavingsScreen(
                         )
                     }
                     else -> {
-                        SavingsDashboardContent(
-                            uiState = uiState,
-                            viewModel = viewModel,
-                            onSelectGoal = { goal ->
-                                activeGoalForDetails = goal
-                                viewModel.selectGoal(goal.id)
-                            },
-                            onAddContribution = { goal -> showDepositDialog = goal },
-                            onWithdrawSavings = { goal -> showWithdrawDialog = goal },
-                            onCreateGoalClick = { showAddGoalDialog = true }
-                        )
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            // Sleek 2-tab pill switcher: Saving Goals | Algerian Daret (الجمعية)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                FilterChip(
+                                    selected = selectedSavingsTab == 0,
+                                    onClick = { selectedSavingsTab = 0 },
+                                    label = { Text("أهداف الادخار", fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                                FilterChip(
+                                    selected = selectedSavingsTab == 1,
+                                    onClick = { selectedSavingsTab = 1 },
+                                    label = { Text("الجمعية (Daret)", fontWeight = FontWeight.Bold) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+
+                            if (selectedSavingsTab == 0) {
+                                SavingsDashboardContent(
+                                    uiState = uiState,
+                                    viewModel = viewModel,
+                                    onSelectGoal = { goal ->
+                                        activeGoalForDetails = goal
+                                        viewModel.selectGoal(goal.id)
+                                    },
+                                    onAddContribution = { goal -> showDepositDialog = goal },
+                                    onWithdrawSavings = { goal -> showWithdrawDialog = goal },
+                                    onCreateGoalClick = { showAddGoalDialog = true }
+                                )
+                            } else {
+                                DaretTabContent()
+                            }
+                        }
                     }
                 }
 

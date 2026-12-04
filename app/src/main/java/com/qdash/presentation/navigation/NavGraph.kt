@@ -547,6 +547,10 @@ internal fun FinTrackNavGraph(
                 onCategoryClick = { _ ->
                     navController.navigate(Screen.Categories.route)
                 },
+                onDebtClick = { navController.navigate(Screen.Debts.route) },
+                onSubscriptionClick = { navController.navigate(Screen.Subscriptions.route) },
+                onSavingGoalClick = { navController.navigate(Screen.Savings.route) },
+                onTemplateClick = { navController.navigate(Screen.Templates.route) },
                 onBack = { navController.popBackStack() }
             )
         }

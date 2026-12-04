@@ -102,24 +102,36 @@ class UpdateRepositoryImpl(
                     
                     val activeInfo = getSavedActiveUpdateInfo()
                     if (activeInfo != null) {
+                        val current = _downloadState.value
                         when (state) {
                             androidx.work.WorkInfo.State.RUNNING -> {
-                                val currentProg = if (progress >= 0) progress else 0
-                                _downloadState.value = DownloadState.Downloading(currentProg, speed, eta, activeInfo)
+                                if (current !is DownloadState.Success && current !is DownloadState.Error) {
+                                    val currentProg = if (progress >= 0) progress else {
+                                        (current as? DownloadState.Downloading)?.progress ?: 0
+                                    }
+                                    _downloadState.value = DownloadState.Downloading(currentProg, speed, eta, activeInfo)
+                                }
                             }
                             androidx.work.WorkInfo.State.FAILED -> {
-                                if (_downloadState.value !is DownloadState.Error) {
-                                    _downloadState.value = DownloadState.Error("فشل تحميل الملف.", activeInfo)
+                                if (current !is DownloadState.Error && current !is DownloadState.Success) {
+                                    val workerErr = workInfo.outputData.getString("errorMessage")
+                                    _downloadState.value = DownloadState.Error(
+                                        workerErr?.takeIf { it.isNotBlank() } ?: "فشل تحميل ملف التحديث.",
+                                        activeInfo
+                                    )
                                 }
                             }
                             androidx.work.WorkInfo.State.CANCELLED -> {
                                 if (UpdateDownloadWorker.isPaused(activeInfo.apkUrl)) {
-                                    val tempFile = File(context.cacheDir, "Qdash-update-temp.apk")
+                                    val tempFile = File(
+                                        context.cacheDir,
+                                        UpdateIntegrityHelper.tempPartFileName(activeInfo.apkSha256, activeInfo.versionName)
+                                    )
                                     val currentProgress = if (tempFile.exists() && activeInfo.apkSize > 0L) {
                                         (tempFile.length() * 100 / activeInfo.apkSize).toInt().coerceIn(0, 100)
                                     } else 0
                                     _downloadState.value = DownloadState.Paused(currentProgress, activeInfo)
-                                } else if (_downloadState.value !is DownloadState.Idle) {
+                                } else if (current !is DownloadState.Idle && current !is DownloadState.Success) {
                                     _downloadState.value = DownloadState.Idle
                                 }
                             }
@@ -137,17 +149,38 @@ class UpdateRepositoryImpl(
             return
         }
 
-        UpdateDownloadWorker.setPaused(info.apkUrl, false)
-        saveActiveUpdateInfo(info)
+        val normalizedSha = UpdateIntegrityHelper.normalizeSha256(info.apkSha256)
+        if (normalizedSha == null) {
+            _downloadState.value = DownloadState.Error(
+                ApkVerificationResult.MalformedExpectedHash.toArabicMessage(),
+                info
+            )
+            return
+        }
 
-        val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
-        val infoJson = moshi.adapter(UpdateInfo::class.java).toJson(info)
+        // Fast-path: if this exact version APK is already saved and passes strict SHA-256 verification,
+        // skip downloading completely and go straight to ReadyToInstall.
+        val existingApk = File(File(context.filesDir, "updates"), "Qdash-v${info.versionName}.apk")
+        if (existingApk.exists() && verifyApkIntegrity(existingApk, normalizedSha).isValid) {
+            UpdateIntegrityHelper.cleanupStaleTempFiles(context.cacheDir)
+            setDownloadState(DownloadState.Success(existingApk, info.copy(apkSha256 = normalizedSha)))
+            return
+        }
+
+        val normalizedInfo = info.copy(apkSha256 = normalizedSha)
+        val partFileName = UpdateIntegrityHelper.tempPartFileName(normalizedSha, normalizedInfo.versionName)
+        UpdateIntegrityHelper.cleanupStaleTempFiles(context.cacheDir, keepFileName = partFileName)
+
+        UpdateDownloadWorker.setPaused(normalizedInfo.apkUrl, false)
+        saveActiveUpdateInfo(normalizedInfo)
+
+        val infoJson = moshi.adapter(UpdateInfo::class.java).toJson(normalizedInfo)
 
         val data = Data.Builder()
-            .putString("apkUrl", info.apkUrl)
-            .putString("apkSha256", info.apkSha256)
-            .putString("versionName", info.versionName)
-            .putLong("apkSize", info.apkSize)
+            .putString("apkUrl", normalizedInfo.apkUrl)
+            .putString("apkSha256", normalizedSha)
+            .putString("versionName", normalizedInfo.versionName)
+            .putLong("apkSize", normalizedInfo.apkSize)
             .putString("infoJson", infoJson)
             .build()
 
@@ -161,20 +194,25 @@ class UpdateRepositoryImpl(
             ExistingWorkPolicy.REPLACE,
             workRequest
         )
-        
-        val startBytes = File(context.cacheDir, "Qdash-update-temp.apk").let { if (it.exists()) it.length() else 0L }
-        val initialPercent = if (info.apkSize > 0L) (startBytes * 100 / info.apkSize).toInt().coerceIn(0, 100) else 0
-        _downloadState.value = DownloadState.Downloading(initialPercent, "", "", info)
+
+        val partFile = File(context.cacheDir, partFileName)
+        val startBytes = if (partFile.exists() && (normalizedInfo.apkSize <= 0L || partFile.length() <= normalizedInfo.apkSize)) {
+            partFile.length()
+        } else 0L
+        val initialPercent = if (normalizedInfo.apkSize > 0L) {
+            (startBytes * 100 / normalizedInfo.apkSize).toInt().coerceIn(0, 100)
+        } else 0
+        _downloadState.value = DownloadState.Downloading(initialPercent, "", "", normalizedInfo)
     }
 
     override fun pauseDownload(info: UpdateInfo) {
         Log.d("UpdateRepositoryImpl", "Pausing download...")
         UpdateDownloadWorker.setPaused(info.apkUrl, true)
-        
+
         val currentState = _downloadState.value
         val progress = if (currentState is DownloadState.Downloading) currentState.progress else 0
         _downloadState.value = DownloadState.Paused(progress, info)
-        
+
         WorkManager.getInstance(context).cancelUniqueWork("apk_download")
     }
 
@@ -183,10 +221,7 @@ class UpdateRepositoryImpl(
         WorkManager.getInstance(context).cancelUniqueWork("apk_download")
         UpdateDownloadWorker.clearPaused(info.apkUrl)
 
-        val tempFile = File(context.cacheDir, "Qdash-update-temp.apk")
-        if (tempFile.exists()) {
-            tempFile.delete()
-        }
+        UpdateIntegrityHelper.cleanupStaleTempFiles(context.cacheDir)
 
         _downloadState.value = DownloadState.Idle
         saveActiveUpdateInfo(null)
@@ -244,27 +279,20 @@ class UpdateRepositoryImpl(
             val localVersionCode = BuildConfig.VERSION_CODE
             val localIdentity = BuildConfig.UPDATE_IDENTITY
 
-            if (manifest != null) {
-                require(manifest.apkSha256.isNotBlank() && manifest.apkSha256.matches(Regex("(?i)[a-f0-9]{64}"))) {
-                    "ملف التحديث لا يحتوي على SHA-256 صالح."
-                }
+            val manifestSha = manifest?.let { UpdateIntegrityHelper.normalizeSha256(it.apkSha256) }
+            if (manifest != null && manifestSha != null) {
                 onStep(CheckingStep.ComparingVersions)
                 delay(400)
-                
-                val remoteTime = try {
-                    format.parse(manifest.publishedAt)?.time ?: 0L
-                } catch (e: Exception) {
-                    0L
-                }
+
                 val remoteIdentity = manifest.updateIdentity
                 val remoteVersionName = manifest.versionName
 
                 val isNewerVersionCode = manifest.versionCode > localVersionCode
-                val isNewerVersion = isVersionNewer(localVersionName, remoteVersionName)
+                val isNewerVersion = UpdateIntegrityHelper.isVersionNewer(localVersionName, remoteVersionName)
                 val isSameVersionAndNewerIdentity = (remoteVersionName.removePrefix("v").trim() == localVersionName.removePrefix("v").trim()) && (remoteIdentity > localIdentity)
 
                 val hasUpdate = isNewerVersionCode || isNewerVersion || isSameVersionAndNewerIdentity
-                
+
                 val updateInfo = UpdateInfo(
                     hasUpdate = hasUpdate,
                     versionCode = manifest.versionCode,
@@ -272,15 +300,17 @@ class UpdateRepositoryImpl(
                     updateIdentity = manifest.updateIdentity,
                     apkUrl = manifest.apkUrl,
                     apkSize = manifest.apkSize,
-                    apkSha256 = manifest.apkSha256,
+                    apkSha256 = manifestSha,
                     mandatory = manifest.mandatory,
                     releaseNotes = manifest.releaseNotes
                 )
                 onStep(CheckingStep.Success(updateInfo))
                 return@withContext Result.success(updateInfo)
+            } else if (manifest != null) {
+                Log.w("UpdateRepository", "Manifest update.json had invalid SHA-256; falling back to GitHub Releases API.")
             }
 
-            // 2. Fallback to GitHub Releases API if update.json doesn't exist/fails
+            // 2. Fallback to GitHub Releases API if update.json doesn't exist, fails, or lacks valid SHA-256
             onStep(CheckingStep.FetchingReleaseFallback)
             val latestRelease = client.fetchLatestRelease()
             val apkAsset = latestRelease.assets.firstOrNull { it.name.contains("release", ignoreCase = true) && it.name.endsWith(".apk") }
@@ -289,7 +319,7 @@ class UpdateRepositoryImpl(
 
             val remoteTagName = latestRelease.tagName
             val cleanTagName = remoteTagName.removePrefix("v").trim()
-            
+
             val remoteTime = try {
                 format.parse(latestRelease.publishedAt)?.time ?: 0L
             } catch (e: Exception) {
@@ -299,25 +329,28 @@ class UpdateRepositoryImpl(
             onStep(CheckingStep.ComparingVersions)
             delay(400)
 
-            val isNewerVersion = isVersionNewer(localVersionName, cleanTagName)
+            val fallbackVersionCode = UpdateIntegrityHelper.extractVersionCodeFallback(cleanTagName)
+            val isNewerVersion = UpdateIntegrityHelper.isVersionNewer(localVersionName, cleanTagName) ||
+                fallbackVersionCode > localVersionCode
 
-            val hasUpdate = isNewerVersion
-
-            val sha256 = latestRelease.body
-                ?.lineSequence()
-                ?.mapNotNull { line -> Regex("(?i)sha-?256\\s*[:=]\\s*([a-f0-9]{64})").find(line)?.groupValues?.get(1) }
-                ?.firstOrNull()
-                ?: apkAsset.digest?.removePrefix("sha256:")?.trim()?.takeIf { it.matches(Regex("(?i)[a-f0-9]{64}")) }
-                ?: ""
+            val sha256 = UpdateIntegrityHelper.extractSha256FromRelease(
+                assetDigest = apkAsset.digest,
+                releaseBody = latestRelease.body
+            )
+            if (isNewerVersion && sha256.isNullOrBlank()) {
+                val errMsg = "إصدار GitHub لا يحتوي على بصمة تحقق (SHA-256) صالحة لملف APK."
+                onStep(CheckingStep.Error(errMsg))
+                return@withContext Result.failure(Exception(errMsg))
+            }
 
             val updateInfo = UpdateInfo(
-                hasUpdate = hasUpdate,
-                versionCode = 1, // Default fallback
+                hasUpdate = isNewerVersion,
+                versionCode = fallbackVersionCode,
                 versionName = cleanTagName,
                 updateIdentity = remoteTime,
                 apkUrl = apkAsset.browserDownloadUrl,
                 apkSize = apkAsset.size,
-                apkSha256 = sha256,
+                apkSha256 = sha256.orEmpty(),
                 mandatory = false,
                 releaseNotes = latestRelease.body
             )
@@ -333,46 +366,46 @@ class UpdateRepositoryImpl(
         return downloadState
     }
 
-    override fun verifyApkSha256(file: File, expectedSha256: String): Boolean {
-        val trimmedExpected = expectedSha256.trim()
-        if (expectedSha256.isBlank() || !trimmedExpected.matches(Regex("^[a-fA-F0-9]{64}$"))) {
-            android.util.Log.e("UpdateRepository", "Rejected APK: missing or malformed expected SHA-256.")
-            return false
-        }
+    fun verifyApkIntegrity(file: File, expectedSha256: String): ApkVerificationResult {
+        val normalizedExpected = UpdateIntegrityHelper.normalizeSha256(expectedSha256)
+            ?: run {
+                Log.e("UpdateRepository", "Rejected APK: missing or malformed expected SHA-256.")
+                return ApkVerificationResult.MalformedExpectedHash
+            }
 
         if (!file.exists() || file.length() <= 0L) {
-            android.util.Log.e("UpdateRepository", "Downloaded APK file is missing or empty.")
-            return false
+            Log.e("UpdateRepository", "Downloaded APK file is missing or empty.")
+            return ApkVerificationResult.MissingOrEmpty
         }
 
-        // 1. Verify downloaded file is a valid Android package (not truncated or corrupted)
+        // 1. Verify downloaded file is a valid Android package matching Qdash's packageId
         val pm = context.packageManager
         val packageInfo = pm.getPackageArchiveInfo(file.absolutePath, 0)
         if (packageInfo == null) {
-            android.util.Log.e("UpdateRepository", "Downloaded file is not a valid APK package.")
-            return false
+            Log.e("UpdateRepository", "Downloaded file is not a valid APK package (size=${file.length()}).")
+            return ApkVerificationResult.InvalidApkArchive
+        }
+        if (packageInfo.packageName != context.packageName) {
+            Log.e("UpdateRepository", "Package name mismatch: expected=${context.packageName}, actual=${packageInfo.packageName}")
+            return ApkVerificationResult.WrongPackageName(packageInfo.packageName)
         }
 
         // 2. Compute and strictly compare SHA-256 hash
-        return try {
-            val digest = MessageDigest.getInstance("SHA-256")
-            file.inputStream().use { input ->
-                val buffer = ByteArray(8192)
-                var bytesRead: Int
-                while (input.read(buffer).also { bytesRead = it } != -1) {
-                    digest.update(buffer, 0, bytesRead)
-                }
-            }
-            val actualHash = digest.digest().joinToString("") { "%02x".format(it) }
-            val isMatch = actualHash.equals(trimmedExpected, ignoreCase = true)
-            if (!isMatch) {
-                android.util.Log.e("UpdateRepository", "SHA-256 mismatch (expected: $trimmedExpected, calculated: $actualHash). Rejecting APK.")
-            }
-            isMatch
-        } catch (e: Exception) {
-            android.util.Log.e("UpdateRepository", "Error verifying SHA-256 hash", e)
-            false
+        val actualHash = UpdateIntegrityHelper.computeFileSha256(file)
+            ?: return ApkVerificationResult.MissingOrEmpty
+        return if (actualHash.equals(normalizedExpected, ignoreCase = true)) {
+            ApkVerificationResult.Valid
+        } else {
+            Log.e(
+                "UpdateRepository",
+                "SHA-256 mismatch (expected=${normalizedExpected.take(12)}..., calculated=${actualHash.take(12)}..., size=${file.length()})."
+            )
+            ApkVerificationResult.HashMismatch(expected = normalizedExpected, actual = actualHash)
         }
+    }
+
+    override fun verifyApkSha256(file: File, expectedSha256: String): Boolean {
+        return verifyApkIntegrity(file, expectedSha256).isValid
     }
 
     override suspend fun copyApkToDownloads(file: File, filename: String): Uri? = withContext(Dispatchers.IO) {
@@ -440,7 +473,19 @@ class UpdateRepositoryImpl(
             updatesDir.mkdirs()
         }
         val destFile = File(updatesDir, "Qdash-v$versionName.apk")
-        file.copyTo(destFile, overwrite = true)
+        val stagingFile = File(updatesDir, "Qdash-v$versionName.apk.tmp")
+        file.copyTo(stagingFile, overwrite = true)
+        if (destFile.exists()) {
+            destFile.delete()
+        }
+        if (!stagingFile.renameTo(destFile)) {
+            stagingFile.copyTo(destFile, overwrite = true)
+            stagingFile.delete()
+        }
+        // Delete temp source file so it can never pollute future updates
+        if (file.absolutePath != destFile.absolutePath && file.exists()) {
+            file.delete()
+        }
         destFile
     }
 

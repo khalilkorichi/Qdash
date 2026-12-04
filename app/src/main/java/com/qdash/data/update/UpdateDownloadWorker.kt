@@ -60,185 +60,290 @@ class UpdateDownloadWorker(
     private val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
     private val client = OkHttpClient.Builder()
         .connectTimeout(30, TimeUnit.SECONDS)
-        .readTimeout(30, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS)
+        .followRedirects(true)
+        .followSslRedirects(true)
+        .retryOnConnectionFailure(true)
         .build()
+
+    private sealed class StreamDownloadOutcome {
+        object Completed : StreamDownloadOutcome()
+        object Paused : StreamDownloadOutcome()
+        object Stopped : StreamDownloadOutcome()
+        object RangeInvalid : StreamDownloadOutcome()
+        data class HttpError(val code: Int) : StreamDownloadOutcome()
+    }
 
     override suspend fun doWork(): Result {
         if (runAttemptCount >= 3) return Result.failure()
 
         val apkUrl = inputData.getString("apkUrl") ?: return Result.failure()
-        val apkSha256 = inputData.getString("apkSha256")?.trim() ?: return Result.failure()
+        val rawSha = inputData.getString("apkSha256")
+        val apkSha256 = UpdateIntegrityHelper.normalizeSha256(rawSha)
         val versionName = inputData.getString("versionName") ?: "1.0.0"
         val apkSize = inputData.getLong("apkSize", 0L)
         val infoJson = inputData.getString("infoJson") ?: ""
 
         createNotificationChannel()
 
-        if (apkSha256.isBlank() || !apkSha256.matches(Regex("^[a-fA-F0-9]{64}$"))) {
-            val info = getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256, versionName)
-            val errMsg = "فشلت عملية التحقق: البصمة الرقمية (SHA-256) للتحديث مفقودة أو غير صالحة."
+        val info = getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256.orEmpty(), versionName)
+        if (apkSha256 == null) {
+            val errMsg = ApkVerificationResult.MalformedExpectedHash.toArabicMessage()
             showFailureNotification(errMsg)
             updateRepositoryState(DownloadState.Error(errMsg, info))
-            return Result.failure()
+            return Result.failure(workDataOf("errorMessage" to errMsg))
         }
 
-        Log.d("UpdateDownloadWorker", "Starting download for $apkUrl (size: $apkSize)")
-        
+        val app = context.applicationContext as? com.qdash.FinTrackApp
+        val repository = app?.container?.updateRepository as? UpdateRepositoryImpl
+        if (repository == null) {
+            val errMsg = "خطأ غير متوقع في تهيئة نظام التحديث."
+            showFailureNotification(errMsg)
+            updateRepositoryState(DownloadState.Error(errMsg, info))
+            return Result.failure(workDataOf("errorMessage" to errMsg))
+        }
+
+        Log.d("UpdateDownloadWorker", "Starting resilient download for v$versionName (sha=${apkSha256.take(12)}..., size=$apkSize)")
         clearPaused(apkUrl)
 
-        // Set initial state
-        updateRepositoryState(DownloadState.Downloading(0, "", "", getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256, versionName)))
+        // 0. Fast-path: already saved and verified APK
+        val existingSavedApk = File(File(context.filesDir, "updates"), "Qdash-v$versionName.apk")
+        if (existingSavedApk.exists() && repository.verifyApkIntegrity(existingSavedApk, apkSha256).isValid) {
+            UpdateIntegrityHelper.cleanupStaleTempFiles(context.cacheDir)
+            showSuccessNotification(existingSavedApk, versionName)
+            updateRepositoryState(DownloadState.Success(existingSavedApk, info))
+            return Result.success()
+        }
 
-        val tempFile = File(context.cacheDir, "Qdash-update-temp.apk")
-        val startBytes = if (tempFile.exists()) tempFile.length() else 0L
+        // 1. Per-hash isolated temp file + clean up legacy & stale .part files
+        val partFileName = UpdateIntegrityHelper.tempPartFileName(apkSha256, versionName)
+        UpdateIntegrityHelper.cleanupStaleTempFiles(context.cacheDir, keepFileName = partFileName)
+        val tempFile = File(context.cacheDir, partFileName)
 
-        // If file is already fully downloaded, verify and return success
-        if (apkSize > 0L && startBytes >= apkSize) {
-            val app = context.applicationContext as? com.qdash.FinTrackApp
-            val repository = app?.container?.updateRepository
-            if (repository != null && repository.verifyApkSha256(tempFile, apkSha256)) {
+        var startBytes = if (tempFile.exists()) tempFile.length() else 0L
+
+        // If partial file exceeds declared size, discard immediately and start fresh
+        if (apkSize > 0L && startBytes > apkSize) {
+            tempFile.delete()
+            startBytes = 0L
+        }
+
+        // If partial file matches declared size, verify before downloading again;
+        // if invalid, delete AND explicitly reset startBytes = 0L (fixes HTTP 416 / Franken-APK bug!)
+        if (apkSize > 0L && startBytes == apkSize) {
+            if (repository.verifyApkIntegrity(tempFile, apkSha256).isValid) {
                 val savedFile = repository.saveDownloadedApk(tempFile, versionName)
                 showSuccessNotification(savedFile, versionName)
-                val info = getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256, versionName)
                 updateRepositoryState(DownloadState.Success(savedFile, info))
                 return Result.success()
             } else {
                 tempFile.delete()
+                startBytes = 0L
             }
         }
 
-        // Establish connection
-        val requestBuilder = Request.Builder().url(apkUrl)
-        if (startBytes > 0L) {
-            requestBuilder.addHeader("Range", "bytes=$startBytes-")
+        val initialPercent = if (apkSize > 0L) (startBytes * 100 / apkSize).toInt().coerceIn(0, 100) else 0
+        updateRepositoryState(DownloadState.Downloading(initialPercent, "", "", info))
+
+        // Build resilient attempt queue:
+        //  Attempt 1: Primary URL (resumable if startBytes > 0)
+        //  Attempt 2: Primary URL with cache-buster (clean full download from byte 0)
+        //  Attempt 3: GitHub Releases direct asset URL (clean full download from byte 0)
+        val fallbackReleaseUrl = UpdateIntegrityHelper.buildFallbackReleaseApkUrl(versionName)
+        val attempts = buildList {
+            add(Triple(apkUrl, startBytes > 0L, "المصدر الأساسي"))
+            add(Triple(UpdateIntegrityHelper.appendCacheBuster(apkUrl), false, "إعادة تحميل نظيفة"))
+            if (!apkUrl.startsWith(fallbackReleaseUrl, ignoreCase = true)) {
+                add(Triple(fallbackReleaseUrl, false, "خادم GitHub Releases الاحتياطي"))
+            }
         }
-        val request = requestBuilder.build()
 
+        var lastErrorMsg = "فشل تحميل ملف التحديث."
         try {
-            setForeground(createForegroundInfo(0, "جاري البدء...", "جاري الحساب...", false, infoJson, apkUrl, apkSize, apkSha256, versionName))
-            
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    throw IOException("Server returned code ${response.code}")
+            setForeground(createForegroundInfo(initialPercent, "جاري البدء...", "جاري الحساب...", false, infoJson, apkUrl, apkSize, apkSha256, versionName))
+
+            for ((attemptIdx, attempt) in attempts.withIndex()) {
+                val (targetUrl, allowResume, sourceLabel) = attempt
+                val resumeFrom = if (allowResume && tempFile.exists()) tempFile.length() else {
+                    if (tempFile.exists()) tempFile.delete()
+                    0L
                 }
 
-                val body = response.body ?: throw IOException("Empty response body")
-                val remainingLength = body.contentLength()
-                val totalLength = if (startBytes > 0L && (response.code == 206 || response.code == 200)) {
-                    if (response.code == 206) remainingLength + startBytes else remainingLength
-                } else {
-                    remainingLength
+                Log.d("UpdateDownloadWorker", "Attempt ${attemptIdx + 1}/${attempts.size} [$sourceLabel]: $targetUrl (resumeFrom=$resumeFrom)")
+                val outcome = try {
+                    streamDownloadToFile(
+                        url = targetUrl,
+                        originalApkUrl = apkUrl,
+                        tempFile = tempFile,
+                        startBytes = resumeFrom,
+                        declaredApkSize = apkSize,
+                        info = info,
+                        infoJson = infoJson,
+                        apkSha256 = apkSha256,
+                        versionName = versionName
+                    )
+                } catch (io: IOException) {
+                    Log.w("UpdateDownloadWorker", "Network error on attempt ${attemptIdx + 1}: ${io.localizedMessage}")
+                    lastErrorMsg = "انقطع الاتصال أثناء التحميل: ${io.localizedMessage ?: "خطأ شبكة"}"
+                    if (tempFile.exists() && !allowResume) tempFile.delete()
+                    continue
                 }
 
-                val isAppend = startBytes > 0L && response.code == 206
-                if (startBytes > 0L && response.code == 200 && tempFile.exists()) {
-                    tempFile.delete()
-                }
-
-                body.byteStream().use { input ->
-                    FileOutputStream(tempFile, isAppend).use { output ->
-                        val buffer = ByteArray(16384) // 16KB buffer for smooth I/O
-                        var bytesRead: Int
-                        var totalBytesRead = 0L
-                        
-                        var lastEmittedTime = System.currentTimeMillis()
-                        var lastEmittedBytes = 0L
-                        val speedWindow = LinkedList<Long>()
-                        
-                        while (input.read(buffer).also { bytesRead = it } != -1) {
-                            // Check if paused
-                            if (isPaused(apkUrl)) {
-                                Log.d("UpdateDownloadWorker", "Download paused by user request")
-                                val currentTotalRead = totalBytesRead + (if (isAppend) startBytes else 0L)
-                                val percentage = if (totalLength > 0L) ((currentTotalRead * 100) / totalLength).toInt().coerceIn(0, 100) else 0
-                                showPausedNotification(percentage, infoJson, apkUrl, apkSize, apkSha256, versionName)
-                                
-                                val info = getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256, versionName)
-                                updateRepositoryState(DownloadState.Paused(percentage, info))
-                                return Result.success()
-                            }
-
-                            // Check if cancelled/stopped by WorkManager
-                            if (isStopped) {
-                                Log.d("UpdateDownloadWorker", "Download stopped/cancelled")
-                                return Result.failure()
-                            }
-
-                            output.write(buffer, 0, bytesRead)
-                            totalBytesRead += bytesRead
-
-                            val now = System.currentTimeMillis()
-                            val timeDelta = now - lastEmittedTime
-
-                            // Calculate speed and ETA every 1 second
-                            if (timeDelta >= 1000L) {
-                                val byteDelta = totalBytesRead - lastEmittedBytes
-                                val speedBytesPerSec = (byteDelta * 1000L) / timeDelta
-                                
-                                if (speedWindow.size >= 5) {
-                                    speedWindow.removeFirst()
-                                }
-                                speedWindow.add(speedBytesPerSec)
-                                val avgSpeed = speedWindow.average().toLong()
-
-                                val currentTotalRead = totalBytesRead + (if (isAppend) startBytes else 0L)
-                                val progressPercent = if (totalLength > 0L) ((currentTotalRead * 100) / totalLength).toInt().coerceIn(0, 100) else 0
-
-                                val speedStr = formatSpeed(avgSpeed)
-                                val remainingBytes = totalLength - currentTotalRead
-                                val etaStr = formatEta(remainingBytes, avgSpeed)
-
-                                // Update notification and WorkManager progress
-                                setForeground(createForegroundInfo(progressPercent, speedStr, etaStr, false, infoJson, apkUrl, apkSize, apkSha256, versionName))
-                                setProgress(workDataOf(
-                                    "progress" to progressPercent,
-                                    "speed" to speedStr,
-                                    "eta" to etaStr,
-                                    "isPaused" to false
-                                ))
-
-                                val info = getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256, versionName)
-                                updateRepositoryState(DownloadState.Downloading(progressPercent, speedStr, etaStr, info))
-
-                                lastEmittedTime = now
-                                lastEmittedBytes = totalBytesRead
-                            }
+                when (outcome) {
+                    is StreamDownloadOutcome.Paused -> return Result.success()
+                    is StreamDownloadOutcome.Stopped -> return Result.failure()
+                    is StreamDownloadOutcome.RangeInvalid -> {
+                        Log.w("UpdateDownloadWorker", "HTTP 416 on attempt ${attemptIdx + 1}; deleting partial file and retrying clean.")
+                        tempFile.delete()
+                        lastErrorMsg = "تمت إعادة ضبط التحميل الجزئي تلقائياً."
+                        continue
+                    }
+                    is StreamDownloadOutcome.HttpError -> {
+                        Log.w("UpdateDownloadWorker", "HTTP ${outcome.code} on attempt ${attemptIdx + 1} ($sourceLabel)")
+                        lastErrorMsg = "تعذّر جلب الملف من الخادم (رمز ${outcome.code})."
+                        tempFile.delete()
+                        continue
+                    }
+                    is StreamDownloadOutcome.Completed -> {
+                        setForeground(createForegroundInfo(100, "جاري التحقق...", "لحظات...", false, infoJson, apkUrl, apkSize, apkSha256, versionName))
+                        val verification = repository.verifyApkIntegrity(tempFile, apkSha256)
+                        if (verification.isValid) {
+                            val savedFile = repository.saveDownloadedApk(tempFile, versionName)
+                            showSuccessNotification(savedFile, versionName)
+                            updateRepositoryState(DownloadState.Success(savedFile, info))
+                            return Result.success()
+                        } else {
+                            Log.w("UpdateDownloadWorker", "Verification failed on attempt ${attemptIdx + 1} ($sourceLabel): $verification")
+                            lastErrorMsg = verification.toArabicMessage()
+                            tempFile.delete()
+                            // Continue to clean retry / GitHub Releases fallback!
                         }
                     }
                 }
             }
 
-            // Download finished, verify integrity
-            val app = context.applicationContext as? com.qdash.FinTrackApp
-            val repository = app?.container?.updateRepository
-            val info = getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256, versionName)
-            
-            if (repository != null) {
-                setForeground(createForegroundInfo(100, "جاري التحقق...", "لحظات...", false, infoJson, apkUrl, apkSize, apkSha256, versionName))
-                val isValid = repository.verifyApkSha256(tempFile, apkSha256)
-                if (isValid) {
-                    val savedFile = repository.saveDownloadedApk(tempFile, versionName)
-                    showSuccessNotification(savedFile, versionName)
-                    updateRepositoryState(DownloadState.Success(savedFile, info))
-                    return Result.success()
-                } else {
-                    tempFile.delete()
-                    showFailureNotification("فشلت عملية التحقق من سلامة الملف (SHA256 Mismatch)")
-                    updateRepositoryState(DownloadState.Error("فشلت عملية التحقق من سلامة الملف (SHA256 Mismatch)", info))
-                    return Result.failure()
-                }
-            } else {
-                showFailureNotification("خطأ غير متوقع في تهيئة النظام")
-                updateRepositoryState(DownloadState.Error("خطأ غير متوقع في تهيئة النظام", info))
-                return Result.failure()
-            }
+            showFailureNotification(lastErrorMsg)
+            updateRepositoryState(DownloadState.Error(lastErrorMsg, info))
+            return Result.failure(workDataOf("errorMessage" to lastErrorMsg))
         } catch (e: Exception) {
-            Log.e("UpdateDownloadWorker", "Error downloading update", e)
-            showFailureNotification(e.localizedMessage ?: "فشل تحميل الملف")
-            val info = getUpdateInfoFromJson(infoJson, apkUrl, apkSize, apkSha256, versionName)
-            updateRepositoryState(DownloadState.Error(e.localizedMessage ?: "فشل تحميل الملف", info))
-            return Result.failure()
+            Log.e("UpdateDownloadWorker", "Unexpected error downloading update", e)
+            val errMsg = e.localizedMessage ?: "فشل تحميل ملف التحديث"
+            showFailureNotification(errMsg)
+            updateRepositoryState(DownloadState.Error(errMsg, info))
+            return Result.failure(workDataOf("errorMessage" to errMsg))
         }
+    }
+
+    private suspend fun streamDownloadToFile(
+        url: String,
+        originalApkUrl: String,
+        tempFile: File,
+        startBytes: Long,
+        declaredApkSize: Long,
+        info: UpdateInfo,
+        infoJson: String,
+        apkSha256: String,
+        versionName: String
+    ): StreamDownloadOutcome {
+        val requestBuilder = Request.Builder()
+            .url(url)
+            .header("Cache-Control", "no-cache, no-store")
+            .header("Accept-Encoding", "identity")
+        if (startBytes > 0L) {
+            requestBuilder.addHeader("Range", "bytes=$startBytes-")
+        }
+
+        client.newCall(requestBuilder.build()).execute().use { response ->
+            if (response.code == 416) {
+                return StreamDownloadOutcome.RangeInvalid
+            }
+            if (!response.isSuccessful) {
+                return StreamDownloadOutcome.HttpError(response.code)
+            }
+
+            val body = response.body ?: throw IOException("استجابة فارغة من الخادم")
+            val isAppend = startBytes > 0L && response.code == 206
+            if (!isAppend && tempFile.exists()) {
+                tempFile.delete()
+            }
+
+            val remainingLength = body.contentLength()
+            val totalLength = when {
+                remainingLength > 0L && isAppend -> remainingLength + startBytes
+                remainingLength > 0L -> remainingLength
+                declaredApkSize > 0L -> declaredApkSize
+                else -> -1L
+            }
+
+            body.byteStream().use { input ->
+                FileOutputStream(tempFile, isAppend).use { output ->
+                    val buffer = ByteArray(16384)
+                    var bytesRead: Int
+                    var totalBytesRead = 0L
+
+                    var lastEmittedTime = System.currentTimeMillis()
+                    var lastEmittedBytes = 0L
+                    val speedWindow = LinkedList<Long>()
+
+                    while (input.read(buffer).also { bytesRead = it } != -1) {
+                        if (isPaused(originalApkUrl)) {
+                            Log.d("UpdateDownloadWorker", "Download paused by user request")
+                            val currentTotalRead = totalBytesRead + (if (isAppend) startBytes else 0L)
+                            val percentage = if (totalLength > 0L) ((currentTotalRead * 100) / totalLength).toInt().coerceIn(0, 100) else 0
+                            showPausedNotification(percentage, infoJson, originalApkUrl, declaredApkSize, apkSha256, versionName)
+                            updateRepositoryState(DownloadState.Paused(percentage, info))
+                            return StreamDownloadOutcome.Paused
+                        }
+
+                        if (isStopped) {
+                            Log.d("UpdateDownloadWorker", "Download stopped/cancelled")
+                            return StreamDownloadOutcome.Stopped
+                        }
+
+                        output.write(buffer, 0, bytesRead)
+                        totalBytesRead += bytesRead
+
+                        val now = System.currentTimeMillis()
+                        val timeDelta = now - lastEmittedTime
+
+                        if (timeDelta >= 800L) {
+                            val byteDelta = totalBytesRead - lastEmittedBytes
+                            val speedBytesPerSec = (byteDelta * 1000L) / timeDelta.coerceAtLeast(1L)
+
+                            if (speedWindow.size >= 5) {
+                                speedWindow.removeFirst()
+                            }
+                            speedWindow.add(speedBytesPerSec)
+                            val avgSpeed = speedWindow.average().toLong()
+
+                            val currentTotalRead = totalBytesRead + (if (isAppend) startBytes else 0L)
+                            val progressPercent = if (totalLength > 0L) {
+                                ((currentTotalRead * 100) / totalLength).toInt().coerceIn(0, 99)
+                            } else 0
+
+                            val speedStr = formatSpeed(avgSpeed)
+                            val remainingBytes = (totalLength - currentTotalRead).coerceAtLeast(0L)
+                            val etaStr = formatEta(remainingBytes, avgSpeed)
+
+                            setForeground(createForegroundInfo(progressPercent, speedStr, etaStr, false, infoJson, originalApkUrl, declaredApkSize, apkSha256, versionName))
+                            setProgress(workDataOf(
+                                "progress" to progressPercent,
+                                "speed" to speedStr,
+                                "eta" to etaStr,
+                                "isPaused" to false
+                            ))
+
+                            updateRepositoryState(DownloadState.Downloading(progressPercent, speedStr, etaStr, info))
+
+                            lastEmittedTime = now
+                            lastEmittedBytes = totalBytesRead
+                        }
+                    }
+                    output.flush()
+                }
+            }
+        }
+        return StreamDownloadOutcome.Completed
     }
 
     private fun createNotificationChannel() {

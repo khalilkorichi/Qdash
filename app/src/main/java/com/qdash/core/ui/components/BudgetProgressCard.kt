@@ -86,15 +86,39 @@ fun BudgetProgressCard(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            LinearProgressIndicator(
-                progress = { progress },
+            val cal = remember { java.util.Calendar.getInstance() }
+            val monthElapsedFraction = remember(cal) {
+                val day = cal.get(java.util.Calendar.DAY_OF_MONTH).toFloat()
+                val totalDays = cal.getActualMaximum(java.util.Calendar.DAY_OF_MONTH).coerceAtLeast(1).toFloat()
+                (day / totalDays).coerceIn(0.02f, 0.98f)
+            }
+            val isFastBurnRate = ratio > monthElapsedFraction + 0.12 && ratio < 1.0
+
+            BoxWithConstraints(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .clip(CircleShape),
-                color = barColor,
-                trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
-            )
+                    .height(14.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                LinearProgressIndicator(
+                    progress = { progress },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(8.dp)
+                        .clip(CircleShape),
+                    color = barColor,
+                    trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.1f)
+                )
+                // Burn-rate time-pace marker
+                Box(
+                    modifier = Modifier
+                        .offset(x = maxWidth * monthElapsedFraction - 1.5.dp)
+                        .width(3.dp)
+                        .height(14.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.7f))
+                )
+            }
 
             Spacer(modifier = Modifier.height(8.dp))
 
@@ -119,7 +143,7 @@ fun BudgetProgressCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = null,
+                        contentDescription = "تجاوز الميزانية",
                         tint = ExpenseRed,
                         modifier = Modifier.size(14.dp)
                     )
@@ -136,7 +160,7 @@ fun BudgetProgressCard(
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(
                         imageVector = Icons.Default.Warning,
-                        contentDescription = null,
+                        contentDescription = "تحذير الميزانية",
                         tint = SavingsAmber,
                         modifier = Modifier.size(14.dp)
                     )
@@ -146,6 +170,23 @@ fun BudgetProgressCard(
                         style = MaterialTheme.typography.labelSmall,
                         color = SavingsAmber,
                         fontWeight = FontWeight.Bold
+                    )
+                }
+            } else if (isFastBurnRate) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(
+                        imageVector = Icons.Default.Speed,
+                        contentDescription = "وتيرة صرف سريعة",
+                        tint = SavingsAmber,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "وتيرة الصرف ($percentValue%) أسرع من انقضاء الشهر (${(monthElapsedFraction * 100).toInt()}%)",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SavingsAmber,
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
             }

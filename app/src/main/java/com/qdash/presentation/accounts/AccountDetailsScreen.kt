@@ -172,6 +172,7 @@ fun AccountDetailsScreen(
     // --- Add Amana Bottom Sheet ---
     if (showAddAmanaSheet) {
         AddAmanaBottomSheet(
+            currency = uiState.account?.currency ?: "DZD",
             isSaving = uiState.isSavingAmana,
             onDismiss = { showAddAmanaSheet = false },
             onConfirm = { name, ownerName, amount, notes ->

@@ -81,7 +81,8 @@ fun FinTrackApp(
             if (settingsUiState.isAppLockEnabled && !isUnlocked && !isFirstLaunch) {
                 PinLockOverlay(
                     onVerifyPin = { pin -> settingsViewModel.verifyAppPin(pin) },
-                    onUnlocked = { isUnlocked = true }
+                    onUnlocked = { isUnlocked = true },
+                    isBiometricEnabled = settingsUiState.isBiometricUnlockEnabled
                 )
             } else {
                 FinTrackAppShell(

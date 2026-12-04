@@ -55,7 +55,6 @@ fun TransactionsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
-    var showBulkCategoryDialog by remember { mutableStateOf(false) }
     var showBulkDeleteDialog by remember { mutableStateOf(false) }
     var showFilterSheet by remember { mutableStateOf(false) }
     var showBulkEditSheet by remember { mutableStateOf(false) }
@@ -113,7 +112,9 @@ fun TransactionsScreen(
         modifier = modifier
             .fillMaxSize()
             .testTag("transactions_screen"),
-        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
+        snackbarHost = {
+            com.qdash.ui.designsystem.components.QdashSnackbarHost(hostState = snackbarHostState)
+        }
     ) { innerPadding ->
 
         var visibleRecentCount by remember(uiState.filteredTransactions, uiState.selectedCalendarDate) {
@@ -381,12 +382,6 @@ fun TransactionsScreen(
         onConfirmBulkDelete = {
             viewModel.deleteSelectedTransactions()
             showBulkDeleteDialog = false
-        },
-        showBulkCategoryDialog = showBulkCategoryDialog,
-        onDismissBulkCategory = { showBulkCategoryDialog = false },
-        onConfirmBulkCategory = { newCatId ->
-            viewModel.changeCategoryForSelectedTransactions(newCatId)
-            showBulkCategoryDialog = false
         },
         showFilterSheet = showFilterSheet,
         onDismissFilterSheet = { showFilterSheet = false },

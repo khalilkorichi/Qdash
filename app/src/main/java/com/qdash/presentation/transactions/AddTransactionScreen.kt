@@ -1,9 +1,14 @@
 package com.qdash.presentation.transactions
 
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.DocumentScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.Saver
@@ -14,10 +19,14 @@ import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.unit.dp
 import com.qdash.core.ui.components.FinTrackTopBar
 import com.qdash.domain.model.TransactionType
 import com.qdash.ui.theme.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -85,6 +94,89 @@ fun AddTransactionScreen(
 
     var isSalaryAutomation by rememberSaveable { mutableStateOf(false) }
     var showSavingsConfirmDialog by remember { mutableStateOf(false) }
+    var showSplitSheet by remember { mutableStateOf(false) }
+    var isScanningReceipt by remember { mutableStateOf(false) }
+
+    val receiptPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        scope.launch {
+            isScanningReceipt = true
+            try {
+                val base64 = withContext(Dispatchers.IO) {
+                    context.contentResolver.openInputStream(uri)?.use { stream ->
+                        val bitmap = android.graphics.BitmapFactory.decodeStream(stream) ?: return@use null
+                        val maxDim = 1024
+                        val scaled = if (bitmap.width > maxDim || bitmap.height > maxDim) {
+                            val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
+                            android.graphics.Bitmap.createScaledBitmap(
+                                bitmap,
+                                (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                                (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                                true
+                            )
+                        } else bitmap
+                        val out = java.io.ByteArrayOutputStream()
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, out)
+                        android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                    }
+                }
+                if (base64.isNullOrBlank()) {
+                    android.widget.Toast.makeText(context, "تعذّر قراءة صورة الفاتورة", android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    val container = (context.applicationContext as com.qdash.FinTrackApp).container
+                    val catNames = uiState.categories.filter { it.type.name == type.name }.map { it.name }
+                    val result = container.aiRepository.scanReceipt(
+                        imageBase64 = base64,
+                        mimeType = "image/jpeg",
+                        availableCategoryNames = catNames
+                    )
+                    if (result != null) {
+                        result.amount?.let { amt ->
+                            val formatted = formatEditableAmount(amt)
+                            rawAmountValue = TextFieldValue(formatted, selection = TextRange(formatted.length))
+                        }
+                        result.merchantOrNote?.let { merchant ->
+                            note = merchant
+                        }
+                        result.suggestedCategoryName?.let { suggested ->
+                            val matched = uiState.categories.firstOrNull {
+                                it.type.name == type.name &&
+                                    (it.name.equals(suggested, ignoreCase = true) ||
+                                        it.name.contains(suggested, ignoreCase = true) ||
+                                        suggested.contains(it.name, ignoreCase = true))
+                            }
+                            if (matched != null) {
+                                if (matched.parentId != null) {
+                                    selectedCategoryId = matched.parentId
+                                    subcategoryId = matched.id
+                                } else {
+                                    selectedCategoryId = matched.id
+                                    subcategoryId = null
+                                }
+                            }
+                        }
+                        android.widget.Toast.makeText(
+                            context,
+                            result.rawSummary ?: "تمت قراءة الفاتورة وتعبئة الحقول بنجاح",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    } else {
+                        android.widget.Toast.makeText(
+                            context,
+                            "لم يتم استخراج بيانات من الفاتورة — تأكد من إعداد مفتاح Gemini",
+                            android.widget.Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (e: Exception) {
+                android.widget.Toast.makeText(context, "خطأ في مسح الفاتورة: ${e.localizedMessage}", android.widget.Toast.LENGTH_SHORT).show()
+            } finally {
+                isScanningReceipt = false
+            }
+        }
+    }
 
     var hasLoadedInitialData by rememberSaveable { mutableStateOf(false) }
     var hasLoadedDraft by rememberSaveable { mutableStateOf(false) }
@@ -226,7 +318,34 @@ fun AddTransactionScreen(
         FinTrackTopBar(
             title = if (transactionId != null) "تعديل العملية المالية" else "إضافة عملية مالية",
             showBackButton = true,
-            onBackClick = onBack
+            onBackClick = onBack,
+            actions = {
+                if (transactionId == null && type != TransactionType.TRANSFER) {
+                    if (isScanningReceipt) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
+                        )
+                    } else {
+                        IconButton(onClick = { receiptPickerLauncher.launch("image/*") }) {
+                            Icon(
+                                imageVector = Icons.Default.DocumentScanner,
+                                contentDescription = "مسح فاتورة بالذكاء الاصطناعي",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+                }
+                if (transactionId == null && type == TransactionType.EXPENSE) {
+                    IconButton(onClick = { showSplitSheet = true }) {
+                        Icon(
+                            imageVector = Icons.Default.CallSplit,
+                            contentDescription = "تقسيم العملية على فئات",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
         )
 
         // Form content
@@ -372,6 +491,49 @@ fun AddTransactionScreen(
             onSaveClick = onSaveClick,
             onShowSaveTemplateDialog = { showSaveTemplateDialog = true }
         )
+
+        if (showSplitSheet) {
+            val expenseCats = remember(uiState.categories) {
+                uiState.categories.filter { it.type == com.qdash.domain.model.CategoryType.EXPENSE && it.parentId == null }
+            }
+            com.qdash.presentation.transactions.components.SplitTransactionBottomSheet(
+                totalAmount = parsedAmount,
+                expenseCategories = expenseCats,
+                onDismiss = { showSplitSheet = false },
+                onConfirmSplit = { entries ->
+                    val accId = effectiveAccountId ?: nonArchivedAccounts.firstOrNull()?.id
+                    if (accId == null) {
+                        android.widget.Toast.makeText(context, "يرجى اختيار حساب أولاً", android.widget.Toast.LENGTH_SHORT).show()
+                        return@SplitTransactionBottomSheet
+                    }
+                    val baseNote = note.ifBlank { "عملية مقسّمة" }
+                    val tagsWithSplit = (selectedTags + "تقسيم").distinct().joinToString(",")
+                    entries.forEach { entry ->
+                        viewModel.addTransaction(
+                            amount = entry.amount,
+                            type = TransactionType.EXPENSE,
+                            categoryId = entry.categoryId,
+                            accountId = accId,
+                            toAccountId = null,
+                            note = "$baseNote ${entry.noteSuffix}",
+                            date = transactionDate,
+                            isRecurring = false,
+                            recurringPeriod = null,
+                            tags = tagsWithSplit,
+                            kind = com.qdash.domain.model.TransactionKind.EXPENSE,
+                            occurredAt = occurredAt
+                        )
+                    }
+                    showSplitSheet = false
+                    android.widget.Toast.makeText(
+                        context,
+                        "تم حفظ ${entries.size} عمليات مقسّمة بنجاح",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                    onBack()
+                }
+            )
+        }
 
         // Dialogs Container
         AddTransactionDialogsContainer(

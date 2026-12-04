@@ -11,6 +11,13 @@ data class AiResponse(
     val accountName: String? = null
 )
 
+data class ReceiptScanResult(
+    val amount: Double? = null,
+    val merchantOrNote: String? = null,
+    val suggestedCategoryName: String? = null,
+    val rawSummary: String? = null
+)
+
 interface AiRepository {
     suspend fun generateResponse(prompt: String, modelId: String): AiResponse
     suspend fun getInitialSuggestions(): List<String>
@@ -24,4 +31,9 @@ interface AiRepository {
     fun getAllSessionTitles(): Flow<List<String>>
     suspend fun deleteSession(sessionTitle: String)
     suspend fun sendCardMessage(systemPrompt: String, history: List<AiChatMessage>, userMessage: String): String
+    suspend fun scanReceipt(
+        imageBase64: String,
+        mimeType: String = "image/jpeg",
+        availableCategoryNames: List<String> = emptyList()
+    ): ReceiptScanResult? = null
 }

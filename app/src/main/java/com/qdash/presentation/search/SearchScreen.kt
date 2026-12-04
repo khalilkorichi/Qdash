@@ -17,6 +17,10 @@ fun SearchScreen(
     onTransactionClick: (Long) -> Unit,
     onAccountClick: (Long) -> Unit = {},
     onCategoryClick: (Long) -> Unit = {},
+    onDebtClick: () -> Unit = {},
+    onSubscriptionClick: () -> Unit = {},
+    onSavingGoalClick: () -> Unit = {},
+    onTemplateClick: () -> Unit = {},
     onBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -82,9 +86,7 @@ fun SearchScreen(
                     )
                 }
 
-                uiState.transactions.isEmpty() &&
-                        uiState.categories.isEmpty() &&
-                        uiState.accounts.isEmpty() -> {
+                !uiState.hasAnyResult -> {
                     SearchEmptyState(query = uiState.query)
                 }
 
@@ -102,6 +104,22 @@ fun SearchScreen(
                         onCategoryClick = { cat ->
                             viewModel.saveRecentSearch(uiState.query)
                             onCategoryClick(cat.id)
+                        },
+                        onDebtClick = {
+                            viewModel.saveRecentSearch(uiState.query)
+                            onDebtClick()
+                        },
+                        onSubscriptionClick = {
+                            viewModel.saveRecentSearch(uiState.query)
+                            onSubscriptionClick()
+                        },
+                        onSavingGoalClick = {
+                            viewModel.saveRecentSearch(uiState.query)
+                            onSavingGoalClick()
+                        },
+                        onTemplateClick = {
+                            viewModel.saveRecentSearch(uiState.query)
+                            onTemplateClick()
                         }
                     )
                 }

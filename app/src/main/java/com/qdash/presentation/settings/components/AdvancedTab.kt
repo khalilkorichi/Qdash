@@ -249,7 +249,7 @@ private fun CustomApiKeysDialog(
                         IconButton(onClick = { showGemini = !showGemini }) {
                             Icon(
                                 imageVector = if (showGemini) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = null
+                                contentDescription = if (showGemini) "إخفاء مفتاح Gemini" else "إظهار مفتاح Gemini"
                             )
                         }
                     },
@@ -267,7 +267,7 @@ private fun CustomApiKeysDialog(
                         IconButton(onClick = { showOpenRouter = !showOpenRouter }) {
                             Icon(
                                 imageVector = if (showOpenRouter) Icons.Default.VisibilityOff else Icons.Default.Visibility,
-                                contentDescription = null
+                                contentDescription = if (showOpenRouter) "إخفاء مفتاح OpenRouter" else "إظهار مفتاح OpenRouter"
                             )
                         }
                     },

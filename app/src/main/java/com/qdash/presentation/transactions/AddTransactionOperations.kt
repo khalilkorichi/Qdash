@@ -97,7 +97,8 @@ fun performSaveTransaction(
                         recurringPeriod = if (isRecurring) recurringPeriod else null,
                         tags = if (selectedTags.isNotEmpty()) selectedTags.joinToString(",") else null,
                         kind = com.qdash.domain.model.TransactionKind.SALARY,
-                        occurredAt = occurredAt
+                        occurredAt = occurredAt,
+                        isSalaryAutomation = true
                     )
                 }
             } else if (isSavings) {

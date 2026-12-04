@@ -338,7 +338,7 @@ fun SwipeableAmanaRow(
     onDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var offsetX by remember { mutableStateOf(0f) }
+    var offsetX by remember(amana.id) { mutableStateOf(0f) }
     val density = LocalDensity.current
     val minSwipeDistance = with(density) { 80.dp.toPx() }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -383,18 +383,15 @@ fun SwipeableAmanaRow(
                 .pointerInput(Unit) {
                     detectHorizontalDragGestures(
                         onDragEnd = {
-                            offsetX = when {
-                                offsetX > minSwipeDistance * 0.5f -> minSwipeDistance
-                                offsetX < -minSwipeDistance * 0.5f -> -minSwipeDistance
-                                else -> 0f
-                            }
+                            offsetX = if (offsetX > minSwipeDistance * 0.5f) minSwipeDistance else 0f
                         },
                         onDragCancel = { offsetX = 0f },
                         onHorizontalDrag = { _, dragAmount ->
-                            offsetX = (offsetX - dragAmount).coerceIn(-minSwipeDistance, minSwipeDistance)
-                            
+                            // Only allow swiping in the direction that reveals the red Delete action
+                            offsetX = (offsetX - dragAmount).coerceIn(0f, minSwipeDistance)
+
                             val threshold = minSwipeDistance * 0.5f
-                            val crossed = kotlin.math.abs(offsetX) >= threshold
+                            val crossed = offsetX >= threshold
                             if (crossed && !hapticTriggered) {
                                 haptic.performHapticFeedback(androidx.compose.ui.hapticfeedback.HapticFeedbackType.LongPress)
                                 hapticTriggered = true
@@ -524,6 +521,7 @@ internal fun AmanaListItem(amana: Amana, onDelete: () -> Unit, modifier: Modifie
 @Composable
 internal fun AddAmanaBottomSheet(
     isSaving: Boolean,
+    currency: String = "DZD",
     onDismiss: () -> Unit,
     onConfirm: (name: String, ownerName: String, amount: Double, notes: String?) -> Unit
 ) {
@@ -531,72 +529,90 @@ internal fun AddAmanaBottomSheet(
     var ownerName by remember { mutableStateOf("") }
     var amountText by remember { mutableStateOf("") }
     var notes by remember { mutableStateOf("") }
+    var validationError by remember { mutableStateOf<String?>(null) }
 
-    AppBottomSheet(onDismissRequest = onDismiss) {
-        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(top = 8.dp, bottom = 24.dp)
-                    .navigationBarsPadding()
-                    .verticalScroll(rememberScrollState()),
-                horizontalAlignment = Alignment.Start,
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
+    val currencyLabel = if (currency.equals("DZD", ignoreCase = true) || currency.isBlank()) "د.ج" else currency.uppercase()
+
+    AppBottomSheet(
+        onDismissRequest = onDismiss,
+        title = "إضافة أمانة",
+        subtitle = "يُخصم مبلغ الأمانة تلقائياً من صافي رصيدك المتاح"
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .verticalScroll(rememberScrollState()),
+            horizontalAlignment = Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            AppInput(
+                value = name,
+                onValueChange = {
+                    name = it
+                    validationError = null
+                },
+                label = "اسم الأمانة",
+                placeholder = "مثال: أمانة والدي",
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            AppInput(
+                value = ownerName,
+                onValueChange = {
+                    ownerName = it
+                    validationError = null
+                },
+                label = "اسم صاحب الأمانة",
+                placeholder = "مثال: الوالد، محمد...",
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            AppInput(
+                value = amountText,
+                onValueChange = {
+                    amountText = it
+                    validationError = null
+                },
+                label = "المبلغ ($currencyLabel)",
+                placeholder = "0.00",
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            AppInput(
+                value = notes,
+                onValueChange = { notes = it },
+                label = "ملاحظات (اختياري)",
+                placeholder = "أي تفاصيل إضافية...",
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            if (validationError != null) {
                 Text(
-                    text = "إضافة أمانة",
-                    style = MaterialTheme.typography.titleLarge.copy(
-                        fontWeight = FontWeight.ExtraBold,
-                        fontSize = 20.sp
-                    ),
-                    modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Center
+                    text = validationError!!,
+                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                    color = ExpenseRed
                 )
+            }
 
-                AppInput(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = "اسم الأمانة",
-                    placeholder = "مثال: أمانة والدي",
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                AppInput(
-                    value = ownerName,
-                    onValueChange = { ownerName = it },
-                    label = "اسم صاحب الأمانة",
-                    placeholder = "مثال: الوالد، محمد...",
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                AppInput(
-                    value = amountText,
-                    onValueChange = { amountText = it },
-                    label = "المبلغ (د.ج)",
-                    placeholder = "0.00",
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                AppInput(
-                    value = notes,
-                    onValueChange = { notes = it },
-                    label = "ملاحظات (اختياري)",
-                    placeholder = "أي تفاصيل إضافية...",
-                    modifier = Modifier.fillMaxWidth()
-                )
-
-                AppButton(
-                    onClick = {
-                        val amount = AmountConversionEngine.parseFlexibleAmount(amountText) ?: 0.0
-                        onConfirm(name, ownerName, amount, notes.ifBlank { null })
-                    },
-                    isLoading = isSaving,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text("إضافة الأمانة")
-                }
+            AppButton(
+                onClick = {
+                    val trimmedName = name.trim()
+                    val trimmedOwner = ownerName.trim()
+                    val amount = AmountConversionEngine.parseFlexibleAmount(amountText) ?: 0.0
+                    when {
+                        trimmedName.isBlank() -> validationError = "يرجى إدخال اسم الأمانة"
+                        trimmedOwner.isBlank() -> validationError = "يرجى إدخال اسم صاحب الأمانة"
+                        amount <= 0.0 -> validationError = "يرجى إدخال مبلغ صحيح أكبر من 0"
+                        else -> onConfirm(trimmedName, trimmedOwner, amount, notes.trim().ifBlank { null })
+                    }
+                },
+                isLoading = isSaving,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("إضافة الأمانة")
             }
         }
     }

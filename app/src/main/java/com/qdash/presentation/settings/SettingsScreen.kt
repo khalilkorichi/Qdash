@@ -227,6 +227,7 @@ fun SettingsScreen(
                     onToggleWesternNumerals = { viewModel.toggleWesternNumerals(it) },
                     onToggleAlgerianMonths = { viewModel.toggleAlgerianMonths(it) },
                     onToggleScreenPrivacy = { viewModel.toggleScreenPrivacy(it) },
+                    onToggleBiometricUnlock = { viewModel.toggleBiometricUnlock(it) },
                     onAppPinClick = {
                         pinInput = ""
                         showAppPinDialog = true

@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ReceiptLong
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -36,6 +37,7 @@ fun ConverterTab(
 ) {
     val state by viewModel.converterState.collectAsStateWithLifecycle()
     val useWesternNumerals by viewModel.useWesternNumerals.collectAsStateWithLifecycle()
+    val navController = com.qdash.presentation.navigation.LocalNavController.current
     var showManualSection by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
@@ -170,6 +172,38 @@ fun ConverterTab(
                             .padding(horizontal = SpacingTokens.Lg, vertical = SpacingTokens.Md)
                     )
                 }
+            }
+        }
+
+        // ── Quick "Record as Transaction" button ──────────────────────────────
+        val convertedAmount = state.result
+        if (convertedAmount != null && convertedAmount > 0.0 && navController != null) {
+            Button(
+                onClick = {
+                    val dzdAmount = if (state.toCurrency == "DZD") convertedAmount else state.amount.toDoubleOrNull() ?: convertedAmount
+                    val marketLabel = if (state.selectedMarketType == MarketType.PARALLEL) "سوق موازي" else "سعر رسمي"
+                    val noteText = "صرف عملة: ${state.amount} ${state.fromCurrency} ← ${state.toCurrency} ($marketLabel)"
+                    val draftJson = org.json.JSONObject().apply {
+                        put("amount", dzdAmount)
+                        put("note", noteText)
+                    }.toString()
+                    navController.navigate(
+                        com.qdash.presentation.navigation.Screen.AddTransaction.createRoute("EXPENSE", draft = draftJson)
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+                shape = ShapeTokens.Lg
+            ) {
+                Icon(
+                    imageVector = Icons.Default.ReceiptLong,
+                    contentDescription = "تسجيل كمعاملة",
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(SpacingTokens.Sm))
+                Text(
+                    text = "سجّل هذا التحويل كمعاملة",
+                    fontWeight = FontWeight.Bold
+                )
             }
         }
 

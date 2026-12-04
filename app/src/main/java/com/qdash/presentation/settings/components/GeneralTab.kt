@@ -32,6 +32,7 @@ fun GeneralTab(
     onToggleWesternNumerals: (Boolean) -> Unit,
     onToggleAlgerianMonths: (Boolean) -> Unit = {},
     onToggleScreenPrivacy: (Boolean) -> Unit = {},
+    onToggleBiometricUnlock: (Boolean) -> Unit = {},
     onAppPinClick: () -> Unit = {},
     onNavigateToBudgetGoals: () -> Unit,
     onNavigateToDebts: () -> Unit,
@@ -171,6 +172,26 @@ fun GeneralTab(
                 subtitle = if (uiState.isAppLockEnabled) "مفعّل — اضغط لتغيير الرمز السري أو إيقافه" else "معطّل — أضف رمزاً سرياً من 4 أرقام لحماية بياناتك",
                 onClick = onAppPinClick
             )
+
+            val localContext = androidx.compose.ui.platform.LocalContext.current
+            val biometricAvailable = remember(localContext) {
+                com.qdash.core.security.BiometricAuthHelper.canAuthenticate(localContext)
+            }
+            if (uiState.isAppLockEnabled && biometricAvailable) {
+                SettingsItem(
+                    icon = Icons.Default.Fingerprint,
+                    iconTint = IncomeGreen,
+                    title = "الفتح بالبصمة أو الوجه",
+                    subtitle = "تجاوز إدخال الرمز السري بالتحقق البيومتري السريع",
+                    trailing = {
+                        Switch(
+                            checked = uiState.isBiometricUnlockEnabled,
+                            onCheckedChange = onToggleBiometricUnlock,
+                            colors = SwitchDefaults.colors(checkedTrackColor = Primary)
+                        )
+                    }
+                )
+            }
 
             SettingsItem(
                 icon = Icons.Default.PrivacyTip,

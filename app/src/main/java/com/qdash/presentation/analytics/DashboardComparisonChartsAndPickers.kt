@@ -243,88 +243,73 @@ fun MonthYearPickerDialog(
     val currentYear = Calendar.getInstance().get(Calendar.YEAR)
     val years = remember { (currentYear - 4..currentYear).toList() }
 
-    AlertDialog(
+    com.qdash.ui.designsystem.components.AppCustomDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            Button(onClick = { onConfirm(selectedMonth, selectedYear) }) {
-                Text("تأكيد")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("إلغاء")
-            }
-        },
-        title = {
-            Text(
-                text = "اختر الشهر والسنة",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-            )
-        },
-        text = {
-            Column(
-                verticalArrangement = Arrangement.spacedBy(16.dp),
-                modifier = Modifier.fillMaxWidth()
+        title = "اختر الشهر والسنة",
+        confirmButtonText = "تأكيد",
+        dismissButtonText = "إلغاء",
+        onConfirm = { onConfirm(selectedMonth, selectedYear) }
+    ) {
+        Column(
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            // Scrollable Year selection row (prevents overflow on narrow 360dp screens)
+            Text("السنة:", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+            androidx.compose.foundation.lazy.LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                // Year selection row
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("السنة:", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        years.forEach { y ->
-                            val isSelected = selectedYear == y
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { selectedYear = y },
-                                label = { Text("$y") }
-                            )
-                        }
-                    }
+                items(years.size) { index ->
+                    val y = years[index]
+                    val isSelected = selectedYear == y
+                    FilterChip(
+                        selected = isSelected,
+                        onClick = { selectedYear = y },
+                        label = { Text("$y") }
+                    )
                 }
+            }
 
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
 
-                // Month Grid (4x3 layout)
-                Text("الشهر:", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
-                
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    for (row in 0 until 4) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            for (col in 0 until 3) {
-                                val m = row * 3 + col
-                                val isSelected = selectedMonth == m
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(
-                                            if (isSelected) MaterialTheme.colorScheme.primary 
-                                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
-                                        )
-                                        .clickable { selectedMonth = m }
-                                        .padding(vertical = 10.dp),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Text(
-                                        text = arabicMonths[m],
-                                        color = if (isSelected) Color.White else MaterialTheme.colorScheme.onSurface,
-                                        fontSize = 12.sp,
-                                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+            // Month Grid (4x3 layout)
+            Text("الشهر:", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold))
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                for (row in 0 until 4) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (col in 0 until 3) {
+                            val m = row * 3 + col
+                            val isSelected = selectedMonth == m
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(
+                                        if (isSelected) MaterialTheme.colorScheme.primary
+                                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f)
                                     )
-                                }
+                                    .clickable { selectedMonth = m }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = arabicMonths[m],
+                                    color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
+                                )
                             }
                         }
                     }
                 }
             }
         }
-    )
+    }
 }
 
 /**
@@ -340,39 +325,26 @@ fun YearPickerDialog(
     val currentYear = Calendar.getInstance().get(Calendar.YEAR)
     val years = remember { (currentYear - 4..currentYear).toList() }
 
-    AlertDialog(
+    com.qdash.ui.designsystem.components.AppCustomDialog(
         onDismissRequest = onDismiss,
-        confirmButton = {
-            Button(onClick = { onConfirm(selectedYear) }) {
-                Text("تأكيد")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("إلغاء")
-            }
-        },
-        title = {
-            Text(
-                text = "اختر السنة",
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold)
-            )
-        },
-        text = {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                years.forEach { y ->
-                    val isSelected = selectedYear == y
-                    FilterChip(
-                        selected = isSelected,
-                        onClick = { selectedYear = y },
-                        label = { Text("$y") }
-                    )
-                }
+        title = "اختر السنة",
+        confirmButtonText = "تأكيد",
+        dismissButtonText = "إلغاء",
+        onConfirm = { onConfirm(selectedYear) }
+    ) {
+        androidx.compose.foundation.lazy.LazyRow(
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            items(years.size) { index ->
+                val y = years[index]
+                val isSelected = selectedYear == y
+                FilterChip(
+                    selected = isSelected,
+                    onClick = { selectedYear = y },
+                    label = { Text("$y") }
+                )
             }
         }
-    )
+    }
 }
