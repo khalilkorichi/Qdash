@@ -46,6 +46,18 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.ui.platform.LocalDensity
 import com.qdash.domain.model.Transaction
 import com.qdash.domain.model.Category
@@ -260,348 +272,465 @@ fun FinancialActivityCalendar(
             
             Spacer(modifier = Modifier.height(8.dp))
             
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+            val selectedCell = remember(
+                uiState.selectedCalendarDate,
+                uiState.visibleYear,
+                uiState.visibleMonth,
+                startOffset,
+                daysInMonth
             ) {
-                val navController = com.qdash.presentation.navigation.LocalNavController.current
-                for (row in 0 until rowsCount) {
-                    var selectedColInThisRow: Int? = null
-                    
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        for (col in 0..6) {
-                            val cellIndex = row * 7 + col
-                            val dayNumber = cellIndex - startOffset + 1
-                            
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .aspectRatio(1f),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (dayNumber in 1..daysInMonth) {
-                                    val dayTimestamp = remember(dayNumber, uiState.visibleYear, uiState.visibleMonth) {
-                                        java.util.Calendar.getInstance().apply {
-                                            set(java.util.Calendar.YEAR, uiState.visibleYear)
-                                            set(java.util.Calendar.MONTH, uiState.visibleMonth)
-                                            set(java.util.Calendar.DAY_OF_MONTH, dayNumber)
-                                            set(java.util.Calendar.HOUR_OF_DAY, 0)
-                                            set(java.util.Calendar.MINUTE, 0)
-                                            set(java.util.Calendar.SECOND, 0)
-                                            set(java.util.Calendar.MILLISECOND, 0)
-                                        }.timeInMillis
-                                    }
-                                    
-                                    val isSelected = uiState.selectedCalendarDate == dayTimestamp
-                                    if (isSelected) {
-                                        selectedColInThisRow = col
-                                    }
-                                    val dayAggregate = uiState.dailyAggregates.find { it.localDateTimestamp == dayTimestamp }
-                                    
-                                    val metricValue = when (uiState.selectedMetricMode) {
-                                        "COUNT" -> dayAggregate?.transactionCount?.toDouble() ?: 0.0
-                                        "EXPENSE" -> dayAggregate?.totalExpense ?: 0.0
-                                        "INCOME" -> dayAggregate?.totalIncome ?: 0.0
-                                        "SCORE" -> dayAggregate?.activityScore ?: 0.0
-                                        "CASHFLOW" -> dayAggregate?.netCashflow ?: 0.0
-                                        else -> 0.0
-                                    }
-                                    
-                                    val metricValueForScale = if (uiState.selectedMetricMode == "CASHFLOW") {
-                                        kotlin.math.abs(metricValue)
-                                    } else {
-                                        metricValue
-                                    }
-                                    
-                                    val cellActiveColor = if (uiState.selectedMetricMode == "CASHFLOW") {
-                                        when {
-                                            metricValue > 0.0 -> IncomeGreen
-                                            metricValue < 0.0 -> ExpenseRed
-                                            else -> TextGray
-                                        }
-                                    } else {
-                                        activeColor
-                                    }
-                                    
-                                    val lnVal = kotlin.math.ln(metricValueForScale + 1.0)
-                                    val ratio = if (lnMax > 0.0) lnVal / lnMax else 0.0
-                                    
-                                    val (bubbleSize, showGlow) = when {
-                                        metricValueForScale == 0.0 -> Pair(4.dp, false)
-                                        ratio <= 0.25 -> Pair(12.dp, false)
-                                        ratio <= 0.60 -> Pair(20.dp, false)
-                                        ratio <= 0.90 -> Pair(28.dp, false)
-                                        else -> Pair(36.dp, true)
-                                    }
-                                    
-                                    val alphaVal = when {
-                                        metricValueForScale == 0.0 -> 0.15f
-                                        ratio <= 0.25 -> 0.35f
-                                        ratio <= 0.60 -> 0.60f
-                                        ratio <= 0.90 -> 0.85f
-                                        else -> 1.0f
-                                    }
-                                    
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp)
-                                            .clip(CircleShape)
-                                            .combinedClickable(
-                                                onClick = {
-                                                    if (isSelected) {
-                                                        viewModel.onCalendarDateSelected(null)
-                                                    } else {
-                                                        viewModel.onCalendarDateSelected(dayTimestamp)
-                                                    }
-                                                },
-                                                onDoubleClick = {
-                                                    onDayDoubleTapped(dayTimestamp)
-                                                }
-                                            )
-                                            .background(
-                                                color = if (isSelected) cellActiveColor.copy(alpha = 0.12f) else Color.Transparent
-                                            ),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        if (isSelected) {
-                                            Surface(
-                                                modifier = Modifier.size(36.dp),
-                                                shape = CircleShape,
-                                                color = Color.Transparent,
-                                                border = BorderStroke(1.5.dp, cellActiveColor)
-                                            ) {}
-                                        }
-                                        
-                                        Box(
-                                            modifier = Modifier
-                                                .size(bubbleSize)
-                                                .clip(CircleShape)
-                                                .background(
-                                                    color = if (metricValueForScale == 0.0) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else cellActiveColor.copy(alpha = alphaVal)
-                                                )
-                                        ) {
-                                            if (showGlow && !isSelected) {
-                                                Surface(
-                                                    modifier = Modifier.fillMaxSize(),
-                                                    shape = CircleShape,
-                                                    color = Color.Transparent,
-                                                    border = BorderStroke(1.dp, cellActiveColor.copy(alpha = 0.5f))
-                                                ) {}
-                                            }
-                                        }
-                                        
-                                        val hasHighOpacityBubble = metricValueForScale > 0.0 && ratio > 0.60
-                                        Text(
-                                            text = "$dayNumber",
-                                            color = when {
-                                                hasHighOpacityBubble -> if (cellActiveColor == Primary) {
-                                                    MaterialTheme.colorScheme.onPrimary
-                                                } else {
-                                                    Color.White
-                                                }
-                                                metricValueForScale > 0.0 || isSelected -> MaterialTheme.colorScheme.onSurface
-                                                else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
-                                            },
-                                            fontSize = 11.sp,
-                                            fontWeight = if (metricValueForScale > 0.0 || isSelected) FontWeight.ExtraBold else FontWeight.Medium
-                                        )
-                                    }
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(44.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Surface(
-                                            modifier = Modifier.size(16.dp),
-                                            shape = CircleShape,
-                                            color = Color.Transparent,
-                                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
-                                        ) {}
-                                    }
-                                }
-                            }
-                        }
+                val selectedTs = uiState.selectedCalendarDate ?: return@remember null
+                val cal = java.util.Calendar.getInstance()
+                for (dayNumber in 1..daysInMonth) {
+                    cal.set(java.util.Calendar.YEAR, uiState.visibleYear)
+                    cal.set(java.util.Calendar.MONTH, uiState.visibleMonth)
+                    cal.set(java.util.Calendar.DAY_OF_MONTH, dayNumber)
+                    cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                    cal.set(java.util.Calendar.MINUTE, 0)
+                    cal.set(java.util.Calendar.SECOND, 0)
+                    cal.set(java.util.Calendar.MILLISECOND, 0)
+                    if (cal.timeInMillis == selectedTs) {
+                        val cellIndex = startOffset + dayNumber - 1
+                        return@remember Pair(cellIndex / 7, cellIndex % 7)
                     }
+                }
+                null
+            }
 
-                    // Anchored capsule under selected day circle row
-                    if (selectedColInThisRow != null) {
-                        val coroutineScope = rememberCoroutineScope()
-                        val horizontalBias = -1f + (selectedColInThisRow / 3f)
-                        
-                        // Select a premium, dynamic entrance/exit transition depending on cell position
-                        // Saturday is index 0 (far right), Sunday is 1 (right)
-                        // Friday is index 6 (far left), Thursday is 5 (left)
-                        val enterTransition = remember(selectedColInThisRow) {
-                            when (selectedColInThisRow) {
-                                0 -> slideInHorizontally(
-                                    initialOffsetX = { it },
-                                    animationSpec = tween(durationMillis = 250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeIn(animationSpec = tween(durationMillis = 200))
-                                1 -> slideInHorizontally(
-                                    initialOffsetX = { it / 2 },
-                                    animationSpec = tween(durationMillis = 250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeIn(animationSpec = tween(durationMillis = 200))
-                                5 -> slideInHorizontally(
-                                    initialOffsetX = { -it / 2 },
-                                    animationSpec = tween(durationMillis = 250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeIn(animationSpec = tween(durationMillis = 200))
-                                6 -> slideInHorizontally(
-                                    initialOffsetX = { -it },
-                                    animationSpec = tween(durationMillis = 250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeIn(animationSpec = tween(durationMillis = 200))
-                                else -> slideInVertically(
-                                    initialOffsetY = { -30 },
-                                    animationSpec = tween(durationMillis = 250, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + expandVertically(
-                                    expandFrom = Alignment.Top,
-                                    animationSpec = tween(durationMillis = 250)
-                                ) + fadeIn(animationSpec = tween(durationMillis = 200))
-                            }
-                        }
+            val rowSpacingDp = 8.dp
+            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                val gridWidthDp = maxWidth
+                val navController = com.qdash.presentation.navigation.LocalNavController.current
 
-                        val exitTransition = remember(selectedColInThisRow) {
-                            when (selectedColInThisRow) {
-                                0 -> slideOutHorizontally(
-                                    targetOffsetX = { it },
-                                    animationSpec = tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeOut(animationSpec = tween(durationMillis = 150))
-                                1 -> slideOutHorizontally(
-                                    targetOffsetX = { it / 2 },
-                                    animationSpec = tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeOut(animationSpec = tween(durationMillis = 150))
-                                5 -> slideOutHorizontally(
-                                    targetOffsetX = { -it / 2 },
-                                    animationSpec = tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeOut(animationSpec = tween(durationMillis = 150))
-                                6 -> slideOutHorizontally(
-                                    targetOffsetX = { -it },
-                                    animationSpec = tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + fadeOut(animationSpec = tween(durationMillis = 150))
-                                else -> slideOutVertically(
-                                    targetOffsetY = { -30 },
-                                    animationSpec = tween(durationMillis = 200, easing = androidx.compose.animation.core.FastOutSlowInEasing)
-                                ) + shrinkVertically(
-                                    shrinkTowards = Alignment.Top,
-                                    animationSpec = tween(durationMillis = 200)
-                                ) + fadeOut(animationSpec = tween(durationMillis = 150))
-                            }
-                        }
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(rowSpacingDp)
+                ) {
+                    for (row in 0 until rowsCount) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            for (col in 0..6) {
+                                val cellIndex = row * 7 + col
+                                val dayNumber = cellIndex - startOffset + 1
 
-                        key(uiState.selectedCalendarDate) {
-                            androidx.compose.animation.AnimatedVisibility(
-                                visible = true,
-                                enter = enterTransition,
-                                exit = exitTransition,
-                                modifier = Modifier
-                                    .zIndex(10f)
-                                    .layout { measurable, constraints ->
-                                        val placeable = measurable.measure(constraints)
-                                        // Report 0 height so it floats overlaying rows below it!
-                                        layout(placeable.width, 0) {
-                                            placeable.placeRelative(0, 0)
-                                        }
-                                    }
-                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 16.dp),
-                                    contentAlignment = androidx.compose.ui.BiasAlignment(horizontalBias, -1f)
+                                        .weight(1f)
+                                        .aspectRatio(1f),
+                                    contentAlignment = Alignment.Center
                                 ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.Top
-                                ) {
-                                    // Arrow (connected directly to the capsule box)
-                                    val arrowColor = Color(0xFF1E1E24)
-                                    androidx.compose.foundation.Canvas(
-                                        modifier = Modifier.size(width = 14.dp, height = 7.dp)
-                                    ) {
-                                        val path = androidx.compose.ui.graphics.Path().apply {
-                                            moveTo(size.width / 2f, 0f)
-                                            lineTo(size.width, size.height)
-                                            lineTo(0f, size.height)
-                                            close()
+                                    if (dayNumber in 1..daysInMonth) {
+                                        val dayTimestamp = remember(dayNumber, uiState.visibleYear, uiState.visibleMonth) {
+                                            java.util.Calendar.getInstance().apply {
+                                                set(java.util.Calendar.YEAR, uiState.visibleYear)
+                                                set(java.util.Calendar.MONTH, uiState.visibleMonth)
+                                                set(java.util.Calendar.DAY_OF_MONTH, dayNumber)
+                                                set(java.util.Calendar.HOUR_OF_DAY, 0)
+                                                set(java.util.Calendar.MINUTE, 0)
+                                                set(java.util.Calendar.SECOND, 0)
+                                                set(java.util.Calendar.MILLISECOND, 0)
+                                            }.timeInMillis
                                         }
-                                        drawPath(path, color = arrowColor)
-                                    }
 
-                                    val context = androidx.compose.ui.platform.LocalContext.current
-                                    // Capsule container holding buttons side-by-side
-                                    Surface(
-                                        color = Color(0xFF1E1E24),
-                                        shape = RoundedCornerShape(24.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
+                                        val isSelected = uiState.selectedCalendarDate == dayTimestamp
+                                        val dayAggregate = uiState.dailyAggregates.find { it.localDateTimestamp == dayTimestamp }
+
+                                        val metricValue = when (uiState.selectedMetricMode) {
+                                            "COUNT" -> dayAggregate?.transactionCount?.toDouble() ?: 0.0
+                                            "EXPENSE" -> dayAggregate?.totalExpense ?: 0.0
+                                            "INCOME" -> dayAggregate?.totalIncome ?: 0.0
+                                            "SCORE" -> dayAggregate?.activityScore ?: 0.0
+                                            "CASHFLOW" -> dayAggregate?.netCashflow ?: 0.0
+                                            else -> 0.0
+                                        }
+
+                                        val metricValueForScale = if (uiState.selectedMetricMode == "CASHFLOW") {
+                                            kotlin.math.abs(metricValue)
+                                        } else {
+                                            metricValue
+                                        }
+
+                                        val cellActiveColor = if (uiState.selectedMetricMode == "CASHFLOW") {
+                                            when {
+                                                metricValue > 0.0 -> IncomeGreen
+                                                metricValue < 0.0 -> ExpenseRed
+                                                else -> TextGray
+                                            }
+                                        } else {
+                                            activeColor
+                                        }
+
+                                        val lnVal = kotlin.math.ln(metricValueForScale + 1.0)
+                                        val ratio = if (lnMax > 0.0) lnVal / lnMax else 0.0
+
+                                        val (bubbleSize, showGlow) = when {
+                                            metricValueForScale == 0.0 -> Pair(4.dp, false)
+                                            ratio <= 0.25 -> Pair(12.dp, false)
+                                            ratio <= 0.60 -> Pair(20.dp, false)
+                                            ratio <= 0.90 -> Pair(28.dp, false)
+                                            else -> Pair(36.dp, true)
+                                        }
+
+                                        val alphaVal = when {
+                                            metricValueForScale == 0.0 -> 0.15f
+                                            ratio <= 0.25 -> 0.35f
+                                            ratio <= 0.60 -> 0.60f
+                                            ratio <= 0.90 -> 0.85f
+                                            else -> 1.0f
+                                        }
+
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp)
+                                                .clip(CircleShape)
+                                                .combinedClickable(
+                                                    onClick = {
+                                                        if (isSelected) {
+                                                            viewModel.onCalendarDateSelected(null)
+                                                        } else {
+                                                            viewModel.onCalendarDateSelected(dayTimestamp)
+                                                        }
+                                                    },
+                                                    onDoubleClick = {
+                                                        onDayDoubleTapped(dayTimestamp)
+                                                    }
+                                                )
+                                                .background(
+                                                    color = if (isSelected) cellActiveColor.copy(alpha = 0.12f) else Color.Transparent
+                                                ),
+                                            contentAlignment = Alignment.Center
                                         ) {
-                                            // Plus Button (Button 1)
+                                            if (isSelected) {
+                                                Surface(
+                                                    modifier = Modifier.size(36.dp),
+                                                    shape = CircleShape,
+                                                    color = Color.Transparent,
+                                                    border = BorderStroke(1.5.dp, cellActiveColor)
+                                                ) {}
+                                            }
+
                                             Box(
                                                 modifier = Modifier
-                                                    .size(36.dp)
+                                                    .size(bubbleSize)
                                                     .clip(CircleShape)
-                                                    .background(Color.White.copy(alpha = 0.15f))
-                                                    .combinedClickable(
-                                                        onClick = {
-                                                            val selectedTs = uiState.selectedCalendarDate!!
-                                                            val route = com.qdash.presentation.navigation.Screen.AddTransaction.createRoute("EXPENSE", null, selectedTs)
-                                                            navController?.navigate(route)
-                                                        },
-                                                        onLongClick = {
-                                                            android.widget.Toast.makeText(context, "أضف عملية في هذا اليوم", android.widget.Toast.LENGTH_SHORT).show()
-                                                        }
-                                                    ),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Icon(
-                                                    imageVector = Icons.Default.Add,
-                                                    contentDescription = null,
-                                                    tint = Color.White,
-                                                    modifier = Modifier.size(20.dp)
-                                                )
-                                            }
-
-                                            // Eye Button (Button 2) -> Opens DailySummaryBottomSheet directly
-                                            val currentSelectedTs = uiState.selectedCalendarDate
-                                            if (currentSelectedTs != null) {
-                                                Box(
-                                                    modifier = Modifier
-                                                        .size(36.dp)
-                                                        .clip(CircleShape)
-                                                        .background(Color.White.copy(alpha = 0.15f))
-                                                        .combinedClickable(
-                                                            onClick = {
-                                                                onDayDoubleTapped(currentSelectedTs)
-                                                            },
-                                                            onLongClick = {
-                                                                android.widget.Toast.makeText(context, "الملخص المالي اليومي", android.widget.Toast.LENGTH_SHORT).show()
-                                                            }
-                                                        ),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Icon(
-                                                        imageVector = Icons.Default.Visibility,
-                                                        contentDescription = "الملخص المالي اليومي",
-                                                        tint = Color.White,
-                                                        modifier = Modifier.size(18.dp)
+                                                    .background(
+                                                        color = if (metricValueForScale == 0.0) MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f) else cellActiveColor.copy(alpha = alphaVal)
                                                     )
+                                            ) {
+                                                if (showGlow && !isSelected) {
+                                                    Surface(
+                                                        modifier = Modifier.fillMaxSize(),
+                                                        shape = CircleShape,
+                                                        color = Color.Transparent,
+                                                        border = BorderStroke(1.dp, cellActiveColor.copy(alpha = 0.5f))
+                                                    ) {}
                                                 }
                                             }
+
+                                            val hasHighOpacityBubble = metricValueForScale > 0.0 && ratio > 0.60
+                                            Text(
+                                                text = "$dayNumber",
+                                                color = when {
+                                                    hasHighOpacityBubble -> if (cellActiveColor == Primary) {
+                                                        MaterialTheme.colorScheme.onPrimary
+                                                    } else {
+                                                        Color.White
+                                                    }
+                                                    metricValueForScale > 0.0 || isSelected -> MaterialTheme.colorScheme.onSurface
+                                                    else -> MaterialTheme.colorScheme.onSurface.copy(alpha = 0.65f)
+                                                },
+                                                fontSize = 11.sp,
+                                                fontWeight = if (metricValueForScale > 0.0 || isSelected) FontWeight.ExtraBold else FontWeight.Medium
+                                            )
+                                        }
+                                    } else {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(44.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Surface(
+                                                modifier = Modifier.size(16.dp),
+                                                shape = CircleShape,
+                                                color = Color.Transparent,
+                                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))
+                                            ) {}
                                         }
                                     }
-                                }
                                 }
                             }
                         }
                     }
                 }
+
+                // Anchored floating day-action capsule overlay (strictly clamped inside grid bounds,
+                // caret dynamically aligned to the tapped day cell, auto-flips above on bottom rows)
+                val selectedTs = uiState.selectedCalendarDate
+                if (selectedCell != null && selectedTs != null) {
+                    val (selectedRow, selectedCol) = selectedCell
+                    val placement = computeCalendarPopoverPlacement(
+                        gridWidthDp = gridWidthDp.value,
+                        rowsCount = rowsCount,
+                        selectedRow = selectedRow,
+                        selectedCol = selectedCol,
+                        rowSpacingDp = rowSpacingDp.value
+                    )
+                    CalendarDayActionPopover(
+                        selectedTs = selectedTs,
+                        placement = placement,
+                        onAddTransaction = {
+                            val route = com.qdash.presentation.navigation.Screen.AddTransaction.createRoute("EXPENSE", null, selectedTs)
+                            navController?.navigate(route)
+                        },
+                        onShowDailySummary = {
+                            onDayDoubleTapped(selectedTs)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .zIndex(10f)
+                    )
+                }
+            }
+        }
+    }
+}
+
+internal data class CalendarPopoverPlacement(
+    val capsuleStartDp: Float,
+    val popoverTopDp: Float,
+    val caretTipFromCapsuleStartDp: Float,
+    val placeAbove: Boolean
+)
+
+internal const val CALENDAR_POPOVER_CAPSULE_WIDTH_DP = 92f
+internal const val CALENDAR_POPOVER_CAPSULE_HEIGHT_DP = 48f
+internal const val CALENDAR_POPOVER_CARET_WIDTH_DP = 14f
+internal const val CALENDAR_POPOVER_CARET_HEIGHT_DP = 7f
+
+internal fun computeCalendarPopoverPlacement(
+    gridWidthDp: Float,
+    rowsCount: Int,
+    selectedRow: Int,
+    selectedCol: Int,
+    rowSpacingDp: Float = 8f,
+    capsuleWidthDp: Float = CALENDAR_POPOVER_CAPSULE_WIDTH_DP,
+    capsuleHeightDp: Float = CALENDAR_POPOVER_CAPSULE_HEIGHT_DP,
+    caretHeightDp: Float = CALENDAR_POPOVER_CARET_HEIGHT_DP,
+    verticalGapDp: Float = 0f,
+    caretSafeInsetDp: Float = 18f
+): CalendarPopoverPlacement {
+    val safeGridWidth = gridWidthDp.coerceAtLeast(capsuleWidthDp)
+    val cellSizeDp = safeGridWidth / 7f
+    val gridHeightDp = rowsCount * cellSizeDp + (rowsCount - 1).coerceAtLeast(0) * rowSpacingDp
+    val totalPopoverHeightDp = capsuleHeightDp + caretHeightDp
+
+    val targetCenterFromStart = cellSizeDp * (selectedCol + 0.5f)
+    val maxCapsuleStart = (safeGridWidth - capsuleWidthDp).coerceAtLeast(0f)
+    val capsuleStart = (targetCenterFromStart - capsuleWidthDp / 2f).coerceIn(0f, maxCapsuleStart)
+
+    val maxCaretInset = (capsuleWidthDp - caretSafeInsetDp).coerceAtLeast(caretSafeInsetDp)
+    val caretTipFromCapsuleStart = (targetCenterFromStart - capsuleStart).coerceIn(
+        caretSafeInsetDp,
+        maxCaretInset
+    )
+
+    val rowTop = selectedRow * (cellSizeDp + rowSpacingDp)
+    val rowBottom = rowTop + cellSizeDp
+
+    val belowTop = rowBottom + verticalGapDp
+    val aboveTop = rowTop - verticalGapDp - totalPopoverHeightDp
+
+    val fitsBelow = belowTop + totalPopoverHeightDp <= gridHeightDp
+    val fitsAbove = aboveTop >= 0f
+
+    val placeAbove = !fitsBelow && fitsAbove
+    val maxTop = (gridHeightDp - totalPopoverHeightDp).coerceAtLeast(0f)
+    val popoverTop = if (placeAbove) {
+        aboveTop.coerceIn(0f, maxTop)
+    } else {
+        belowTop.coerceIn(0f, maxTop)
+    }
+
+    return CalendarPopoverPlacement(
+        capsuleStartDp = capsuleStart,
+        popoverTopDp = popoverTop,
+        caretTipFromCapsuleStartDp = caretTipFromCapsuleStart,
+        placeAbove = placeAbove
+    )
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun CalendarDayActionPopover(
+    selectedTs: Long,
+    placement: CalendarPopoverPlacement,
+    onAddTransaction: () -> Unit,
+    onShowDailySummary: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val layoutDirection = LocalLayoutDirection.current
+    val popoverColor = Color(0xFF1E1E24)
+    val capsuleWidthDp = CALENDAR_POPOVER_CAPSULE_WIDTH_DP.dp
+    val capsuleHeightDp = CALENDAR_POPOVER_CAPSULE_HEIGHT_DP.dp
+    val caretWidthDp = CALENDAR_POPOVER_CARET_WIDTH_DP.dp
+    val caretHeightDp = CALENDAR_POPOVER_CARET_HEIGHT_DP.dp
+    val totalHeightDp = capsuleHeightDp + caretHeightDp
+    val cornerRadiusDp = 24.dp
+
+    val revealProgress = remember(selectedTs) { Animatable(0f) }
+    LaunchedEffect(selectedTs) {
+        revealProgress.animateTo(
+            targetValue = 1f,
+            animationSpec = tween(durationMillis = 170, easing = FastOutSlowInEasing)
+        )
+    }
+
+    val pivotFractionFromStart = (placement.caretTipFromCapsuleStartDp / CALENDAR_POPOVER_CAPSULE_WIDTH_DP)
+        .coerceIn(0.15f, 0.85f)
+    val pivotX = if (layoutDirection == LayoutDirection.Rtl) {
+        1f - pivotFractionFromStart
+    } else {
+        pivotFractionFromStart
+    }
+    val pivotY = if (placement.placeAbove) 1f else 0f
+
+    Box(
+        modifier = modifier
+            .offset(x = placement.capsuleStartDp.dp, y = placement.popoverTopDp.dp)
+            .size(width = capsuleWidthDp, height = totalHeightDp)
+            .graphicsLayer {
+                val p = revealProgress.value
+                val scale = 0.86f + 0.14f * p
+                scaleX = scale
+                scaleY = scale
+                alpha = p
+                transformOrigin = TransformOrigin(pivotX, pivotY)
+            }
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
+        Canvas(modifier = Modifier.matchParentSize()) {
+            val w = size.width
+            val h = size.height
+            val capsuleH = capsuleHeightDp.toPx()
+            val caretH = caretHeightDp.toPx()
+            val halfCaretW = (caretWidthDp / 2).toPx()
+            val r = cornerRadiusDp.toPx().coerceAtMost(capsuleH / 2f)
+            val capsuleTopY = if (placement.placeAbove) 0f else caretH
+
+            drawRoundRect(
+                color = popoverColor,
+                topLeft = Offset(0f, capsuleTopY),
+                size = Size(w, capsuleH),
+                cornerRadius = CornerRadius(r, r)
+            )
+
+            val tipFromStartPx = placement.caretTipFromCapsuleStartDp.dp.toPx()
+            val tipX = if (layoutDirection == LayoutDirection.Rtl) {
+                w - tipFromStartPx
+            } else {
+                tipFromStartPx
+            }
+
+            fun cornerInsetY(x: Float): Float {
+                val clampedX = x.coerceIn(0f, w)
+                val dx = when {
+                    clampedX < r -> r - clampedX
+                    clampedX > w - r -> clampedX - (w - r)
+                    else -> 0f
+                }
+                return if (dx <= 0f) {
+                    0f
+                } else {
+                    r - kotlin.math.sqrt((r * r - dx * dx).coerceAtLeast(0f))
+                }
+            }
+
+            val leftX = (tipX - halfCaretW).coerceIn(2f, w - 2f)
+            val rightX = (tipX + halfCaretW).coerceIn(2f, w - 2f)
+            val overlapPx = 2.dp.toPx()
+
+            val caretPath = Path().apply {
+                if (placement.placeAbove) {
+                    val baseLeftY = capsuleH - cornerInsetY(leftX) - overlapPx
+                    val baseRightY = capsuleH - cornerInsetY(rightX) - overlapPx
+                    moveTo(tipX, h)
+                    lineTo(rightX, baseRightY)
+                    lineTo(leftX, baseLeftY)
+                    close()
+                } else {
+                    val baseLeftY = caretH + cornerInsetY(leftX) + overlapPx
+                    val baseRightY = caretH + cornerInsetY(rightX) + overlapPx
+                    moveTo(tipX, 0f)
+                    lineTo(rightX, baseRightY)
+                    lineTo(leftX, baseLeftY)
+                    close()
+                }
+            }
+            drawPath(path = caretPath, color = popoverColor)
+        }
+
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(
+                    top = if (placement.placeAbove) 0.dp else caretHeightDp,
+                    bottom = if (placement.placeAbove) caretHeightDp else 0.dp
+                )
+                .height(capsuleHeightDp)
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Plus Button (Button 1)
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.15f))
+                    .combinedClickable(
+                        onClick = onAddTransaction,
+                        onLongClick = {
+                            android.widget.Toast.makeText(context, "أضف عملية في هذا اليوم", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Add,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+
+            // Eye Button (Button 2) -> Opens DailySummaryBottomSheet directly
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(Color.White.copy(alpha = 0.15f))
+                    .combinedClickable(
+                        onClick = onShowDailySummary,
+                        onLongClick = {
+                            android.widget.Toast.makeText(context, "الملخص المالي اليومي", android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Visibility,
+                    contentDescription = "الملخص المالي اليومي",
+                    tint = Color.White,
+                    modifier = Modifier.size(18.dp)
+                )
             }
         }
     }
