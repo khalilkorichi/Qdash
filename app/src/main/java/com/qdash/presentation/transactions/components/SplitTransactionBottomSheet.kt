@@ -90,12 +90,16 @@ fun SplitTransactionBottomSheet(
         }
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(max = 520.dp)
-                .verticalScroll(rememberScrollState()),
+            modifier = Modifier.fillMaxWidth(),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
             // Balance status banner
             if (totalAmount > 0.0) {
                 val statusColor = when {
@@ -227,6 +231,7 @@ fun SplitTransactionBottomSheet(
                 Spacer(Modifier.width(6.dp))
                 Text("إضافة فئة أخرى للتقسيم")
             }
+            }
 
             Button(
                 onClick = {
@@ -245,7 +250,9 @@ fun SplitTransactionBottomSheet(
                     }
                 },
                 enabled = isBalanced,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Icon(Icons.Default.CallSplit, contentDescription = null, modifier = Modifier.size(18.dp))

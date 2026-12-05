@@ -67,13 +67,9 @@ fun DailySummaryBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp),
+                .verticalScroll(rememberScrollState()),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
-            Spacer(modifier = Modifier.height(12.dp))
-
             Text(
                 text = "الملخص المالي اليومي",
                 style = MaterialTheme.typography.titleLarge.copy(

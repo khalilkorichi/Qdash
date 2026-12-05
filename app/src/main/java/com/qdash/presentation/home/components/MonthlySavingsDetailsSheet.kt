@@ -103,8 +103,11 @@ fun MonthlySavingsDetailsSheet(
     }
 
     var animateRing by remember { mutableStateOf(false) }
+    val ringTarget = if (animateRing && showBalances) {
+        if (hasDeficitWithoutIncome) 1f else kotlin.math.abs(savingsRatio).coerceIn(0f, 1f)
+    } else 0f
     val ringProgress by animateFloatAsState(
-        targetValue = if (animateRing && showBalances) savingsRatio.coerceIn(0f, 1f) else 0f,
+        targetValue = ringTarget,
         animationSpec = tween(durationMillis = 900, easing = FastOutSlowInEasing),
         label = "savingsSheetRing"
     )
@@ -135,14 +138,14 @@ fun MonthlySavingsDetailsSheet(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .heightIn(max = 470.dp)
+                    .weight(1f, fill = false)
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // ── 1. Signature Qdash Charcoal Hero Card ──────────────────────────
                 val heroGradient = Brush.verticalGradient(
@@ -158,9 +161,9 @@ fun MonthlySavingsDetailsSheet(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(heroGradient)
-                            .padding(16.dp)
+                            .padding(14.dp)
                     ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -506,9 +509,9 @@ fun MonthlySavingsDetailsSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
                             horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Box(
                                 modifier = Modifier

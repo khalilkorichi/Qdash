@@ -37,15 +37,14 @@ fun CategoryIconPickerBottomSheet(
         title = "اختر أيقونة الفئة",
         subtitle = "اختر رمزاً يعبر عن هذه الفئة بوضوح"
     ) {
-        Column(modifier = Modifier.fillMaxWidth()) {
-            LazyVerticalGrid(
-                columns = GridCells.Fixed(4),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(max = 340.dp)
-            ) {
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(4),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f, fill = false)
+        ) {
                 items(CategoryIconRegistry.registeredIcons) { token ->
                     val isSelected = token.key.equals(selectedIconKey, ignoreCase = true)
                     val accentColor = MaterialTheme.colorScheme.primary
@@ -89,4 +88,3 @@ fun CategoryIconPickerBottomSheet(
             }
         }
     }
-}

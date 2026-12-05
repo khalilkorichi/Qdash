@@ -89,11 +89,7 @@ internal fun CategoryPickerBottomSheet(
 
     AppBottomSheet(onDismissRequest = onDismiss) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .fillMaxHeight(0.76f)
-                .padding(horizontal = 16.dp)
-                .navigationBarsPadding()
+            modifier = Modifier.fillMaxWidth()
         ) {
             // Header row: Title + Smart Sort toggle
             Row(
@@ -226,7 +222,7 @@ internal fun CategoryPickerBottomSheet(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .weight(1f),
+                        .padding(vertical = 32.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -237,9 +233,8 @@ internal fun CategoryPickerBottomSheet(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                    contentPadding = PaddingValues(bottom = 16.dp)
+                    modifier = Modifier.weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     items(
                         items = filteredList,

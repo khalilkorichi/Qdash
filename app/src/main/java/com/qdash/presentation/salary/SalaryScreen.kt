@@ -210,12 +210,7 @@ fun SalaryScreen(
                 ) {
                     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .fillMaxHeight(0.75f)
-                                .padding(horizontal = 20.dp)
-                                .padding(top = 4.dp, bottom = 24.dp)
-                                .navigationBarsPadding(),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
                             Text(
@@ -232,7 +227,7 @@ fun SalaryScreen(
 
                             LazyColumn(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(1f, fill = false)
                                     .fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {

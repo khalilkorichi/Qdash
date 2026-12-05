@@ -93,17 +93,15 @@ fun CardAiChatSheet(
                 onDismiss()
             },
             sheetState = sheetState,
+            contentPadding = PaddingValues(bottom = 12.dp),
             modifier = modifier
         ) {
-            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .fillMaxHeight(0.82f)
-                        .background(MaterialTheme.colorScheme.surface)
-                        .navigationBarsPadding()
-                        .imePadding()
-                ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .fillMaxHeight(0.95f)
+                    .background(MaterialTheme.colorScheme.surface)
+            ) {
                     // Header Bar
                     Row(
                         modifier = Modifier
@@ -326,7 +324,6 @@ fun CardAiChatSheet(
             }
         }
     }
-}
 
 @Composable
 fun CardChatMessageBubble(message: AiChatMessage) {

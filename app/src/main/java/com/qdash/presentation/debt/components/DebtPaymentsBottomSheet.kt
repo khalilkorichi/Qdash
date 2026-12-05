@@ -42,11 +42,7 @@ fun DebtPaymentsBottomSheet(
         sheetState = sheetState
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 24.dp)
-                .padding(top = 8.dp, bottom = 32.dp)
-                .navigationBarsPadding(),
+            modifier = Modifier.fillMaxWidth(),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             val titlePrefix = if (debt.direction == com.qdash.domain.model.DebtDirection.OWED_TO_ME) "سجل استرداد:" else "سجل دفعات:"
@@ -68,13 +64,13 @@ fun DebtPaymentsBottomSheet(
                 modifier = Modifier.padding(top = 4.dp)
             )
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             if (payments.isEmpty()) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(vertical = 32.dp),
+                        .padding(vertical = 24.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     val emptyMsg = if (debt.direction == com.qdash.domain.model.DebtDirection.OWED_TO_ME) {
@@ -91,7 +87,9 @@ fun DebtPaymentsBottomSheet(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     items(payments, key = { it.id }) { payment ->

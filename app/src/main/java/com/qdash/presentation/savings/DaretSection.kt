@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -444,8 +445,15 @@ private fun AddDaretBottomSheet(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(androidx.compose.foundation.rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
             OutlinedTextField(
                 value = name,
                 onValueChange = { name = it; errorMsg = null },
@@ -499,6 +507,7 @@ private fun AddDaretBottomSheet(
                     fontWeight = FontWeight.Bold
                 )
             }
+            }
             Button(
                 onClick = {
                     val monthly = monthlyText.toDoubleOrNull() ?: 0.0
@@ -520,7 +529,9 @@ private fun AddDaretBottomSheet(
                         )
                     }
                 },
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp),
                 shape = RoundedCornerShape(14.dp)
             ) {
                 Text("حفظ الجمعية", fontWeight = FontWeight.Bold)

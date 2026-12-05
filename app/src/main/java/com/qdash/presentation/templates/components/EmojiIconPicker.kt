@@ -46,7 +46,7 @@ fun EmojiIconPicker(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(max = 310.dp)
+                .weight(1f, fill = false)
         ) {
             items(DEFAULT_EMOJIS, key = { it }) { emoji ->
                 val isSelected = emoji == selectedEmoji

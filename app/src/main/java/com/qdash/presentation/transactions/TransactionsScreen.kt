@@ -327,6 +327,7 @@ fun TransactionsScreen(
                 },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
                     .padding(bottom = 16.dp)
                     .padding(horizontal = 16.dp)
                     .zIndex(10f)
