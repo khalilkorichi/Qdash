@@ -77,12 +77,14 @@ fun MonthlySavingsDetailsSheet(
     fun formatProtected(amount: Double): String =
         if (showBalances) FormatterUtils.formatCurrency(amount) else "•••• دج"
 
-    val (statusLabel, statusIcon, statusColor) = remember(savingsRatio, hasDeficitWithoutIncome) {
+    val incomeColor = IncomeGreen
+    val expenseColor = ExpenseRed
+    val (statusLabel, statusIcon, statusColor) = remember(savingsRatio, hasDeficitWithoutIncome, incomeColor, expenseColor) {
         when {
             !hasDeficitWithoutIncome && savingsRatio >= 0.5f -> Triple(
                 "أداء ادخاري ممتاز",
                 Icons.Default.AutoAwesome,
-                IncomeGreen
+                incomeColor
             )
             !hasDeficitWithoutIncome && savingsRatio >= 0.2f -> Triple(
                 "أداء جيد ومتوازن",
@@ -97,7 +99,7 @@ fun MonthlySavingsDetailsSheet(
             else -> Triple(
                 "مصاريف مرتفعة مقارنة بالدخل",
                 Icons.Default.Info,
-                ExpenseRed
+                expenseColor
             )
         }
     }
@@ -128,8 +130,10 @@ fun MonthlySavingsDetailsSheet(
         accounts.filter { it.isActive && !it.isArchived }.sumOf { it.balance } - totalAmana
     }
 
-    val cardBg = if (isDark) ColorTokens.SurfaceDark else MaterialTheme.colorScheme.surface
-    val hairlineBorder = if (isDark) ColorTokens.BorderDark else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    val cardBg = MaterialTheme.colorScheme.surface
+    val hairlineBorder = MaterialTheme.colorScheme.outlineVariant.copy(alpha = if (isDark) 0.9f else 0.55f)
+    val appearance = com.qdash.ui.theme.LocalAppearanceConfig.current
+    val primaryColor = MaterialTheme.colorScheme.primary
 
     AppBottomSheet(
         onDismissRequest = onDismiss,
@@ -148,9 +152,11 @@ fun MonthlySavingsDetailsSheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 // ── 1. Signature Qdash Charcoal Hero Card ──────────────────────────
-                val heroGradient = Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1E1E1E), Color(0xFF121212))
-                )
+                val heroGradient = remember(appearance, primaryColor, isDark) {
+                    Brush.verticalGradient(
+                        colors = com.qdash.ui.theme.deriveHeroGradient(appearance, primaryColor, isDark)
+                    )
+                }
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(20.dp),

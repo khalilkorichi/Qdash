@@ -46,9 +46,9 @@ fun RecentActivitySummaryCard(
         } else {
             summary.transactions.forEachIndexed { index, tx ->
                 val accent = when (tx.type) {
-                    TransactionType.EXPENSE -> ColorTokens.Danger
-                    TransactionType.INCOME -> ColorTokens.Success
-                    TransactionType.TRANSFER -> ColorTokens.Info
+                    TransactionType.EXPENSE -> com.qdash.ui.theme.ExpenseRed
+                    TransactionType.INCOME -> com.qdash.ui.theme.IncomeGreen
+                    TransactionType.TRANSFER -> com.qdash.ui.theme.TransferBlue
                 }
                 val prefix = when (tx.type) {
                     TransactionType.EXPENSE -> "-"

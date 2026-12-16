@@ -271,11 +271,15 @@ fun DailySummaryBottomSheet(
                     categoryGroups.forEach { (catId, txs) ->
                         val category = categories.find { it.id == catId }
                         val catName = category?.name ?: "أخرى"
-                        val catColorHex = category?.color ?: "#6C63FF"
-                        val catColor = try {
-                            Color(android.graphics.Color.parseColor(catColorHex))
-                        } catch (e: Exception) {
+                        val catColorHex = category?.color
+                        val catColor = if (catColorHex.isNullOrBlank()) {
                             primaryColor
+                        } else {
+                            try {
+                                Color(android.graphics.Color.parseColor(catColorHex))
+                            } catch (e: Exception) {
+                                primaryColor
+                            }
                         }
 
                         val amountSum = txs.sumOf { it.amount }

@@ -432,7 +432,7 @@ fun TemplatesScreen(
                                         accountId = defaultAcc?.id ?: 1L,
                                         categoryId = matchedCat?.id,
                                         iconEmoji = starter.emoji,
-                                        colorHex = String.format("#%06X", 0xFFFFFF and ExpenseRed.toArgb()),
+                                        colorHex = String.format("#%06X", 0xFFFFFF and com.qdash.ui.designsystem.tokens.ColorTokens.Danger.toArgb()),
                                         isPinned = uiState.pinnedTemplates.size < 4,
                                         createdAt = now,
                                         updatedAt = now

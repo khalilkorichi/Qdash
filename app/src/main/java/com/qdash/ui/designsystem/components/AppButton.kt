@@ -20,6 +20,10 @@ import androidx.compose.ui.unit.sp
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.designsystem.tokens.MotionTokens
+import com.qdash.ui.theme.LocalAppearanceConfig
+import com.qdash.ui.theme.LocalSemanticColors
+import com.qdash.ui.theme.bestOnColor
+import com.qdash.ui.theme.scaleShape
 
 enum class ButtonVariant {
     SOLID, BORDERED, FLAT, LIGHT
@@ -55,11 +59,16 @@ fun AppButton(
     )
 
     val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
+    val semanticColors = LocalSemanticColors.current
+    val appearance = LocalAppearanceConfig.current
+    val resolvedShape = remember(shape, appearance.cornerStyle) {
+        appearance.cornerStyle.scaleShape(shape)
+    }
 
     // Colors mapping based on variant and intent
     val intentColor = when (intent) {
         ButtonIntent.PRIMARY -> MaterialTheme.colorScheme.primary
-        ButtonIntent.SUCCESS -> if (isDark) ColorTokens.SuccessDark else ColorTokens.Success
+        ButtonIntent.SUCCESS -> semanticColors.income
         ButtonIntent.DANGER -> MaterialTheme.colorScheme.error
         ButtonIntent.WARNING -> if (isDark) ColorTokens.WarningDark else ColorTokens.Warning
         ButtonIntent.INFO -> if (isDark) ColorTokens.InfoDark else ColorTokens.Info
@@ -72,11 +81,7 @@ fun AppButton(
     }
 
     val contentColor = when (variant) {
-        ButtonVariant.SOLID -> when {
-            intent == ButtonIntent.PRIMARY -> MaterialTheme.colorScheme.onPrimary
-            isDark && (intent == ButtonIntent.SUCCESS || intent == ButtonIntent.WARNING || intent == ButtonIntent.INFO) -> Color(0xFF09090B)
-            else -> Color.White
-        }
+        ButtonVariant.SOLID -> if (intent == ButtonIntent.PRIMARY) MaterialTheme.colorScheme.onPrimary else bestOnColor(intentColor)
         ButtonVariant.FLAT -> intentColor
         ButtonVariant.BORDERED -> intentColor
         ButtonVariant.LIGHT -> intentColor
@@ -107,7 +112,7 @@ fun AppButton(
         modifier = modifier
             .scale(scale)
             .heightIn(min = minHeight),
-        shape = shape,
+        shape = resolvedShape,
         color = finalContainerColor,
         contentColor = finalContentColor,
         border = border,

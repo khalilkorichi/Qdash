@@ -98,10 +98,10 @@ private fun AccountTransactionRow(
     val amountColor = if (isIncoming) IncomeGreen else ExpenseRed
     val amountPrefix = if (isIncoming) "+" else "-"
 
-    val catColor = remember(category?.color) {
-        runCatching {
-            Color(android.graphics.Color.parseColor(category?.color ?: "#6C63FF"))
-        }.getOrElse { accentColor }
+    val catColor = remember(category?.color, accentColor) {
+        val raw = category?.color
+        if (raw.isNullOrBlank()) accentColor
+        else runCatching { Color(android.graphics.Color.parseColor(raw)) }.getOrElse { accentColor }
     }
 
     Row(

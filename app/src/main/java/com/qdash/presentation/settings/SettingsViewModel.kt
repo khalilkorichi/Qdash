@@ -15,7 +15,9 @@ import com.qdash.domain.usecase.settings.RestoreBackupUseCase
 import com.qdash.domain.usecase.settings.CheckForExistingBackupUseCase
 import com.qdash.domain.usecase.settings.RestoreFromDriveUseCase
 import com.qdash.domain.model.BackupFileMetadata
+import com.qdash.core.preferences.*
 import com.qdash.core.utils.FormatterUtils
+import java.util.UUID
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -23,7 +25,7 @@ class SettingsViewModel(
     private val exportSettingsUseCase: ExportSettingsUseCase,
     private val resetAppDataUseCase: ResetAppDataUseCase,
     private val restoreBackupUseCase: RestoreBackupUseCase,
-    private val preferencesManager: com.qdash.core.preferences.PreferencesManager,
+    internal val preferencesManager: com.qdash.core.preferences.PreferencesManager,
     private val authRepository: AuthRepository,
     private val driveSyncRepository: DriveSyncRepository,
     private val checkForExistingBackupUseCase: CheckForExistingBackupUseCase,
@@ -40,9 +42,10 @@ class SettingsViewModel(
     val userProfile: StateFlow<UserProfile?> = authRepository.getUserProfile()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
-    private val _uiState = MutableStateFlow(
+    internal val _uiState = MutableStateFlow(
         SettingsUiState(
             isDarkTheme = preferencesManager.darkModeEnabled,
+            appearanceConfig = preferencesManager.appearanceConfig.value,
             isHideDecimalsEnabled = preferencesManager.hideDecimalsEnabled,
             isAmountWordsEnabled = preferencesManager.amountWordsEnabled,
             useWesternNumerals = preferencesManager.useWesternNumerals,
@@ -73,6 +76,16 @@ class SettingsViewModel(
         viewModelScope.launch {
             preferencesManager.selectedAiModelFlow.collectLatest { modelId ->
                 _uiState.update { it.copy(selectedAiModel = modelId) }
+            }
+        }
+        viewModelScope.launch {
+            preferencesManager.appearanceConfig.collect { config ->
+                _uiState.update {
+                    it.copy(
+                        appearanceConfig = config,
+                        isDarkTheme = preferencesManager.darkModeEnabled
+                    )
+                }
             }
         }
     }
@@ -170,8 +183,7 @@ class SettingsViewModel(
     }
 
     fun toggleDarkTheme(enabled: Boolean) {
-        preferencesManager.darkModeEnabled = enabled
-        _uiState.update { it.copy(isDarkTheme = enabled) }
+        updateThemeMode(if (enabled) PreferencesManager.ThemeMode.DARK else PreferencesManager.ThemeMode.LIGHT)
     }
 
     fun toggleHideDecimals(enabled: Boolean) {

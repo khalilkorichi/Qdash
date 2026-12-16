@@ -92,7 +92,7 @@ fun FinTrackTopBar(
                 BadgedBox(
                     badge = {
                         if (unreadCount > 0) {
-                            Badge(containerColor = ExpenseRed, contentColor = Color.White) {
+                            Badge(containerColor = ExpenseRed, contentColor = com.qdash.ui.theme.bestOnColor(ExpenseRed)) {
                                 Text(
                                     text = if (unreadCount > 9) "9+" else unreadCount.toString(),
                                     fontSize = 8.sp,

@@ -76,6 +76,7 @@ fun accountTypeLabel(type: AccountType): String = when (type) {
     AccountType.OTHER -> "حساب آخر"
 }
 
+@Composable
 fun transactionTypeColor(type: TransactionType) = when (type) {
     TransactionType.INCOME   -> IncomeGreen
     TransactionType.EXPENSE  -> ExpenseRed

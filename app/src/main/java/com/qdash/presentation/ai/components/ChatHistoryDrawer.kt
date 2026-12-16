@@ -63,7 +63,6 @@ import com.qdash.ui.designsystem.components.AppDropdownMenuItem
 import com.qdash.ui.designsystem.components.ButtonIntent
 import com.qdash.ui.designsystem.components.ButtonVariant
 import com.qdash.ui.designsystem.tokens.ShapeTokens
-import com.qdash.ui.theme.ElevatedSurfaceDark
 import com.qdash.ui.theme.LocalIsDarkTheme
 
 @Composable
@@ -79,7 +78,7 @@ fun ChatHistoryDrawer(
 ) {
     val isDark = LocalIsDarkTheme.current
     val drawerBg = if (isDark) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.background
-    val itemSurface = if (isDark) ElevatedSurfaceDark else MaterialTheme.colorScheme.surface
+    val itemSurface = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
     var query by remember { mutableStateOf("") }
 
     val grouped = remember(sessions, query) {

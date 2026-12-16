@@ -350,7 +350,7 @@ fun SalaryDelayHistoryCard(
                     onClick = { showConfirmDeposit = true },
                     colors = ButtonDefaults.buttonColors(
                         containerColor = IncomeGreen,
-                        contentColor = Color.White
+                        contentColor = com.qdash.ui.theme.bestOnColor(IncomeGreen)
                     ),
                     shape = RoundedCornerShape(12.dp)
                 ) {

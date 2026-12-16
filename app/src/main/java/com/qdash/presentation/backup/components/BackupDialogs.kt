@@ -540,7 +540,9 @@ fun RestorePreviewDialog(
                             Text("القوالب، الإعدادات، والميزات الأخرى", fontWeight = FontWeight.Bold)
                             val templateCount = restorePreview.manifest.recordCounts["transaction_templates"] ?: 0
                             val profileCount = restorePreview.manifest.recordCounts["postal_profiles"] ?: 0
-                            Text("يحتوي على: $templateCount قوالب، $profileCount ملفات بريدية، إلخ", fontSize = 11.sp, color = textSecondaryColor)
+                            val hasAppearance = (restorePreview.manifest.recordCounts["appearance_settings"] ?: 0) > 0
+                            val appearanceSuffix = if (hasAppearance) "، وإعدادات المظهر والألوان" else ""
+                            Text("يحتوي على: $templateCount قوالب، $profileCount ملفات بريدية$appearanceSuffix", fontSize = 11.sp, color = textSecondaryColor)
                         }
                     }
 
@@ -567,7 +569,7 @@ fun RestorePreviewDialog(
                             selectedTables.addAll(listOf("debts", "debt_payments"))
                         }
                         if (restoreAdvanced) {
-                            selectedTables.addAll(listOf("income_sources", "budget_goals", "financial_plans", "transaction_templates", "notifications", "ai_chat_messages", "postal_profiles", "salary_delays", "salary_distributions", "salary_envelopes"))
+                            selectedTables.addAll(listOf("income_sources", "budget_goals", "financial_plans", "transaction_templates", "notifications", "ai_chat_messages", "postal_profiles", "salary_delays", "salary_distributions", "salary_envelopes", "appearance_settings"))
                         }
 
                         if (selectedTables.isNotEmpty()) {

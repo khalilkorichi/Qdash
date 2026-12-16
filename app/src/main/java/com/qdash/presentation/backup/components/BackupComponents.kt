@@ -134,7 +134,7 @@ fun ManualBackupTabContent(
     val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val primaryColor = MaterialTheme.colorScheme.primary
     val textSecondaryColor = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
-    val cardBgColor = if (isDark) ColorTokens.CardDark else ColorTokens.CardLight
+    val cardBgColor = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
     val segmentedControlBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f) else Color(0xFFEEEEEC)
     val selectedOptionBg = if (isDark) MaterialTheme.colorScheme.surface else Color.White
     val selectedOptionBorder = if (isDark) MaterialTheme.colorScheme.outline.copy(alpha = 0.2f) else Color(0xFFD0D0CD)

@@ -65,7 +65,6 @@ import com.qdash.presentation.ai.DraftField
 import com.qdash.presentation.ai.TypingIndicator
 import com.qdash.ui.designsystem.components.AppCircleIconButton
 import com.qdash.ui.designsystem.tokens.ShapeTokens
-import com.qdash.ui.theme.ElevatedSurfaceDark
 import com.qdash.ui.theme.LocalIsDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -121,7 +120,7 @@ fun MiniChatOverlay(
     var speakingMessageId by remember { mutableStateOf<String?>(null) }
 
     val isDark = LocalIsDarkTheme.current
-    val cardSurface = if (isDark) ElevatedSurfaceDark else MaterialTheme.colorScheme.surface
+    val cardSurface = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
     val cardShape = RoundedCornerShape(24.dp)
 
     val speaker = rememberAiMessageSpeaker(

@@ -1,5 +1,7 @@
 package com.qdash.ui.theme
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.ui.graphics.Color
 import com.qdash.ui.designsystem.tokens.ColorTokens
 
@@ -8,8 +10,16 @@ val Primary = ColorTokens.Primary
 val PrimaryDark = ColorTokens.PrimaryDark
 val PrimaryLight = ColorTokens.PrimaryLight
 
-val IncomeGreen = ColorTokens.Success
-val ExpenseRed = ColorTokens.Danger
+val IncomeGreen: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalSemanticColors.current.income
+
+val ExpenseRed: Color
+    @Composable
+    @ReadOnlyComposable
+    get() = LocalSemanticColors.current.expense
+
 val SavingsAmber = ColorTokens.Warning
 val TransferBlue = ColorTokens.Info
 

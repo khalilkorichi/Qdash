@@ -38,10 +38,15 @@ fun TransactionActionMenuDialog(
 ) {
     val primaryColor = MaterialTheme.colorScheme.primary
     val cat = categories.firstOrNull { it.id == transaction.categoryId }
-    val catColor = try {
-        Color(android.graphics.Color.parseColor(cat?.color ?: "#6C63FF"))
-    } catch (e: Exception) {
+    val catColorHex = cat?.color
+    val catColor = if (catColorHex.isNullOrBlank()) {
         primaryColor
+    } else {
+        try {
+            Color(android.graphics.Color.parseColor(catColorHex))
+        } catch (e: Exception) {
+            primaryColor
+        }
     }
     val txAmountText = FormatterUtils.formatCurrency(transaction.amount)
     val txDisplayTitle = transaction.note?.takeIf { it.isNotBlank() } ?: cat?.name ?: "عملية مالية"

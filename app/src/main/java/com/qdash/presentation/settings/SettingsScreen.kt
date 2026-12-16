@@ -49,6 +49,7 @@ private data class SettingsTab(val label: String, val icon: ImageVector)
 
 private val settingsTabs = listOf(
     SettingsTab("عام", Icons.Default.Settings),
+    SettingsTab("المظهر", Icons.Default.Palette),
     SettingsTab("الإشعارات", Icons.Default.Notifications),
     SettingsTab("النسخ الاحتياطي", Icons.Default.Backup),
     SettingsTab("متقدمة", Icons.Default.Tune)
@@ -221,7 +222,6 @@ fun SettingsScreen(
                             Toast.makeText(context, "تم تسجيل الخروج بنجاح", Toast.LENGTH_SHORT).show()
                         }
                     },
-                    onToggleDark = { viewModel.toggleDarkTheme(it) },
                     onToggleHideDecimals = { viewModel.toggleHideDecimals(it) },
                     onToggleAmountWords = { viewModel.toggleAmountWords(it) },
                     onToggleWesternNumerals = { viewModel.toggleWesternNumerals(it) },
@@ -239,10 +239,38 @@ fun SettingsScreen(
                     onNavigateToCategories = onNavigateToCategories,
                     onNavigateToFinancialPlans = onNavigateToFinancialPlans,
                     onNavigateToSalary = onNavigateToSalary,
-                    onNavigateToAccountManagement = onNavigateToAccountManagement,
+                    onNavigateToAccountManagement = onNavigateToAccountManagement
+                )
+                1 -> AppearanceTab(
+                    config = uiState.appearanceConfig,
+                    onThemeModeChange = viewModel::updateThemeMode,
+                    onSelectBuiltInPreset = viewModel::applyBuiltInPreset,
+                    onSelectCustomPreset = viewModel::applyCustomPreset,
+                    onPrimaryColorChange = viewModel::setCustomPrimaryColor,
+                    onSecondaryColorChange = viewModel::setCustomSecondaryColor,
+                    onSurfaceTintChange = viewModel::setSurfaceTint,
+                    onAmoledDarkChange = viewModel::setAmoledDark,
+                    onCornerStyleChange = viewModel::setCornerStyle,
+                    onFontScaleChange = viewModel::setFontScalePreset,
+                    onCardBorderStyleChange = viewModel::setCardBorderStyle,
+                    onHeroCardStyleChange = viewModel::setHeroCardStyle,
+                    onSemanticPaletteChange = viewModel::setSemanticPalette,
+                    onSaveCustomTheme = { name ->
+                        if (viewModel.saveCurrentAsCustomTheme(name)) {
+                            Toast.makeText(context, "تم حفظ التنسيق «$name» بنجاح", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onDeleteCustomTheme = { id ->
+                        viewModel.deleteCustomTheme(id)
+                        Toast.makeText(context, "تم حذف التنسيق", Toast.LENGTH_SHORT).show()
+                    },
+                    onResetToDefault = {
+                        viewModel.resetAppearanceToDefault()
+                        Toast.makeText(context, "تمت استعادة المظهر الافتراضي", Toast.LENGTH_SHORT).show()
+                    },
                     onCustomiseDashboardClick = { showDashboardCustomizationDialog = true }
                 )
-                1 -> NotificationsTab(
+                2 -> NotificationsTab(
                     billingReminder = uiState.notifBillingReminder,
                     salaryReminder = uiState.notifSalaryReminder,
                     budgetAlert = uiState.notifBudgetAlert,
@@ -256,12 +284,12 @@ fun SettingsScreen(
                     onGoalToggle = viewModel::toggleNotifGoalProgress,
                     onSmartRemindersToggle = viewModel::toggleNotifSmartReminders
                 )
-                2 -> com.qdash.presentation.backup.BackupScreen(
+                3 -> com.qdash.presentation.backup.BackupScreen(
                     viewModel = backupViewModel,
                     onBack = {},
                     showTopBar = false
                 )
-                3 -> AdvancedTab(
+                4 -> AdvancedTab(
                     selectedAiModel = uiState.selectedAiModel,
                     onSelectAiModel = { modelId ->
                         viewModel.selectAiModel(modelId)

@@ -146,8 +146,8 @@ fun TransactionDraftCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        Triple(TransactionType.EXPENSE, "مصاريف", ColorTokens.Danger),
-                        Triple(TransactionType.INCOME, "دخل", ColorTokens.Success)
+                        Triple(TransactionType.EXPENSE, "مصاريف", com.qdash.ui.theme.ExpenseRed),
+                        Triple(TransactionType.INCOME, "دخل", com.qdash.ui.theme.IncomeGreen)
                     ).forEach { (type, label, color) ->
                         val isSelected = currentType == type
                         Surface(

@@ -105,7 +105,7 @@ fun IncomeHistoryScreen(
                     navController?.navigate(Screen.AddTransaction.createRoute("INCOME"))
                 },
                 containerColor = IncomeGreen,
-                contentColor = Color.White,
+                contentColor = com.qdash.ui.theme.bestOnColor(IncomeGreen),
                 shape = CircleShape
             ) {
                 Icon(Icons.Default.Add, contentDescription = "إضافة دخل جديد")

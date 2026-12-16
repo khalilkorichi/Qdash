@@ -7,6 +7,7 @@ import android.os.Build
 import android.provider.DocumentsContract
 import com.qdash.data.local.AppDatabase
 import com.qdash.data.repository.BackupRepositoryImpl
+import com.qdash.core.preferences.PreferencesManager
 import com.qdash.core.utils.CryptoUtils
 import com.qdash.domain.model.BackupManifestV2
 import com.qdash.domain.model.RestorePreview
@@ -22,13 +23,17 @@ import java.util.zip.ZipOutputStream
 
 class BackupManager(
     private val context: Context,
-    private val database: AppDatabase
+    private val database: AppDatabase,
+    private val preferencesManager: PreferencesManager? = PreferencesManager(context)
 ) {
     private val dbName = "kdach_database"
     private val legacyBackupFormatVersion = 1
     private val currentSchemaVersion = 2 // Unified JSON_V2 schema version
 
-    private val backupRepository = BackupRepositoryImpl(database = database)
+    private val backupRepository = BackupRepositoryImpl(
+        database = database,
+        preferencesManager = preferencesManager
+    )
 
     data class FileDetails(val name: String, val sizeBytes: Long, val path: String)
 
@@ -709,6 +714,9 @@ class BackupManager(
             counts["salary_delays"] = database.salaryDelayDao().getAllSalaryDelaysOnce().size
             counts["salary_distributions"] = database.salaryDistributionDao().getAllDistributionsOnce().size
             counts["salary_envelopes"] = database.salaryDistributionDao().getAllEnvelopesOnce().size
+            if (preferencesManager != null) {
+                counts["appearance_settings"] = 1
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }

@@ -52,7 +52,7 @@ fun AppBottomSheet(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val bottomSheetBg = if (isDark) ElevatedSurfaceDark else MaterialTheme.colorScheme.surface
+    val bottomSheetBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
     val maxSheetHeight = (LocalConfiguration.current.screenHeightDp * 0.88f).dp
 
     ModalBottomSheet(

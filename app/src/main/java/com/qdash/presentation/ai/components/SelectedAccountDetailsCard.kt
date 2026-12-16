@@ -74,7 +74,7 @@ fun SelectedAccountDetailsCard(
                             Text(
                                 text = "${if (isOutflow) "-" else "+"}${FormatterUtils.formatCurrency(tx.amount, currencyCode = accountCurrency)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (isOutflow) ColorTokens.Danger else ColorTokens.Success,
+                                color = if (isOutflow) com.qdash.ui.theme.ExpenseRed else com.qdash.ui.theme.IncomeGreen,
                                 maxLines = 1
                             )
                         }

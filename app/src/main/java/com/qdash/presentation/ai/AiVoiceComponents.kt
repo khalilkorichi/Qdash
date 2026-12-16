@@ -166,8 +166,8 @@ internal fun AnimatedVoiceOrb(
     val coreBg by animateColorAsState(
         targetValue = when {
             isListening -> MaterialTheme.colorScheme.error
-            isDark -> ColorTokens.CardDark
-            else -> ColorTokens.Primary
+            isDark -> MaterialTheme.colorScheme.surfaceVariant
+            else -> MaterialTheme.colorScheme.primary
         },
         animationSpec = tween(220),
         label = "voice_orb_core"
@@ -176,7 +176,7 @@ internal fun AnimatedVoiceOrb(
         targetValue = when {
             isListening -> MaterialTheme.colorScheme.onError
             isDark -> MaterialTheme.colorScheme.primary
-            else -> Color.White
+            else -> MaterialTheme.colorScheme.onPrimary
         },
         animationSpec = tween(220),
         label = "voice_orb_fg"

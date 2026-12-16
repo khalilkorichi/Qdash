@@ -328,6 +328,10 @@ class BackupRepositoryImpl(
         }
         backupObj.put("salary_delays", salaryDelaysArray)
 
+        preferencesManager?.exportAppearanceJson()?.let { rawAppearance ->
+            runCatching { backupObj.put("appearance_settings", JSONObject(rawAppearance)) }
+        }
+
         backupObj
     }
 
@@ -745,6 +749,11 @@ class BackupRepositoryImpl(
 
         regenerateDailyFinancialAggregates()
         DatabaseSeeder.prepopulateSystemDefaults(database)
+
+        val appearanceObj = json.optJSONObject("appearance_settings")
+        if (appearanceObj != null) {
+            preferencesManager?.importAppearanceJson(appearanceObj.toString())
+        }
     }
 
     private suspend fun regenerateDailyFinancialAggregates() {
@@ -1342,6 +1351,17 @@ class BackupRepositoryImpl(
             writer.endArray()
         }
 
+        // 22. Appearance Settings (1-row array keeps V2 flat-reader compatibility)
+        val prefs = preferencesManager
+        if (prefs != null && isSelected("appearance_settings")) {
+            counts["appearance_settings"] = 1
+            writer.name("appearance_settings").beginArray()
+            writer.beginObject()
+            writer.name("payload").value(prefs.exportAppearanceJson())
+            writer.endObject()
+            writer.endArray()
+        }
+
         writer.endObject() // }
         writer.close()
         counts
@@ -1509,6 +1529,13 @@ class BackupRepositoryImpl(
 
         // FK integrity check — throws if any orphan records remain
         verifyRestoreIntegrity()
+
+        if (isSelected("appearance_settings")) {
+            val payload = tableData["appearance_settings"]?.firstOrNull()?.get("payload") as? String
+            if (!payload.isNullOrBlank()) {
+                preferencesManager?.importAppearanceJson(payload)
+            }
+        }
     }
 
     /**

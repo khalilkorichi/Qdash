@@ -527,8 +527,8 @@ fun BotAvatar(
     modifier: Modifier = Modifier
 ) {
     val isDark = LocalIsDarkTheme.current
-    val bg = if (isDark) ColorTokens.CardDark else ColorTokens.Primary
-    val tint = if (isDark) MaterialTheme.colorScheme.primary else Color.White
+    val bg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary
+    val tint = if (isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary
     val borderColor = if (isDark) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f) else Color.Transparent
 
     Box(

@@ -114,10 +114,15 @@ fun BalanceDetailsDialog(
                     },
                 shape = RoundedCornerShape(24.dp),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (com.qdash.ui.theme.LocalIsDarkTheme.current) {
-                        ColorTokens.ElevatedSurfaceDark
-                    } else {
-                        ColorTokens.Primary
+                    containerColor = run {
+                        val appearance = com.qdash.ui.theme.LocalAppearanceConfig.current
+                        val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
+                        when {
+                            appearance.heroCardStyle == com.qdash.core.preferences.HeroCardStyle.ACCENT_GRADIENT ->
+                                com.qdash.ui.theme.deriveHeroGradient(appearance, primaryColor, isDark).first()
+                            isDark -> ColorTokens.ElevatedSurfaceDark
+                            else -> ColorTokens.Primary
+                        }
                     }
                 ),
                 elevation = CardDefaults.cardElevation(defaultElevation = 12.dp)

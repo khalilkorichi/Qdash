@@ -302,7 +302,7 @@ class AppContainerImpl(private val context: Context) : AppContainer {
 
     // Singleton BackupManager — no longer created per ViewModel
     override val backupManager: BackupManager by lazy {
-        BackupManager(context, database)
+        BackupManager(context, database, preferencesManager)
     }
 
     override val preferencesManager: com.qdash.core.preferences.PreferencesManager by lazy {

@@ -51,12 +51,12 @@ fun FloatingAiBubble(
     onToggleDock: (() -> Unit)? = null
 ) {
     val isDark = LocalIsDarkTheme.current
-    val orbBg = if (isDark) ColorTokens.CardDark else ColorTokens.Primary
-    val orbIconTint = if (isDark) MaterialTheme.colorScheme.primary else Color.White
+    val orbBg = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.primary
+    val orbIconTint = if (isDark) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onPrimary
     val orbBorder = if (isDark) {
         MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
     } else {
-        Color.White.copy(alpha = 0.22f)
+        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.22f)
     }
 
     if (isDocked) {

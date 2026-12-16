@@ -1,6 +1,7 @@
 package com.qdash.presentation.settings
 
 import androidx.compose.runtime.Immutable
+import com.qdash.core.preferences.AppearanceConfig
 import com.qdash.domain.ai.AiKeySource
 import com.qdash.domain.ai.AiModelCatalog
 import com.qdash.domain.ai.AiProviderType
@@ -14,6 +15,7 @@ data class SettingsUiState(
     val isSyncing: Boolean = false,
     val isLoading: Boolean = false,
     val isDarkTheme: Boolean = false,
+    val appearanceConfig: AppearanceConfig = AppearanceConfig(),
     val isHideDecimalsEnabled: Boolean = true,
     val isAmountWordsEnabled: Boolean = true,
     val useWesternNumerals: Boolean = true,

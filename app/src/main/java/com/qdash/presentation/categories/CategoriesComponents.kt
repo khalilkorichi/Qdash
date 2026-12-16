@@ -38,8 +38,9 @@ val colorOptions = listOf(
     "#EC4899", "#8B5CF6", "#06B6D4", "#10B981", "#F97316"
 )
 
-fun parseHex(hex: String): Color {
-    return safeParseColor(hex, Color(0xFF6C63FF))
+@Composable
+fun parseHex(hex: String, fallback: Color = MaterialTheme.colorScheme.primary): Color {
+    return safeParseColor(hex, fallback)
 }
 
 fun categoryTypeLabel(type: CategoryType) = when (type) {

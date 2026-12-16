@@ -26,7 +26,6 @@ fun GeneralTab(
     userProfile: UserProfile?,
     onSignInClick: () -> Unit,
     onSignOutClick: () -> Unit,
-    onToggleDark: (Boolean) -> Unit,
     onToggleHideDecimals: (Boolean) -> Unit,
     onToggleAmountWords: (Boolean) -> Unit,
     onToggleWesternNumerals: (Boolean) -> Unit,
@@ -41,8 +40,7 @@ fun GeneralTab(
     onNavigateToCategories: () -> Unit = {},
     onNavigateToFinancialPlans: () -> Unit,
     onNavigateToSalary: () -> Unit,
-    onNavigateToAccountManagement: () -> Unit,
-    onCustomiseDashboardClick: () -> Unit
+    onNavigateToAccountManagement: () -> Unit
 ) {
     val Primary = MaterialTheme.colorScheme.primary
     val bottomBarPadding = com.qdash.presentation.navigation.LocalBottomBarPadding.current
@@ -72,7 +70,7 @@ fun GeneralTab(
         Spacer(modifier = Modifier.height(8.dp))
 
         if (uiState.isLoading) {
-            SettingsSectionTitle("المظهر واللغة")
+            SettingsSectionTitle("اللغة والتنسيق")
             SettingsItemSkeleton()
             SettingsItemSkeleton()
             SettingsItemSkeleton()
@@ -80,21 +78,7 @@ fun GeneralTab(
             repeat(6) { SettingsItemSkeleton() }
             Spacer(modifier = Modifier.height(96.dp))
         } else {
-            SettingsSectionTitle("المظهر واللغة")
-
-            SettingsItem(
-                icon = if (uiState.isDarkTheme) Icons.Default.DarkMode else Icons.Default.LightMode,
-                iconTint = Color(0xFF7C3AED),
-                title = "الوضع المظلم",
-                subtitle = if (uiState.isDarkTheme) "وضع الليل مفعّل" else "وضع النهار مفعّل",
-                trailing = {
-                    Switch(
-                        checked = uiState.isDarkTheme,
-                        onCheckedChange = onToggleDark,
-                        colors = SwitchDefaults.colors(checkedTrackColor = Primary)
-                    )
-                }
-            )
+            SettingsSectionTitle("اللغة والتنسيق")
 
             SettingsItem(
                 icon = Icons.Default.MonetizationOn,
@@ -272,16 +256,6 @@ fun GeneralTab(
                 title = "الخطط المالية",
                 subtitle = "خطط الادخار والأهداف طويلة الأمد",
                 onClick = onNavigateToFinancialPlans
-            )
-
-            SettingsSectionTitle("تخصيص الواجهة")
-
-            SettingsNavItem(
-                icon = Icons.Default.Tune,
-                iconTint = Primary,
-                title = "ترتيب وإخفاء أقسام الواجهة",
-                subtitle = "تخصيص البطاقات والترتيب في الصفحة الرئيسية",
-                onClick = onCustomiseDashboardClick
             )
 
             SettingsSectionTitle("عن التطبيق")

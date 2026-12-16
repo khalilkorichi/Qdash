@@ -64,8 +64,8 @@ fun AppDatePickerDialog(
             }
 
             val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
-            val dialogBgColor = if (isDark) ColorTokens.ElevatedSurfaceDark else ColorTokens.SurfaceLight
-            val dividerColor = if (isDark) ColorTokens.DividerDark else ColorTokens.BorderLight
+            val dialogBgColor = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+            val dividerColor = MaterialTheme.colorScheme.outlineVariant
 
             var selectedDate by remember { mutableStateOf(initialSelectedDateMillis ?: System.currentTimeMillis()) }
             

@@ -85,14 +85,15 @@ fun PremiumTopBalanceCard(
     safeToSpendInfo: HomeDashboardCalculator.SafeToSpendInfo? = null
 ) {
     val Primary = MaterialTheme.colorScheme.primary
+    val appearance = com.qdash.ui.theme.LocalAppearanceConfig.current
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val navController = com.qdash.presentation.navigation.LocalNavController.current
 
-    val gradient = Brush.verticalGradient(
-        colors = listOf(
-            Color(0xFF1E1E1E), // Greyish black
-            Color(0xFF121212)  // Jet Black
+    val gradient = remember(appearance, Primary, isDark) {
+        Brush.verticalGradient(
+            colors = com.qdash.ui.theme.deriveHeroGradient(appearance, Primary, isDark)
         )
-    )
+    }
 
     val greetingSubtitle = remember(monthlyIncome, monthlyExpense) {
         when {
@@ -196,7 +197,7 @@ fun PremiumTopBalanceCard(
                                     if (unreadCount > 0) {
                                         Badge(
                                             containerColor = ExpenseRed,
-                                            contentColor = Color.White
+                                            contentColor = com.qdash.ui.theme.bestOnColor(ExpenseRed)
                                         ) {
                                             Text(
                                                 text = if (unreadCount > 9) "9+" else unreadCount.toString(),
@@ -342,10 +343,13 @@ fun PremiumTopBalanceCard(
                     val savingsRatio = if (monthlyIncome > 0) ((monthlyIncome - monthlyExpense) / monthlyIncome).toFloat() else 0f
                     val savingsPercent = (savingsRatio * 100).toInt()
                     val badgeText = FormatterUtils.formatSignedPercent(savingsPercent)
+                    val lightSemantic = remember(appearance.semanticPalette) {
+                        com.qdash.ui.theme.buildSemanticColors(appearance.semanticPalette, darkTheme = false)
+                    }
                     val badgeColor = when {
-                        savingsPercent > 0 -> IncomeGreen
-                        savingsPercent < 0 -> ExpenseRed
-                        else -> ColorTokens.Primary
+                        savingsPercent > 0 -> lightSemantic.income
+                        savingsPercent < 0 -> lightSemantic.expense
+                        else -> if (com.qdash.ui.theme.contrastRatio(Primary, Color.White) >= 4.0f) Primary else ColorTokens.Primary
                     }
 
                     Surface(

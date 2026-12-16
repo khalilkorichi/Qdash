@@ -69,6 +69,8 @@ fun AnalyticsCashFlowChart(
     }
     var selectedTrendIndex by remember { mutableStateOf<Int?>(null) }
     val primaryColor = MaterialTheme.colorScheme.primary
+    val incomeColor = IncomeGreen
+    val expenseColor = ExpenseRed
 
     AppCard(
         modifier = modifier
@@ -177,7 +179,7 @@ fun AnalyticsCashFlowChart(
                             lineTo(leftPadding, size.height - bottomPadding)
                             close()
                         }
-                        drawPath(path = incomeFillPath, brush = Brush.verticalGradient(colors = listOf(IncomeGreen.copy(alpha = 0.18f), Color.Transparent), startY = topPadding, endY = size.height - bottomPadding), style = Fill)
+                        drawPath(path = incomeFillPath, brush = Brush.verticalGradient(colors = listOf(incomeColor.copy(alpha = 0.18f), Color.Transparent), startY = topPadding, endY = size.height - bottomPadding), style = Fill)
 
                         val expenseFillPath = Path().apply {
                             addPath(expensePath)
@@ -185,12 +187,12 @@ fun AnalyticsCashFlowChart(
                             lineTo(leftPadding, size.height - bottomPadding)
                             close()
                         }
-                        drawPath(path = expenseFillPath, brush = Brush.verticalGradient(colors = listOf(ExpenseRed.copy(alpha = 0.12f), Color.Transparent), startY = topPadding, endY = size.height - bottomPadding), style = Fill)
+                        drawPath(path = expenseFillPath, brush = Brush.verticalGradient(colors = listOf(expenseColor.copy(alpha = 0.12f), Color.Transparent), startY = topPadding, endY = size.height - bottomPadding), style = Fill)
                     }
 
                     // ── 4. Line Strokes ──
-                    drawPath(path = incomePath, color = IncomeGreen, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-                    drawPath(path = expensePath, color = ExpenseRed, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(path = incomePath, color = incomeColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
+                    drawPath(path = expensePath, color = expenseColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
 
                     // ── 5. Points & X-Axis Labels ──
                     trendData.forEachIndexed { i, trend ->
@@ -201,16 +203,16 @@ fun AnalyticsCashFlowChart(
                         if (selectedTrendIndex == i) {
                             drawLine(color = primaryColor.copy(alpha = 0.18f), start = Offset(x, topPadding), end = Offset(x, size.height - bottomPadding), strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f))
                             drawCircle(color = Color.Black, radius = 7.dp.toPx(), center = Offset(x, yIncome))
-                            drawCircle(color = IncomeGreen, radius = 5.dp.toPx(), center = Offset(x, yIncome))
+                            drawCircle(color = incomeColor, radius = 5.dp.toPx(), center = Offset(x, yIncome))
                             drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(x, yIncome))
                             drawCircle(color = Color.Black, radius = 7.dp.toPx(), center = Offset(x, yExpense))
-                            drawCircle(color = ExpenseRed, radius = 5.dp.toPx(), center = Offset(x, yExpense))
+                            drawCircle(color = expenseColor, radius = 5.dp.toPx(), center = Offset(x, yExpense))
                             drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(x, yExpense))
                         } else {
                             drawCircle(color = Color.White, radius = 4.dp.toPx(), center = Offset(x, yIncome))
-                            drawCircle(color = IncomeGreen, radius = 2.dp.toPx(), center = Offset(x, yIncome))
+                            drawCircle(color = incomeColor, radius = 2.dp.toPx(), center = Offset(x, yIncome))
                             drawCircle(color = Color.White, radius = 4.dp.toPx(), center = Offset(x, yExpense))
-                            drawCircle(color = ExpenseRed, radius = 2.dp.toPx(), center = Offset(x, yExpense))
+                            drawCircle(color = expenseColor, radius = 2.dp.toPx(), center = Offset(x, yExpense))
                         }
                         drawIntoCanvas { canvas -> canvas.nativeCanvas.drawText(trend.periodLabel, x, size.height - bottomPadding + 18.dp.toPx(), xTextPaint) }
                     }

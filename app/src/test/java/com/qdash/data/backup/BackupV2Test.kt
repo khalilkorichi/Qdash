@@ -200,4 +200,50 @@ class BackupV2Test {
         assertTrue(stages.any { it.contains("قاعدة البيانات") })
         assertTrue(stages.any { it.contains("تجميع") })
     }
+
+    @Test
+    fun testExportRestoreV2_PreservesAppearanceSettingsAndCustomThemes() = runBlocking {
+        val prefs = com.qdash.core.preferences.PreferencesManager(context)
+        prefs.clearAll()
+        val manager = BackupManager(context, db, prefs)
+
+        val expected = com.qdash.core.preferences.AppearanceConfig(
+            themeMode = com.qdash.core.preferences.PreferencesManager.ThemeMode.DARK,
+            presetId = "user_fav",
+            customPrimaryArgb = 0xFF0D9488L,
+            customSecondaryArgb = 0xFFF59E0BL,
+            surfaceTint = com.qdash.core.preferences.SurfaceTintStyle.COOL,
+            amoledDark = true,
+            cornerStyle = com.qdash.core.preferences.CornerStyle.SHARP,
+            fontScalePreset = com.qdash.core.preferences.FontScalePreset.LARGE,
+            cardBorderStyle = com.qdash.core.preferences.CardBorderStyle.SOFT,
+            heroCardStyle = com.qdash.core.preferences.HeroCardStyle.ACCENT_GRADIENT,
+            semanticPalette = com.qdash.core.preferences.SemanticColorPalette.COLORBLIND,
+            savedCustomThemes = listOf(
+                com.qdash.core.preferences.CustomThemePreset(
+                    id = "user_fav",
+                    name = "المفضل",
+                    primaryArgb = 0xFF0D9488L,
+                    secondaryArgb = 0xFFF59E0BL,
+                    surfaceTint = com.qdash.core.preferences.SurfaceTintStyle.COOL,
+                    heroCardStyle = com.qdash.core.preferences.HeroCardStyle.ACCENT_GRADIENT
+                )
+            )
+        )
+        prefs.updateAppearanceConfig(expected)
+
+        val backupFile = File(context.cacheDir, "appearance_backup.zip")
+        val backupUri = Uri.fromFile(backupFile)
+        assertTrue(manager.exportBackupV2(backupUri, null, false).isSuccess)
+
+        // Wipe prefs completely, then restore
+        prefs.clearAll()
+        assertEquals(com.qdash.core.preferences.AppearanceConfig(), prefs.appearanceConfig.value)
+
+        val preview = manager.getRestorePreview(backupUri, null).getOrThrow()
+        assertEquals(1, preview.manifest.recordCounts["appearance_settings"])
+
+        assertTrue(manager.performRestoreV2(preview, listOf("appearance_settings")).isSuccess)
+        assertEquals(expected, prefs.appearanceConfig.value)
+    }
 }

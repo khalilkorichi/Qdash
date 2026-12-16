@@ -27,8 +27,9 @@ import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import com.qdash.ui.designsystem.tokens.ShapeTokens
-import com.qdash.ui.theme.ElevatedSurfaceDark
+import com.qdash.ui.theme.LocalAppearanceConfig
 import com.qdash.ui.theme.LocalIsDarkTheme
+import com.qdash.ui.theme.scaleShape
 
 /**
  * QDash-styled dropdown menu enforcing RTL layout direction, crisp hairline border,
@@ -44,13 +45,14 @@ fun AppDropdownMenu(
     content: @Composable ColumnScope.() -> Unit
 ) {
     val isDark = LocalIsDarkTheme.current
-    val container = if (isDark) ElevatedSurfaceDark else MaterialTheme.colorScheme.surface
+    val container = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+    val resolvedShape = LocalAppearanceConfig.current.cornerStyle.scaleShape(shape)
 
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
         offset = offset,
-        shape = shape,
+        shape = resolvedShape,
         containerColor = container,
         tonalElevation = 0.dp,
         shadowElevation = if (isDark) 10.dp else 6.dp,

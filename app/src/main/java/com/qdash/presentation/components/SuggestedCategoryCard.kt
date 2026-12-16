@@ -13,7 +13,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import com.qdash.domain.model.Category
-import com.qdash.ui.theme.Primary
 
 @Composable
 fun SuggestedCategoryCard(
@@ -22,10 +21,11 @@ fun SuggestedCategoryCard(
     onAccept: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val primary = MaterialTheme.colorScheme.primary
     val hexColor = try {
         Color(android.graphics.Color.parseColor(category.color))
     } catch (e: Exception) {
-        Primary
+        primary
     }
 
     val confidencePercent = (confidenceScore * 100).toInt()
@@ -53,26 +53,26 @@ fun SuggestedCategoryCard(
                     Icon(
                         imageVector = Icons.Default.AutoAwesome,
                         contentDescription = null,
-                        tint = Primary,
+                        tint = primary,
                         modifier = Modifier.size(16.dp)
                     )
                     Text(
                         text = "تصنيف ذكي مقترح",
                         style = MaterialTheme.typography.labelMedium,
-                        color = Primary
+                        color = primary
                     )
                 }
 
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(4.dp))
-                        .background(Primary.copy(alpha = 0.12f))
+                        .background(primary.copy(alpha = 0.12f))
                         .padding(horizontal = 6.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = "دقة ${confidencePercent}%",
                         style = MaterialTheme.typography.labelSmall,
-                        color = Primary
+                        color = primary
                     )
                 }
             }
@@ -110,8 +110,8 @@ fun SuggestedCategoryCard(
                 Button(
                     onClick = onAccept,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Primary,
-                        contentColor = Color.White
+                        containerColor = primary,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(8.dp),
@@ -136,10 +136,11 @@ fun SuggestedNewCategoryCard(
     onAcceptAndCreate: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val primary = MaterialTheme.colorScheme.primary
     val hexColor = try {
         Color(android.graphics.Color.parseColor(newCategoryColor))
     } catch (e: Exception) {
-        Primary
+        primary
     }
 
     val confidencePercent = (confidenceScore * 100).toInt()
@@ -226,7 +227,7 @@ fun SuggestedNewCategoryCard(
                     onClick = onAcceptAndCreate,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.secondary,
-                        contentColor = Color.White
+                        contentColor = MaterialTheme.colorScheme.onSecondary
                     ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     shape = RoundedCornerShape(8.dp),

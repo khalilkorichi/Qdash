@@ -132,7 +132,7 @@ fun AdvancedTab(
 
         SettingsItem(
             icon = Icons.Default.Storage,
-            iconTint = Color(0xFF8B5CF6),
+            iconTint = MaterialTheme.colorScheme.secondary,
             title = "حجم قاعدة البيانات",
             subtitle = "حجم ملف قاعدة البيانات المحلي (SQLite + WAL)",
             trailing = {
@@ -165,7 +165,7 @@ fun AdvancedTab(
 
             SettingsNavItem(
                 icon = Icons.Default.Replay,
-                iconTint = Color(0xFF6C63FF),
+                iconTint = MaterialTheme.colorScheme.primary,
                 title = "إعادة تشغيل Onboarding",
                 subtitle = "إعادة تعيين علامات الإعداد الأول — البيانات لا تُحذف",
                 onClick = onResetOnboarding

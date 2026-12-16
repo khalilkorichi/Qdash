@@ -74,7 +74,6 @@ import com.qdash.ui.designsystem.components.AppBottomSheet
 import com.qdash.ui.designsystem.components.AppCircleIconButton
 import com.qdash.ui.designsystem.components.AppDialog
 import com.qdash.ui.designsystem.tokens.ShapeTokens
-import com.qdash.ui.theme.ElevatedSurfaceDark
 import com.qdash.ui.theme.LocalIsDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -138,7 +137,7 @@ fun CardAiChatSheet(
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val sheetBg = if (LocalIsDarkTheme.current) ElevatedSurfaceDark else MaterialTheme.colorScheme.surface
+    val sheetBg = if (LocalIsDarkTheme.current) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
     val quickQuestions = remember {
         listOf(
             "كيفاش ننقص المصاريف هاد الشهر؟",
