@@ -3,12 +3,17 @@ package com.qdash.presentation.app
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.qdash.core.di.AppContainer
+import com.qdash.core.preferences.AppearanceConfig
+import com.qdash.core.preferences.PreferencesManager
 import com.qdash.presentation.ViewModelFactory
 import com.qdash.presentation.settings.SettingsViewModel
 import com.qdash.ui.theme.KdachTheme
@@ -35,9 +40,18 @@ fun FinTrackApp(
     val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
     val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
 
-    // isDarkTheme does NOT depend on currentRoute — stable during navigation
-    // Only check onboarding once; after that, use settings preference
-    val isDarkTheme = if (isFirstLaunch) false else settingsUiState.isDarkTheme
+    // isDarkTheme reacts live to system dark mode when ThemeMode.SYSTEM is selected
+    val appearanceConfig = if (isFirstLaunch) AppearanceConfig() else settingsUiState.appearanceConfig
+    val systemDark = isSystemInDarkTheme()
+    val isDarkTheme = if (isFirstLaunch) {
+        false
+    } else {
+        when (appearanceConfig.themeMode) {
+            PreferencesManager.ThemeMode.DARK -> true
+            PreferencesManager.ThemeMode.LIGHT -> false
+            PreferencesManager.ThemeMode.SYSTEM -> systemDark
+        }
+    }
 
     // Adjust status bar and navigation bar system icons based on light/dark mode
     val context = LocalContext.current
@@ -74,7 +88,12 @@ fun FinTrackApp(
         )
     }
 
-    KdachTheme(darkTheme = isDarkTheme) {
+    KdachTheme(darkTheme = isDarkTheme, appearanceConfig = appearanceConfig) {
+        val windowBgArgb = MaterialTheme.colorScheme.background.toArgb()
+        LaunchedEffect(windowBgArgb) {
+            val activity = context as? ComponentActivity
+            activity?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(windowBgArgb))
+        }
         CompositionLocalProvider(
             LocalLayoutDirection provides LayoutDirection.Rtl
         ) {

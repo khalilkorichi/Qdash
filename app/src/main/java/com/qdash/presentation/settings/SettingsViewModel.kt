@@ -15,7 +15,9 @@ import com.qdash.domain.usecase.settings.RestoreBackupUseCase
 import com.qdash.domain.usecase.settings.CheckForExistingBackupUseCase
 import com.qdash.domain.usecase.settings.RestoreFromDriveUseCase
 import com.qdash.domain.model.BackupFileMetadata
+import com.qdash.core.preferences.*
 import com.qdash.core.utils.FormatterUtils
+import java.util.UUID
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -28,6 +30,7 @@ data class SettingsUiState(
     val isSyncing: Boolean = false,
     val isLoading: Boolean = false,
     val isDarkTheme: Boolean = false,
+    val appearanceConfig: AppearanceConfig = AppearanceConfig(),
     val isHideDecimalsEnabled: Boolean = true,
     val isAmountWordsEnabled: Boolean = true,
     val useWesternNumerals: Boolean = true,
@@ -71,6 +74,7 @@ class SettingsViewModel(
     private val _uiState = MutableStateFlow(
         SettingsUiState(
             isDarkTheme = preferencesManager.darkModeEnabled,
+            appearanceConfig = preferencesManager.appearanceConfig.value,
             isHideDecimalsEnabled = preferencesManager.hideDecimalsEnabled,
             isAmountWordsEnabled = preferencesManager.amountWordsEnabled,
             useWesternNumerals = preferencesManager.useWesternNumerals,
@@ -93,6 +97,16 @@ class SettingsViewModel(
 
     init {
         loadBackupPreferences()
+        viewModelScope.launch {
+            preferencesManager.appearanceConfig.collect { config ->
+                _uiState.update {
+                    it.copy(
+                        appearanceConfig = config,
+                        isDarkTheme = preferencesManager.darkModeEnabled
+                    )
+                }
+            }
+        }
     }
 
     fun toggleScreenPrivacy(enabled: Boolean) {
@@ -183,8 +197,130 @@ class SettingsViewModel(
     }
 
     fun toggleDarkTheme(enabled: Boolean) {
-        preferencesManager.darkModeEnabled = enabled
-        _uiState.update { it.copy(isDarkTheme = enabled) }
+        updateThemeMode(if (enabled) PreferencesManager.ThemeMode.DARK else PreferencesManager.ThemeMode.LIGHT)
+    }
+
+    private fun updateAppearance(transform: (AppearanceConfig) -> AppearanceConfig) {
+        val updated = transform(_uiState.value.appearanceConfig)
+        preferencesManager.updateAppearanceConfig(updated)
+    }
+
+    fun updateThemeMode(mode: PreferencesManager.ThemeMode) {
+        updateAppearance { it.copy(themeMode = mode) }
+    }
+
+    fun applyBuiltInPreset(preset: BuiltInThemePreset) {
+        updateAppearance {
+            it.copy(
+                presetId = preset.id,
+                customPrimaryArgb = preset.primaryArgb,
+                customSecondaryArgb = preset.secondaryArgb,
+                surfaceTint = preset.surfaceTint,
+                heroCardStyle = preset.heroCardStyle
+            )
+        }
+    }
+
+    fun applyCustomPreset(preset: CustomThemePreset) {
+        updateAppearance {
+            it.copy(
+                presetId = preset.id,
+                customPrimaryArgb = preset.primaryArgb,
+                customSecondaryArgb = preset.secondaryArgb,
+                surfaceTint = preset.surfaceTint,
+                heroCardStyle = preset.heroCardStyle
+            )
+        }
+    }
+
+    fun setCustomPrimaryColor(argb: Long) {
+        updateAppearance {
+            it.copy(
+                presetId = AppearancePresets.CUSTOM_ID,
+                customPrimaryArgb = argb
+            )
+        }
+    }
+
+    fun setCustomSecondaryColor(argb: Long) {
+        updateAppearance {
+            it.copy(
+                presetId = AppearancePresets.CUSTOM_ID,
+                customSecondaryArgb = argb
+            )
+        }
+    }
+
+    fun setSurfaceTint(tint: SurfaceTintStyle) {
+        updateAppearance { it.copy(surfaceTint = tint) }
+    }
+
+    fun setAmoledDark(enabled: Boolean) {
+        updateAppearance { it.copy(amoledDark = enabled) }
+    }
+
+    fun setCornerStyle(style: CornerStyle) {
+        updateAppearance { it.copy(cornerStyle = style) }
+    }
+
+    fun setFontScalePreset(preset: FontScalePreset) {
+        updateAppearance { it.copy(fontScalePreset = preset) }
+    }
+
+    fun setCardBorderStyle(style: CardBorderStyle) {
+        updateAppearance { it.copy(cardBorderStyle = style) }
+    }
+
+    fun setHeroCardStyle(style: HeroCardStyle) {
+        updateAppearance { it.copy(heroCardStyle = style) }
+    }
+
+    fun setSemanticPalette(palette: SemanticColorPalette) {
+        updateAppearance { it.copy(semanticPalette = palette) }
+    }
+
+    fun saveCurrentAsCustomTheme(name: String): Boolean {
+        val trimmed = name.trim().take(28)
+        if (trimmed.isEmpty()) return false
+        val current = _uiState.value.appearanceConfig
+        if (current.savedCustomThemes.size >= AppearancePresets.MAX_SAVED_CUSTOM_THEMES) return false
+        val primaryArgb = current.customPrimaryArgb
+            ?: if (preferencesManager.darkModeEnabled) 0xFF818CF8L else 0xFF191919L
+        val secondaryArgb = current.customSecondaryArgb
+            ?: if (preferencesManager.darkModeEnabled) 0xFF38BDF8L else 0xFF3B82F6L
+        val newPreset = CustomThemePreset(
+            id = "user_${UUID.randomUUID().toString().take(8)}",
+            name = trimmed,
+            primaryArgb = primaryArgb,
+            secondaryArgb = secondaryArgb,
+            surfaceTint = current.surfaceTint,
+            heroCardStyle = current.heroCardStyle
+        )
+        preferencesManager.updateAppearanceConfig(
+            current.copy(
+                presetId = newPreset.id,
+                customPrimaryArgb = primaryArgb,
+                customSecondaryArgb = secondaryArgb,
+                savedCustomThemes = current.savedCustomThemes + newPreset
+            )
+        )
+        return true
+    }
+
+    fun deleteCustomTheme(id: String) {
+        updateAppearance { current ->
+            val remaining = current.savedCustomThemes.filterNot { it.id == id }
+            current.copy(
+                presetId = if (current.presetId == id) AppearancePresets.CUSTOM_ID else current.presetId,
+                savedCustomThemes = remaining
+            )
+        }
+    }
+
+    fun resetAppearanceToDefault() {
+        updateAppearance { current ->
+            AppearanceConfig(savedCustomThemes = current.savedCustomThemes)
+        }
     }
 
     fun toggleHideDecimals(enabled: Boolean) {

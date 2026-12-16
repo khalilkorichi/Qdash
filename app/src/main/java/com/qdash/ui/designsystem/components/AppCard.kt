@@ -22,9 +22,13 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import com.qdash.core.preferences.CardBorderStyle
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.designsystem.tokens.MotionTokens
+import com.qdash.ui.theme.LocalAppearanceConfig
+import com.qdash.ui.theme.LocalIsDarkTheme
+import com.qdash.ui.theme.scaleShape
 
 enum class CardVariant {
     SOLID, FLAT, OUTLINED, INTERACTIVE
@@ -57,20 +61,32 @@ fun AppCard(
         else -> baseBgColor
     }
 
+    val appearance = LocalAppearanceConfig.current
+    val isDark = LocalIsDarkTheme.current
+    val resolvedShape = remember(shape, appearance.cornerStyle) {
+        appearance.cornerStyle.scaleShape(shape)
+    }
+
     // Notion Design Principle: Clean flat surfaces, no heavy shadows
     val shadowElevation = 0.dp
 
-    // Notion Design Principle: Thin 1dp outlines everywhere for that clean spreadsheet/document feel
-    val finalBorderStroke = borderStroke ?: BorderStroke(
-        width = 1.dp,
-        color = MaterialTheme.colorScheme.outline
-    )
+    // Respect user's Soft vs Clear border preference
+    val finalBorderStroke = borderStroke ?: when (appearance.cardBorderStyle) {
+        CardBorderStyle.SOFT -> BorderStroke(
+            width = 0.75.dp,
+            color = MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.48f else 0.55f)
+        )
+        CardBorderStyle.CLEAR -> BorderStroke(
+            width = 1.dp,
+            color = MaterialTheme.colorScheme.outline
+        )
+    }
 
     val finalModifier = modifier
         .scale(scale)
-        .clip(shape)
+        .clip(resolvedShape)
         .background(finalBgColor)
-        .border(finalBorderStroke.width, finalBorderStroke.brush, shape)
+        .border(finalBorderStroke.width, finalBorderStroke.brush, resolvedShape)
         .run {
             if (onClick != null) {
                 clickable(

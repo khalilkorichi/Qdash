@@ -48,7 +48,7 @@ fun AiChatScreen(
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
-    val backgroundColor = if (isDark) ColorTokens.BackgroundDark else ColorTokens.BackgroundLight
+    val backgroundColor = MaterialTheme.colorScheme.background
 
     LaunchedEffect(initialMessage) {
         if (!initialMessage.isNullOrBlank()) {

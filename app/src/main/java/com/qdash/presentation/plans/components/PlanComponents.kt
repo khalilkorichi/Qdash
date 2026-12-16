@@ -70,6 +70,7 @@ fun planStatusLabel(status: FinancialPlanStatus) = when (status) {
     FinancialPlanStatus.CANCELLED -> "ملغاة"
 }
 
+@Composable
 fun planStatusColor(status: FinancialPlanStatus) = when (status) {
     FinancialPlanStatus.ACTIVE -> IncomeGreen
     FinancialPlanStatus.COMPLETED -> TransferBlue

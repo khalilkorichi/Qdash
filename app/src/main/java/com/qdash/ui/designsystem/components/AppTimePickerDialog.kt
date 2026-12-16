@@ -70,8 +70,8 @@ fun AppTimePickerDialog(
 ) {
     Dialog(onDismissRequest = onDismissRequest) {
         val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
-        val dialogBgColor = if (isDark) ColorTokens.ElevatedSurfaceDark else ColorTokens.SurfaceLight
-        val dividerColor = if (isDark) ColorTokens.DividerDark else ColorTokens.BorderLight
+        val dialogBgColor = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
+        val dividerColor = MaterialTheme.colorScheme.outlineVariant
         val textPrimary = if (isDark) ColorTokens.TextPrimaryDark else ColorTokens.TextPrimaryLight
         val textSecondary = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
 
@@ -124,7 +124,7 @@ fun AppTimePickerDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(
-                            color = if (isDark) Color(0xFF1E1E1E) else Color(0xFFF9F9F9),
+                            color = MaterialTheme.colorScheme.surface,
                             shape = RoundedCornerShape(14.dp)
                         )
                         .padding(vertical = 12.dp),
@@ -426,7 +426,7 @@ private fun TimePickerConfirmButton(
             .height(50.dp),
         shape = ShapeTokens.Md,
         color = backgroundColor,
-        contentColor = Color.White,
+        contentColor = com.qdash.ui.theme.bestOnColor(backgroundColor),
         interactionSource = interactionSource
     ) {
         Row(

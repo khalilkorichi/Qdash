@@ -684,7 +684,7 @@ fun ExportOptionsSection(
                         checked = includeDebtSection,
                         onCheckedChange = onIncludeDebtChanged,
                         colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
+                            checkedThumbColor = com.qdash.ui.theme.bestOnColor(ExpenseRed),
                             checkedTrackColor = ExpenseRed,
                             uncheckedThumbColor = MaterialTheme.colorScheme.outline,
                             uncheckedTrackColor = MaterialTheme.colorScheme.surfaceVariant

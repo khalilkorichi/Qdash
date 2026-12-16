@@ -60,13 +60,12 @@ fun FloatingAiBubble(
         }
     }
 
-    val aiGradient = remember {
+    val appearance = com.qdash.ui.theme.LocalAppearanceConfig.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val aiGradient = remember(appearance, primaryColor, secondaryColor) {
         Brush.linearGradient(
-            colors = listOf(
-                Color(0xFF8B5CF6), // Premium Violet
-                Color(0xFF3B82F6), // Deep Royal Blue
-                Color(0xFF10B981)  // Emerald Teal
-            )
+            colors = com.qdash.ui.theme.deriveAiGradient(appearance, primaryColor, secondaryColor)
         )
     }
 

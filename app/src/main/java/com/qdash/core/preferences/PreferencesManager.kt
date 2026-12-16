@@ -3,8 +3,11 @@ package com.qdash.core.preferences
 import android.content.Context
 import android.content.SharedPreferences
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -23,9 +26,62 @@ class PreferencesManager(context: Context) {
     }
 
     val cachedTheme = AtomicReference<ThemeMode>(ThemeMode.SYSTEM)
+    private val _appearanceConfig: MutableStateFlow<AppearanceConfig>
+    val appearanceConfig: StateFlow<AppearanceConfig>
 
     init {
-        loadInitialThemeSync()
+        val initialMode = loadInitialThemeSync()
+        _appearanceConfig = MutableStateFlow(loadAppearanceConfigSync(initialMode))
+        appearanceConfig = _appearanceConfig.asStateFlow()
+    }
+
+    private fun loadAppearanceConfigSync(fallbackMode: ThemeMode): AppearanceConfig {
+        val raw = mainPrefs.getString(KEY_APPEARANCE_CONFIG, null)
+        val parsed = if (raw != null) AppearanceConfig.fromJsonString(raw, fallbackMode) else null
+        return (parsed ?: AppearanceConfig(themeMode = fallbackMode)).let { cfg ->
+            // Keep themeMode aligned with the authoritative theme_mode key if no config existed yet
+            if (raw == null) cfg.copy(themeMode = fallbackMode) else cfg
+        }
+    }
+
+    fun updateAppearanceConfig(config: AppearanceConfig) {
+        val editor = mainPrefs.edit()
+            .putString(KEY_APPEARANCE_CONFIG, config.toJsonString())
+            .putString("theme_mode", config.themeMode.name)
+            .putBoolean("amoled_dark", config.amoledDark)
+        when (config.themeMode) {
+            ThemeMode.DARK -> editor.putBoolean("dark_mode_enabled", true)
+            ThemeMode.LIGHT -> editor.putBoolean("dark_mode_enabled", false)
+            ThemeMode.SYSTEM -> Unit
+        }
+        editor.apply()
+        cachedTheme.set(config.themeMode)
+        _appearanceConfig.value = config
+    }
+
+    fun exportAppearanceJson(): String = _appearanceConfig.value.toJsonString()
+
+    fun importAppearanceJson(rawJson: String): Boolean {
+        val parsed = AppearanceConfig.fromJsonString(rawJson, cachedTheme.get()) ?: return false
+        updateAppearanceConfig(parsed)
+        return true
+    }
+
+    fun resolveStartupBackgroundArgb(isDark: Boolean): Int {
+        val cfg = _appearanceConfig.value
+        return when {
+            isDark && cfg.amoledDark -> 0xFF000000.toInt()
+            isDark -> when (cfg.surfaceTint) {
+                SurfaceTintStyle.WARM -> 0xFF0C0A09.toInt()
+                SurfaceTintStyle.COOL -> 0xFF080C12.toInt()
+                else -> 0xFF09090B.toInt()
+            }
+            else -> when (cfg.surfaceTint) {
+                SurfaceTintStyle.WARM -> 0xFFFDFBF7.toInt()
+                SurfaceTintStyle.COOL -> 0xFFF7FAFC.toInt()
+                else -> 0xFFFBFBFA.toInt()
+            }
+        }
     }
 
     fun loadInitialThemeSync(): ThemeMode {
@@ -143,10 +199,8 @@ class PreferencesManager(context: Context) {
             }
         }
         set(value) {
-            mainPrefs.edit().putBoolean("dark_mode_enabled", value).apply()
             val newMode = if (value) ThemeMode.DARK else ThemeMode.LIGHT
-            mainPrefs.edit().putString("theme_mode", newMode.name).apply()
-            cachedTheme.set(newMode)
+            updateAppearanceConfig(_appearanceConfig.value.copy(themeMode = newMode))
         }
 
     var amountWordsEnabled: Boolean
@@ -380,5 +434,10 @@ class PreferencesManager(context: Context) {
         dashboardPrefs.edit().clear().apply()
         searchPrefs.edit().clear().apply()
         cachedTheme.set(ThemeMode.SYSTEM)
+        _appearanceConfig.value = AppearanceConfig()
+    }
+
+    companion object {
+        const val KEY_APPEARANCE_CONFIG = "appearance_config_json"
     }
 }

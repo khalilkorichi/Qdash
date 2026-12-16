@@ -46,6 +46,8 @@ fun BalanceHeroCard(
     onExpenseShowAllClick: () -> Unit = {},
     onCardClick: () -> Unit = {}
 ) {
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val heroCardBg = deriveHeroGradient(LocalAppearanceConfig.current, primaryColor, LocalIsDarkTheme.current).first()
     val context = androidx.compose.ui.platform.LocalContext.current
     val sharedPrefs = remember(context) { context.getSharedPreferences("kdach_prefs", android.content.Context.MODE_PRIVATE) }
     var showBalances by remember {
@@ -64,7 +66,7 @@ fun BalanceHeroCard(
                 .testTag("balance_hero_card_top"),
             variant = CardVariant.SOLID,
             shape = ShapeTokens.Xl,
-            backgroundColor = Primary
+            backgroundColor = heroCardBg
         ) {
             Box(modifier = Modifier.padding(24.dp)) {
                 // Decoration circles for depth
@@ -224,7 +226,7 @@ fun BalanceHeroCard(
                         Text(
                             text = "إظهار الكل",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Primary,
+                            color = primaryColor,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -281,7 +283,7 @@ fun BalanceHeroCard(
                         Text(
                             text = "إظهار الكل",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Primary,
+                            color = primaryColor,
                             fontWeight = FontWeight.Bold
                         )
                     }

@@ -68,9 +68,14 @@ fun TemplatesHeroSummaryCard(
     totalUsages: Int,
     modifier: Modifier = Modifier
 ) {
-    val heroGradient = Brush.verticalGradient(
-        colors = listOf(Color(0xFF1E1E1E), Color(0xFF121212))
-    )
+    val appearance = com.qdash.ui.theme.LocalAppearanceConfig.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
+    val heroGradient = remember(appearance, primaryColor, isDark) {
+        Brush.verticalGradient(
+            colors = com.qdash.ui.theme.deriveHeroGradient(appearance, primaryColor, isDark)
+        )
+    }
     Surface(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(20.dp),

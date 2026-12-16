@@ -112,7 +112,7 @@ fun SubscriptionItem(
                     checked = subscription.isActive,
                     onCheckedChange = onToggleActive,
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                         checkedTrackColor = Primary
                     ),
                     modifier = Modifier.scale(0.8f)

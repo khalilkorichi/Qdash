@@ -67,8 +67,8 @@ fun AddAccountDialog(
     val accountColorPalette = remember(Primary) {
         listOf(
             "#6C63FF" to Primary,
-            "#22C55E" to IncomeGreen,
-            "#EF4444" to ExpenseRed,
+            "#22C55E" to com.qdash.ui.designsystem.tokens.ColorTokens.Success,
+            "#EF4444" to com.qdash.ui.designsystem.tokens.ColorTokens.Danger,
             "#3B82F6" to TransferBlue,
             "#F59E0B" to SavingsAmber,
             "#06B6D4" to Color(0xFF06B6D4),

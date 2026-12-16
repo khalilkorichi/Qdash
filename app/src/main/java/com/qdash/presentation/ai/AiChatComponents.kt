@@ -218,7 +218,7 @@ fun AiStructuredCard(
     modifier: Modifier = Modifier
 ) {
     val isIncome = transactionType == "دخل"
-    val accent = if (isIncome) ColorTokens.Success else ColorTokens.Danger
+    val accent = if (isIncome) com.qdash.ui.theme.IncomeGreen else com.qdash.ui.theme.ExpenseRed
 
     AppCard(
         variant = CardVariant.OUTLINED,
@@ -444,11 +444,17 @@ fun BotAvatar(
     size: Dp,
     modifier: Modifier = Modifier
 ) {
+    val appearance = com.qdash.ui.theme.LocalAppearanceConfig.current
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val avatarColors = remember(appearance, primaryColor, secondaryColor) {
+        com.qdash.ui.theme.deriveAiGradient(appearance, primaryColor, secondaryColor)
+    }
     Box(
         modifier = modifier
             .size(size)
             .background(
-                Brush.linearGradient(listOf(Color(0xFF8B5CF6), Color(0xFF3B82F6), Color(0xFF10B981))),
+                Brush.linearGradient(avatarColors),
                 CircleShape
             ),
         contentAlignment = Alignment.Center

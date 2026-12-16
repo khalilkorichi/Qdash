@@ -390,17 +390,20 @@ fun DelaySalaryForm(uiState: SalaryUiState, viewModel: SalaryViewModel) {
                     .fillMaxWidth()
                     .height(50.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = when (uiState.delayImpact?.severity) {
+                colors = run {
+                    val delayBtnBg = when (uiState.delayImpact?.severity) {
                         DelaySeverity.CRITICAL -> ExpenseRed
                         DelaySeverity.HIGH -> SavingsAmber
                         else -> primary
-                    },
-                    contentColor = Color.White
-                )
+                    }
+                    ButtonDefaults.buttonColors(
+                        containerColor = delayBtnBg,
+                        contentColor = com.qdash.ui.theme.bestOnColor(delayBtnBg)
+                    )
+                }
             ) {
                 if (uiState.isConfirmingDelay) {
-                    CircularProgressIndicator(color = Color.White, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
+                    CircularProgressIndicator(color = LocalContentColor.current, modifier = Modifier.size(22.dp), strokeWidth = 2.dp)
                 } else {
                     Text(
                         text = if (uiState.isEditMode) "تأكيد تعديل التأجيل" else "تأكيد تأجيل الراتب",

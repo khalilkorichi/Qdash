@@ -76,7 +76,7 @@ class MainActivity : ComponentActivity() {
         )
 
         // Apply correct window background color before first Compose frame draws
-        val bgClr = if (isDark) 0xFF09090B.toInt() else 0xFFFBFBFA.toInt()
+        val bgClr = prefs.resolveStartupBackgroundArgb(isDark)
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(bgClr))
 
         // Only request notification permission on boot for returning users who haven't handled it yet;

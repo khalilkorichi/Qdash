@@ -22,6 +22,9 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
+import com.qdash.ui.theme.LocalAppearanceConfig
+import com.qdash.ui.theme.LocalIsDarkTheme
+import com.qdash.ui.theme.scaleShape
 
 @Composable
 fun AppDialog(
@@ -62,10 +65,10 @@ fun AppDialog(
                         alpha = alpha,
                         translationY = translateY
                     ),
-                shape = ShapeTokens.Xl,
+                shape = LocalAppearanceConfig.current.cornerStyle.scaleShape(ShapeTokens.Xl),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (com.qdash.ui.theme.LocalIsDarkTheme.current) {
-                        com.qdash.ui.theme.ElevatedSurfaceDark
+                    containerColor = if (LocalIsDarkTheme.current) {
+                        MaterialTheme.colorScheme.surfaceVariant
                     } else {
                         MaterialTheme.colorScheme.surface
                     }
@@ -193,10 +196,10 @@ fun AppCustomDialog(
                     .fillMaxWidth()
                     .padding(12.dp)
                     .graphicsLayer(alpha = alpha, translationY = translateY),
-                shape = ShapeTokens.Xl,
+                shape = LocalAppearanceConfig.current.cornerStyle.scaleShape(ShapeTokens.Xl),
                 colors = CardDefaults.cardColors(
-                    containerColor = if (com.qdash.ui.theme.LocalIsDarkTheme.current) {
-                        com.qdash.ui.theme.ElevatedSurfaceDark
+                    containerColor = if (LocalIsDarkTheme.current) {
+                        MaterialTheme.colorScheme.surfaceVariant
                     } else {
                         MaterialTheme.colorScheme.surface
                     }

@@ -312,21 +312,23 @@ private fun DebtSummaryCard(debt: Debt, accounts: List<Account>, progress: Float
             Spacer(modifier = Modifier.height(14.dp))
 
             val onSurfaceColor = MaterialTheme.colorScheme.onSurface
-            val metaItems = remember(debt, onSurfaceColor) {
+            val incomeColor = IncomeGreen
+            val expenseColor = ExpenseRed
+            val metaItems = remember(debt, onSurfaceColor, incomeColor, expenseColor) {
                 val creditorLabel = if (isLent) "المدين" else "الدائن / الجهة"
                 val list = mutableListOf(
                     Triple("المبلغ الأصلي", FormatterUtils.formatCurrency(debt.totalAmount), onSurfaceColor),
                     Triple(creditorLabel, debt.creditorName, onSurfaceColor)
                 )
                 if (isLent) {
-                    list.add(Triple("التصنيف", "سلفة للغير", IncomeGreen))
+                    list.add(Triple("التصنيف", "سلفة للغير", incomeColor))
                 } else {
                     when (debt) {
                         is RegularDebt -> list.add(Triple("التصنيف", "دين مرن", SavingsAmber))
                         is InstallmentDebt -> {
                             list.add(Triple("القسط الشهري", FormatterUtils.formatCurrency(debt.minimumPayment), onSurfaceColor))
                             if (debt.interestRate > 0.0) {
-                                list.add(Triple("نسبة الفائدة", "${debt.interestRate}%", ExpenseRed))
+                                list.add(Triple("نسبة الفائدة", "${debt.interestRate}%", expenseColor))
                             }
                         }
                     }

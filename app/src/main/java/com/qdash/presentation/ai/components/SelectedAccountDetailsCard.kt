@@ -68,7 +68,7 @@ fun SelectedAccountDetailsCard(
                             Text(
                                 text = "${if (tx.type == TransactionType.EXPENSE) "-" else "+"}${FormatterUtils.formatCurrency(tx.amount, state.account.currency)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (tx.type == TransactionType.EXPENSE) ColorTokens.Danger else ColorTokens.Success,
+                                color = if (tx.type == TransactionType.EXPENSE) com.qdash.ui.theme.ExpenseRed else com.qdash.ui.theme.IncomeGreen,
                                 maxLines = 1
                             )
                         }

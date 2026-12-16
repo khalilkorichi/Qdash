@@ -61,12 +61,15 @@ fun AddActionFabContainer(
         isExpanded = false
     }
 
-    val menuItems = remember(onAddExpense, onAddIncome, onTransfer, onAddSaving, onDebtPayment) {
+    val expenseColor = ExpenseRed
+    val incomeColor = IncomeGreen
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val menuItems = remember(onAddExpense, onAddIncome, onTransfer, onAddSaving, onDebtPayment, expenseColor, incomeColor, primaryColor) {
         listOf(
-            RadialMenuItem("إضافة مصروف", Icons.Default.Remove, ExpenseRed) {
+            RadialMenuItem("إضافة مصروف", Icons.Default.Remove, expenseColor) {
                 isExpanded = false; onAddExpense()
             },
-            RadialMenuItem("إضافة دخل", Icons.Default.Add, IncomeGreen) {
+            RadialMenuItem("إضافة دخل", Icons.Default.Add, incomeColor) {
                 isExpanded = false; onAddIncome()
             },
             RadialMenuItem("تحويل رصيد", Icons.Default.SwapHoriz, TransferBlue) {
@@ -75,7 +78,7 @@ fun AddActionFabContainer(
             RadialMenuItem("حصالة ادخار", Icons.Default.Savings, SavingsAmber) {
                 isExpanded = false; onAddSaving()
             },
-            RadialMenuItem("سداد ديون", Icons.Default.AccountBalance, Color(0xFF8B5CF6)) {
+            RadialMenuItem("سداد ديون", Icons.Default.AccountBalance, primaryColor) {
                 isExpanded = false; onDebtPayment()
             }
         )

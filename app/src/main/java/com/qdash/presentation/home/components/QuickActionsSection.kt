@@ -43,8 +43,12 @@ fun QuickActionsSection(
     modifier: Modifier = Modifier
 ) {
     val primary = MaterialTheme.colorScheme.primary
+    val incomeColor = IncomeGreen
+    val expenseColor = ExpenseRed
     val bentoRows = remember(
         primary,
+        incomeColor,
+        expenseColor,
         onAddTransactionClick,
         onViewAllTransactionsClick,
         onSavingsClick,
@@ -97,9 +101,9 @@ fun QuickActionsSection(
                         icon = Icons.Default.CardMembership,
                         label = "الاشتراكات",
                         iconBg = Brush.linearGradient(
-                            listOf(ExpenseRed.copy(alpha = 0.20f), ExpenseRed.copy(alpha = 0.06f))
+                            listOf(expenseColor.copy(alpha = 0.20f), expenseColor.copy(alpha = 0.06f))
                         ),
-                        iconColor = ExpenseRed,
+                        iconColor = expenseColor,
                         onClick = onSubscriptionsClick
                     )
                 ),
@@ -108,9 +112,9 @@ fun QuickActionsSection(
                         icon = Icons.Default.Description,
                         label = "المساعد البريدي",
                         iconBg = Brush.linearGradient(
-                            listOf(IncomeGreen.copy(alpha = 0.25f), IncomeGreen.copy(alpha = 0.08f))
+                            listOf(incomeColor.copy(alpha = 0.25f), incomeColor.copy(alpha = 0.08f))
                         ),
-                        iconColor = IncomeGreen,
+                        iconColor = incomeColor,
                         onClick = onDocumentSimulatorClick
                     )
                 )

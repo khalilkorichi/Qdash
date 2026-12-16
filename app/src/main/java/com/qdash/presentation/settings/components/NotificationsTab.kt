@@ -118,7 +118,7 @@ fun NotificationsTab(
 
         SettingsItem(
             icon = Icons.Default.BarChart,
-            iconTint = Color(0xFF8B5CF6),
+            iconTint = Primary,
             title = "التقرير الأسبوعي",
             subtitle = "ملخص أسبوعي للإنفاق والادخار كل أحد",
             trailing = {

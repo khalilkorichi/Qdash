@@ -145,7 +145,11 @@ fun NetWealthCard(
                 .fillMaxWidth()
                 .background(
                     Brush.linearGradient(
-                        if (isDark) listOf(Color(0xFF4338CA), Color(0xFF1E1B4B)) else listOf(Primary, Primary)
+                        com.qdash.ui.theme.deriveNetWorthGradient(
+                            com.qdash.ui.theme.LocalAppearanceConfig.current,
+                            Primary,
+                            isDark
+                        )
                     ),
                     RoundedCornerShape(24.dp)
                 )

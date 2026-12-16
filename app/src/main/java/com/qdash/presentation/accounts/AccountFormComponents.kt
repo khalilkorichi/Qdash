@@ -193,15 +193,16 @@ fun LiveAccountPreviewCard(
                     }
 
                     if (isAmana) {
+                        val accent = MaterialTheme.colorScheme.primary
                         Box(
                             modifier = Modifier
-                                .background(Color(0xFF6C63FF).copy(alpha = 0.15f), ShapeTokens.Xs)
+                                .background(accent.copy(alpha = 0.15f), ShapeTokens.Xs)
                                 .padding(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Text(
                                 text = "أمانة 🛡️",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF6C63FF)
+                                color = accent
                             )
                         }
                     }
