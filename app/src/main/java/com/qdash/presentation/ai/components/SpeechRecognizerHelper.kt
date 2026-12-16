@@ -2,6 +2,7 @@ package com.qdash.presentation.ai.components
 
 import android.content.Context
 import android.content.Intent
+import android.os.Build
 import android.os.Bundle
 import android.speech.RecognitionListener
 import android.speech.RecognizerIntent
@@ -13,16 +14,24 @@ class SpeechRecognizerHelper(private val context: Context) {
     private var speechRecognizer: SpeechRecognizer? = null
     private var isListening = false
 
+    fun isAvailable(): Boolean = runCatching {
+        SpeechRecognizer.isRecognitionAvailable(context)
+    }.getOrDefault(false)
+
     fun startListening(
         onResult: (String) -> Unit,
         onError: (String) -> Unit,
         onReadyForSpeech: () -> Unit = {},
-        onPartialResult: (String) -> Unit = {}
+        onPartialResult: (String) -> Unit = {},
+        onEndOfSpeech: () -> Unit = {},
+        onRmsChanged: (Float) -> Unit = {},
+        onUnavailable: (() -> Unit)? = null
     ) {
         if (isListening) return
 
-        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
-            onError("التعرف على الصوت غير مدعوم في هذا الهاتف.")
+        if (!isAvailable()) {
+            if (onUnavailable != null) onUnavailable()
+            else onError("التعرف على الصوت غير متوفر على هذا الجهاز.")
             return
         }
 
@@ -37,27 +46,38 @@ class SpeechRecognizerHelper(private val context: Context) {
 
                 override fun onBeginningOfSpeech() {}
 
-                override fun onRmsChanged(rmsdB: Float) {}
+                override fun onRmsChanged(rmsdB: Float) {
+                    // Android typically reports rmsdB in [-2, 10]
+                    val normalized = ((rmsdB + 2f) / 12f).coerceIn(0f, 1f)
+                    onRmsChanged(normalized)
+                }
 
                 override fun onBufferReceived(buffer: ByteArray?) {}
 
                 override fun onEndOfSpeech() {
                     isListening = false
+                    onEndOfSpeech()
                 }
 
                 override fun onError(error: Int) {
                     isListening = false
+                    val isServerDisconnected = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        error == SpeechRecognizer.ERROR_SERVER_DISCONNECTED
+                    if ((error == SpeechRecognizer.ERROR_CLIENT || isServerDisconnected) && onUnavailable != null) {
+                        onUnavailable()
+                        return
+                    }
                     val message = when (error) {
                         SpeechRecognizer.ERROR_AUDIO -> "خطأ في تسجيل الصوت"
-                        SpeechRecognizer.ERROR_CLIENT -> "خطأ في اتصال الخدمة"
-                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "صلاحيات الميكروفون مفقودة"
+                        SpeechRecognizer.ERROR_CLIENT -> "تعذّر الاتصال بخدمة التعرف على الصوت"
+                        SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "صلاحية الميكروفون مطلوبة"
                         SpeechRecognizer.ERROR_NETWORK -> "خطأ في الاتصال بالشبكة"
-                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "انتهت مهلة اتصال الشبكة"
-                        SpeechRecognizer.ERROR_NO_MATCH -> "لم يتم فهم الكلام، يرجى المحاولة مجدداً"
-                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "الخدمة مشغولة حالياً"
-                        SpeechRecognizer.ERROR_SERVER -> "خطأ من الخادم"
-                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم الكشف عن كلام"
-                        else -> "خطأ غير معروف في التعرف على الصوت"
+                        SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "انتهت مهلة الاتصال بالشبكة"
+                        SpeechRecognizer.ERROR_NO_MATCH -> "لم أسمع كلاماً واضحاً، حاول مجدداً"
+                        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "خدمة الصوت مشغولة حالياً، حاول بعد لحظة"
+                        SpeechRecognizer.ERROR_SERVER -> "خطأ مؤقت من خادم الصوت"
+                        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "لم يتم التقاط صوت، اضغط وحاول مجدداً"
+                        else -> "تعذّر التعرف على الصوت حالياً"
                     }
                     onError(message)
                 }
@@ -65,17 +85,19 @@ class SpeechRecognizerHelper(private val context: Context) {
                 override fun onResults(results: Bundle?) {
                     isListening = false
                     val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    if (!matches.isNullOrEmpty()) {
-                        onResult(matches[0])
+                    val best = matches?.firstOrNull()?.trim()
+                    if (!best.isNullOrEmpty()) {
+                        onResult(best)
                     } else {
-                        onError("لم يتم تلقي أي نتائج كلامية.")
+                        onError("لم أسمع كلاماً واضحاً، حاول مجدداً")
                     }
                 }
 
                 override fun onPartialResults(partialResults: Bundle?) {
                     val matches = partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    if (!matches.isNullOrEmpty()) {
-                        onPartialResult(matches[0])
+                    val best = matches?.firstOrNull()?.trim()
+                    if (!best.isNullOrEmpty()) {
+                        onPartialResult(best)
                     }
                 }
 
@@ -85,14 +107,13 @@ class SpeechRecognizerHelper(private val context: Context) {
 
         val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
-            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-DZ") // Arabic first (Algeria region)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, "ar-DZ")
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, "ar")
-            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, "ar")
+            putExtra(RecognizerIntent.EXTRA_ONLY_RETURN_LANGUAGE_PREFERENCE, true)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            // Prevent premature stop, give user extra time to pause and formulate sentences
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 6000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 4000L)
-            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 3000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_MINIMUM_LENGTH_MILLIS, 4000L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 2200L)
+            putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1800L)
         }
 
         try {
@@ -101,7 +122,8 @@ class SpeechRecognizerHelper(private val context: Context) {
         } catch (e: Exception) {
             isListening = false
             Log.e("SpeechRecognizerHelper", "Failed to start listening", e)
-            onError("فشل بدء الاستماع: ${e.localizedMessage}")
+            if (onUnavailable != null) onUnavailable()
+            else onError("فشل بدء الاستماع: ${e.localizedMessage ?: "خطأ غير متوقع"}")
         }
     }
 
@@ -116,8 +138,18 @@ class SpeechRecognizerHelper(private val context: Context) {
         }
     }
 
+    fun cancel() {
+        try {
+            speechRecognizer?.cancel()
+        } catch (e: Exception) {
+            Log.e("SpeechRecognizerHelper", "Failed to cancel listening", e)
+        } finally {
+            isListening = false
+        }
+    }
+
     fun destroy() {
-        speechRecognizer?.destroy()
+        runCatching { speechRecognizer?.destroy() }
         speechRecognizer = null
         isListening = false
     }

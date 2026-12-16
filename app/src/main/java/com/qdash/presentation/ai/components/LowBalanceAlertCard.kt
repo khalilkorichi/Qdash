@@ -33,7 +33,12 @@ fun LowBalanceAlertCard(
     modifier: Modifier = Modifier
 ) {
     val currentLimit = editedLimit ?: state.limit
-    var inputVal by remember(messageId, currentLimit) { mutableStateOf(currentLimit.toLong().toString()) }
+    var inputVal by remember(messageId) { mutableStateOf(formatEditableAmount(currentLimit)) }
+    LaunchedEffect(currentLimit) {
+        if (inputVal.isNotEmpty() && inputVal.toDoubleOrNull() != currentLimit) {
+            inputVal = formatEditableAmount(currentLimit)
+        }
+    }
 
     AiSmartCardShell(
         title = "تنبيه الرصيد المنخفض",
@@ -51,9 +56,9 @@ fun LowBalanceAlertCard(
                 OutlinedTextField(
                     value = inputVal,
                     onValueChange = { raw ->
-                        inputVal = raw.filter { it.isDigit() }
-                        val d = inputVal.toDoubleOrNull() ?: 0.0
-                        onLimitFieldChange(messageId, d)
+                        val sanitized = sanitizeDecimalInput(raw, allowDecimal = false)
+                        inputVal = sanitized
+                        onLimitFieldChange(messageId, sanitized.toDoubleOrNull() ?: 0.0)
                     },
                     label = { Text("الحد الأدنى", fontSize = 11.sp) },
                     suffix = { Text("دج", fontSize = 11.sp, color = TextGray) },
@@ -111,7 +116,10 @@ fun LowBalanceAlertCard(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = FormatterUtils.formatCurrency(alert.currentBalance),
+                                text = FormatterUtils.formatCurrency(
+                                    alert.currentBalance,
+                                    currencyCode = alert.currency.ifBlank { "DZD" }
+                                ),
                                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.ExtraBold),
                                 color = ColorTokens.Danger,
                                 maxLines = 1

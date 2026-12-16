@@ -36,7 +36,8 @@ class ViewModelFactory(
             modelClass.isAssignableFrom(com.qdash.presentation.analytics.CardAiChatViewModel::class.java) -> {
                 com.qdash.presentation.analytics.CardAiChatViewModel(
                     cardDbSnapshotUseCase = container.cardDbSnapshotUseCase,
-                    aiRepository = container.aiRepository
+                    aiRepository = container.aiRepository,
+                    preferencesManager = container.preferencesManager
                 ) as T
             }
             modelClass.isAssignableFrom(AiChatViewModel::class.java) -> {
@@ -156,7 +157,8 @@ class ViewModelFactory(
                     driveSyncRepository = container.driveSyncRepository,
                     checkForExistingBackupUseCase = container.checkForExistingBackupUseCase,
                     restoreFromDriveUseCase = container.restoreFromDriveUseCase,
-                    context = context
+                    context = context,
+                    aiRepository = container.aiRepository
                 ) as T
             }
             modelClass.isAssignableFrom(com.qdash.presentation.budgetgoals.BudgetGoalsViewModel::class.java) -> {

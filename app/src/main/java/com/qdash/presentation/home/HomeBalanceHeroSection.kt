@@ -341,7 +341,7 @@ fun PremiumTopBalanceCard(
                     // Percentage change / savings rate badge (matching image "+8.56%")
                     val savingsRatio = if (monthlyIncome > 0) ((monthlyIncome - monthlyExpense) / monthlyIncome).toFloat() else 0f
                     val savingsPercent = (savingsRatio * 100).toInt()
-                    val badgeText = if (savingsPercent >= 0) "+$savingsPercent%" else "$savingsPercent%"
+                    val badgeText = FormatterUtils.formatSignedPercent(savingsPercent)
                     val badgeColor = when {
                         savingsPercent > 0 -> IncomeGreen
                         savingsPercent < 0 -> ExpenseRed

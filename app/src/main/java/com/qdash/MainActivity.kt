@@ -24,9 +24,9 @@ class MainActivity : ComponentActivity() {
     override fun attachBaseContext(newBase: Context) {
         val container = (newBase.applicationContext as? FinTrackApp)?.container
         val prefs = container?.preferencesManager ?: com.qdash.core.preferences.PreferencesManager(newBase)
-        val locale = java.util.Locale(prefs.appLanguage)
+        val locale = java.util.Locale.forLanguageTag(prefs.appLanguage.ifBlank { "ar" })
         java.util.Locale.setDefault(locale)
-        val config = newBase.resources.configuration
+        val config = android.content.res.Configuration(newBase.resources.configuration)
         config.setLocale(locale)
         config.setLayoutDirection(locale)
         super.attachBaseContext(newBase.createConfigurationContext(config))
@@ -35,6 +35,11 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
         super.onCreate(savedInstanceState)
+
+        // Ensure all child windows (DropdownMenu popups, AlertDialogs, BottomSheets, Toasts) inherit RTL natively
+        if (resources.configuration.locales[0]?.language == "ar") {
+            window.decorView.layoutDirection = android.view.View.LAYOUT_DIRECTION_RTL
+        }
 
         val container = (applicationContext as FinTrackApp).container
         val factory = ViewModelFactory(container, applicationContext)

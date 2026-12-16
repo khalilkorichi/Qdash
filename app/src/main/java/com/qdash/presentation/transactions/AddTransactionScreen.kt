@@ -105,34 +105,50 @@ fun AddTransactionScreen(
             isScanningReceipt = true
             try {
                 val base64 = withContext(Dispatchers.IO) {
+                    val maxDim = 1024
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                     context.contentResolver.openInputStream(uri)?.use { stream ->
-                        val bitmap = android.graphics.BitmapFactory.decodeStream(stream) ?: return@use null
-                        val maxDim = 1024
-                        val scaled = if (bitmap.width > maxDim || bitmap.height > maxDim) {
-                            val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
-                            android.graphics.Bitmap.createScaledBitmap(
-                                bitmap,
-                                (bitmap.width * ratio).toInt().coerceAtLeast(1),
-                                (bitmap.height * ratio).toInt().coerceAtLeast(1),
-                                true
-                            )
-                        } else bitmap
+                        android.graphics.BitmapFactory.decodeStream(stream, null, bounds)
+                    }
+                    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
+                    var sampleSize = 1
+                    while (bounds.outWidth / (sampleSize * 2) >= maxDim || bounds.outHeight / (sampleSize * 2) >= maxDim) {
+                        sampleSize *= 2
+                    }
+                    val decodeOpts = android.graphics.BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                    val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+                        android.graphics.BitmapFactory.decodeStream(stream, null, decodeOpts)
+                    } ?: return@withContext null
+                    val scaled = if (bitmap.width > maxDim || bitmap.height > maxDim) {
+                        val ratio = minOf(maxDim.toFloat() / bitmap.width, maxDim.toFloat() / bitmap.height)
+                        android.graphics.Bitmap.createScaledBitmap(
+                            bitmap,
+                            (bitmap.width * ratio).toInt().coerceAtLeast(1),
+                            (bitmap.height * ratio).toInt().coerceAtLeast(1),
+                            true
+                        )
+                    } else bitmap
+                    try {
                         val out = java.io.ByteArrayOutputStream()
-                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, out)
+                        scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 80, out)
                         android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
+                    } finally {
+                        if (scaled !== bitmap) scaled.recycle()
+                        bitmap.recycle()
                     }
                 }
                 if (base64.isNullOrBlank()) {
                     android.widget.Toast.makeText(context, "تعذّر قراءة صورة الفاتورة", android.widget.Toast.LENGTH_SHORT).show()
                 } else {
                     val container = (context.applicationContext as com.qdash.FinTrackApp).container
-                    val catNames = uiState.categories.filter { it.type.name == type.name }.map { it.name }
-                    val result = container.aiRepository.scanReceipt(
+                    val typedCategories = uiState.categories.filter { it.type.name == type.name }
+                    val catNames = typedCategories.map { it.name }
+                    val scanOutcome = container.aiRepository.scanReceiptDetailed(
                         imageBase64 = base64,
                         mimeType = "image/jpeg",
                         availableCategoryNames = catNames
                     )
-                    if (result != null) {
+                    scanOutcome.onSuccess { result ->
                         result.amount?.let { amt ->
                             val formatted = formatEditableAmount(amt)
                             rawAmountValue = TextFieldValue(formatted, selection = TextRange(formatted.length))
@@ -141,11 +157,10 @@ fun AddTransactionScreen(
                             note = merchant
                         }
                         result.suggestedCategoryName?.let { suggested ->
-                            val matched = uiState.categories.firstOrNull {
-                                it.type.name == type.name &&
-                                    (it.name.equals(suggested, ignoreCase = true) ||
-                                        it.name.contains(suggested, ignoreCase = true) ||
-                                        suggested.contains(it.name, ignoreCase = true))
+                            val matched = typedCategories.firstOrNull {
+                                it.name.equals(suggested, ignoreCase = true) ||
+                                    it.name.contains(suggested, ignoreCase = true) ||
+                                    suggested.contains(it.name, ignoreCase = true)
                             }
                             if (matched != null) {
                                 if (matched.parentId != null) {
@@ -162,12 +177,17 @@ fun AddTransactionScreen(
                             result.rawSummary ?: "تمت قراءة الفاتورة وتعبئة الحقول بنجاح",
                             android.widget.Toast.LENGTH_SHORT
                         ).show()
-                    } else {
-                        android.widget.Toast.makeText(
-                            context,
-                            "لم يتم استخراج بيانات من الفاتورة — تأكد من إعداد مفتاح Gemini",
-                            android.widget.Toast.LENGTH_LONG
-                        ).show()
+                    }.onFailure { err ->
+                        val msg = when (err) {
+                            is com.qdash.domain.model.AiFailureException.NetworkFailure ->
+                                "تعذّر مسح الفاتورة: تحقق من اتصال الإنترنت."
+                            is com.qdash.domain.model.AiFailureException.AuthFailure,
+                            is com.qdash.domain.model.AiFailureException.ConfigurationFailure ->
+                                "تعذّر مسح الفاتورة: ${err.message}"
+                            else ->
+                                err.message?.takeIf { it.isNotBlank() } ?: "لم يتم استخراج بيانات من الفاتورة."
+                        }
+                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
             } catch (e: Exception) {

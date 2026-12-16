@@ -52,7 +52,7 @@ fun DashboardCustomizationDialog(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Right,
+                textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth()
             )
         },
@@ -68,7 +68,7 @@ fun DashboardCustomizationDialog(
                     "استخدم مقبض السحب (☰) لترتيب العناصر بالسحب والإفلات، أو الأسهم، والمفاتيح لإظهار/إخفاء أي قسم.",
                     style = MaterialTheme.typography.bodySmall,
                     color = TextGray,
-                    textAlign = TextAlign.Right,
+                    textAlign = TextAlign.Start,
                     modifier = Modifier.fillMaxWidth()
                 )
                 Row(
@@ -224,7 +224,7 @@ fun DashboardCustomizationDialog(
                                 style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
                                 color = MaterialTheme.colorScheme.onSurface,
                                 modifier = Modifier.weight(1f),
-                                textAlign = TextAlign.Right
+                                textAlign = TextAlign.Start
                             )
 
                             Switch(

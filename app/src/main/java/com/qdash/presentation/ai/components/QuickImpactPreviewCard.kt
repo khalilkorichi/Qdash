@@ -89,15 +89,16 @@ fun QuickImpactPreviewCard(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text("قبل: ${FormatterUtils.formatCurrency(state.goalSavedBefore)}", style = MaterialTheme.typography.labelSmall)
+                        val goalColor = if (state.goalSavedAfter >= state.goalSavedBefore) ColorTokens.Success else ColorTokens.Danger
                         Text(
                             text = "بعد: ${FormatterUtils.formatCurrency(state.goalSavedAfter)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                            color = ColorTokens.Success
+                            color = goalColor
                         )
                     }
                     LinearProgressIndicator(
                         progress = { progress },
-                        color = ColorTokens.Success,
+                        color = if (state.goalSavedAfter >= state.goalSavedBefore) ColorTokens.Success else ColorTokens.Danger,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(6.dp)

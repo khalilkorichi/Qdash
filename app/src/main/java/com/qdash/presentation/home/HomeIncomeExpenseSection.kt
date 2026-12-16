@@ -144,9 +144,8 @@ fun IncomeExpenseSplitCards(
                     Text(
                         text = when {
                             !showBalances -> "••%"
-                            hasDeficitWithoutIncome -> "-100%"
-                            savingsPercent >= 0 -> "+$savingsPercent%"
-                            else -> "$savingsPercent%"
+                            hasDeficitWithoutIncome -> FormatterUtils.formatSignedPercent(-100)
+                            else -> FormatterUtils.formatSignedPercent(savingsPercent)
                         },
                         style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface

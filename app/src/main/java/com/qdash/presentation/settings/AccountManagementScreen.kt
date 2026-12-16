@@ -111,7 +111,7 @@ fun AccountManagementScreen(
                         text = "إدارة الحساب",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Right
+                        textAlign = TextAlign.Start
                     )
                 },
                 navigationIcon = {
@@ -251,7 +251,7 @@ fun AccountManagementScreen(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Right
+                        textAlign = TextAlign.Start
                     )
 
                     Text(
@@ -259,7 +259,7 @@ fun AccountManagementScreen(
                         style = MaterialTheme.typography.bodySmall,
                         color = TextGray,
                         modifier = Modifier.fillMaxWidth(),
-                        textAlign = TextAlign.Right
+                        textAlign = TextAlign.Start
                     )
 
                     Spacer(modifier = Modifier.height(2.dp))

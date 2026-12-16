@@ -187,9 +187,8 @@ fun MonthlySavingsDetailsSheet(
                                     Text(
                                         text = when {
                                             !showBalances -> "••%"
-                                            hasDeficitWithoutIncome -> "-100%"
-                                            savingsPercent >= 0 -> "+$savingsPercent%"
-                                            else -> "$savingsPercent%"
+                                            hasDeficitWithoutIncome -> FormatterUtils.formatSignedPercent(-100)
+                                            else -> FormatterUtils.formatSignedPercent(savingsPercent)
                                         },
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontWeight = FontWeight.ExtraBold,
@@ -628,13 +627,12 @@ private fun SavingsKpiTile(
                     val pctInt = changePercent.toInt()
                     val isGood = if (positiveIsGood) pctInt >= 0 else pctInt <= 0
                     val pillColor = if (isGood) IncomeGreen else ExpenseRed
-                    val sign = if (pctInt > 0) "+" else ""
                     Surface(
                         shape = RoundedCornerShape(100.dp),
                         color = pillColor.copy(alpha = 0.12f)
                     ) {
                         Text(
-                            text = "$sign$pctInt%",
+                            text = FormatterUtils.formatSignedPercent(pctInt, showPlus = pctInt > 0),
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 10.sp

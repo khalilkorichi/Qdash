@@ -5,6 +5,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.sp
 import com.qdash.R
 
@@ -17,93 +18,85 @@ val IBMPlexSansArabic = FontFamily(
     Font(R.font.ibmplexsansarabic_bold, FontWeight.Bold)
 )
 
+private val BaseArabicStyle = TextStyle(
+    fontFamily = IBMPlexSansArabic,
+    textDirection = TextDirection.ContentOrRtl
+)
+
 val Typography = Typography(
-    displayLarge = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    displayLarge = BaseArabicStyle.copy(
         fontWeight = FontWeight.Bold,
         fontSize = 32.sp,
         lineHeight = 40.sp,
         letterSpacing = (-0.5).sp
     ),
-    displayMedium = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    displayMedium = BaseArabicStyle.copy(
         fontWeight = FontWeight.Bold,
         fontSize = 28.sp,
         lineHeight = 36.sp,
         letterSpacing = (-0.3).sp
     ),
-    headlineLarge = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    headlineLarge = BaseArabicStyle.copy(
         fontWeight = FontWeight.Bold,
         fontSize = 24.sp,
         lineHeight = 32.sp,
         letterSpacing = (-0.3).sp
     ),
-    headlineMedium = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    headlineMedium = BaseArabicStyle.copy(
         fontWeight = FontWeight.SemiBold,
         fontSize = 22.sp,
         lineHeight = 28.sp,
         letterSpacing = (-0.2).sp
     ),
-    titleLarge = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    titleLarge = BaseArabicStyle.copy(
         fontWeight = FontWeight.Bold,
         fontSize = 20.sp,
         lineHeight = 26.sp,
         letterSpacing = (-0.2).sp
     ),
-    titleMedium = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    titleMedium = BaseArabicStyle.copy(
         fontWeight = FontWeight.Medium,
         fontSize = 15.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.sp
     ),
-    titleSmall = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    titleSmall = BaseArabicStyle.copy(
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.sp
     ),
-    bodyLarge = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    bodyLarge = BaseArabicStyle.copy(
         fontWeight = FontWeight.Normal,
         fontSize = 15.sp,
         lineHeight = 22.sp,
         letterSpacing = 0.sp
     ),
-    bodyMedium = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    bodyMedium = BaseArabicStyle.copy(
         fontWeight = FontWeight.Normal,
         fontSize = 13.sp,
-        lineHeight = 18.sp,
+        lineHeight = 19.sp,
         letterSpacing = 0.sp
     ),
-    bodySmall = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    bodySmall = BaseArabicStyle.copy(
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
+        lineHeight = 17.sp,
         letterSpacing = 0.sp
     ),
-    labelLarge = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    labelLarge = BaseArabicStyle.copy(
         fontWeight = FontWeight.Medium,
         fontSize = 13.sp,
         lineHeight = 18.sp,
         letterSpacing = 0.sp
     ),
-    labelMedium = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    labelMedium = BaseArabicStyle.copy(
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
         lineHeight = 16.sp,
         letterSpacing = 0.sp
     ),
-    labelSmall = TextStyle(
-        fontFamily = IBMPlexSansArabic,
+    labelSmall = BaseArabicStyle.copy(
         fontWeight = FontWeight.Medium,
         fontSize = 11.sp,
         lineHeight = 14.sp,

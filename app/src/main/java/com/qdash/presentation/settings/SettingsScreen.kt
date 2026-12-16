@@ -262,10 +262,15 @@ fun SettingsScreen(
                     showTopBar = false
                 )
                 3 -> AdvancedTab(
-                    customGeminiApiKey = uiState.customGeminiApiKey,
-                    customOpenRouterApiKey = uiState.customOpenRouterApiKey,
-                    onSaveCustomApiKeys = { gemini, openRouter ->
-                        viewModel.saveCustomApiKeys(gemini, openRouter)
+                    selectedAiModel = uiState.selectedAiModel,
+                    onSelectAiModel = { modelId ->
+                        viewModel.selectAiModel(modelId)
+                        Toast.makeText(context, "تم تحديث النموذج الافتراضي.", Toast.LENGTH_SHORT).show()
+                    },
+                    customAiApiKeys = uiState.customAiApiKeys,
+                    providerKeySources = uiState.providerKeySources,
+                    onSaveCustomApiKeys = { keys ->
+                        viewModel.saveCustomApiKeys(keys)
                         Toast.makeText(context, "تم حفظ مفاتيح الذكاء الاصطناعي بنجاح!", Toast.LENGTH_SHORT).show()
                     },
                     onClearCustomApiKeys = {

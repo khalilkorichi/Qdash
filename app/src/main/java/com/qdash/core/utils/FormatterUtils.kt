@@ -103,6 +103,15 @@ object FormatterUtils {
         return convertNumerals(result)
     }
 
+    fun formatSignedPercent(percent: Int, showPlus: Boolean = true): String {
+        val sign = when {
+            percent < 0 -> "-"
+            showPlus -> "+"
+            else -> ""
+        }
+        return convertNumerals("\u200E$sign${kotlin.math.abs(percent)}%")
+    }
+
     fun formatColloquialAlgerian(amount: Double): String? {
         val absAmount = kotlin.math.abs(amount)
         if (absAmount < 1.0) return null

@@ -1,56 +1,58 @@
 package com.qdash.presentation.ai
 
-import android.Manifest
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.Android
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.MicNone
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.qdash.domain.model.AiVoiceState
-import com.qdash.presentation.ai.components.SpeechRecognizerHelper
-import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.qdash.domain.ai.AiVoiceOption
+import com.qdash.domain.model.AiVoiceMode
+import com.qdash.domain.model.AiVoiceState
+import com.qdash.ui.designsystem.components.AppCircleIconButton
+import com.qdash.ui.designsystem.components.SegmentedPillToggle
+import com.qdash.ui.designsystem.tokens.ShapeTokens
 
 @Composable
 fun AiVoiceInputScreen(
@@ -58,275 +60,283 @@ fun AiVoiceInputScreen(
     onNavigateToChat: (String) -> Unit,
     onClose: () -> Unit
 ) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val voiceText by viewModel.voiceText.collectAsStateWithLifecycle()
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val speechHelper = remember { SpeechRecognizerHelper(context) }
+    val controller = rememberAiVoiceSessionController(viewModel)
+    var showSettings by remember { mutableStateOf(false) }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-        onResult = { isGranted ->
-            if (isGranted) {
-                viewModel.startVoiceListening()
-                speechHelper.startListening(
-                    onResult = { text ->
-                        viewModel.updateVoicePartial(text)
-                        viewModel.stopVoiceListening()
-                    },
-                    onError = { message -> viewModel.setVoiceError(message) },
-                    onReadyForSpeech = { viewModel.startVoiceListening() },
-                    onPartialResult = { partial -> viewModel.updateVoicePartial(partial) }
-                )
-            } else {
-                viewModel.setVoiceError("يرجى منح إذن الميكروفون من الإعدادات")
-            }
+    val selectedVoice = remember(uiState.voiceName) { AiVoiceOption.fromApiName(uiState.voiceName) }
+    val engineBadge = remember(selectedVoice, uiState.voicePreferCloudHd, uiState.voicePreferCloudStt, controller.isDeviceSttAvailable) {
+        when {
+            uiState.voicePreferCloudStt || !controller.isDeviceSttAvailable -> "صوت ${selectedVoice.displayNameAr} · تعرف ذكي بالدارجة"
+            uiState.voicePreferCloudHd -> "صوت ${selectedVoice.displayNameAr} · استماع فوري"
+            else -> "صوت الجهاز · استماع فوري"
         }
-    )
-
-    LaunchedEffect(voiceState) {
-        val error = voiceState as? AiVoiceState.Error ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(error.message)
     }
 
-    DisposableEffect(speechHelper) {
-        onDispose { speechHelper.destroy() }
+    val handleClose: () -> Unit = {
+        controller.stopAll()
+        viewModel.setVoiceIdle()
+        viewModel.setVoiceInfoBanner(null)
+        onClose()
     }
 
-    androidx.compose.runtime.CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
+    val handleSwitchToChat: () -> Unit = {
+        controller.stopAll()
+        val carryText = if (uiState.voiceMode == AiVoiceMode.DICTATION) voiceText.trim() else ""
+        viewModel.clearVoiceInput()
+        onNavigateToChat(carryText)
+    }
+
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
         Scaffold(
-            snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
-            containerColor = MaterialTheme.colorScheme.background
+            containerColor = MaterialTheme.colorScheme.background,
+            contentWindowInsets = WindowInsets(0, 0, 0, 0)
         ) { paddingValues ->
-            Box(
+            Column(
                 modifier = Modifier
                     .fillMaxSize()
+                    .background(MaterialTheme.colorScheme.background)
                     .padding(paddingValues)
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(
-                                MaterialTheme.colorScheme.primary.copy(alpha = 0.18f),
-                                MaterialTheme.colorScheme.background,
-                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.52f)
-                            )
-                        )
-                    )
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+                    .imePadding(),
+                horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Column(
+                // Top bar
+                Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    VoiceHeader(
-                        onClose = onClose,
-                        modifier = Modifier.padding(horizontal = 22.dp)
-                    )
-                    Spacer(modifier = Modifier.weight(0.65f))
-                    AnimatedVoiceOrb(
-                        state = voiceState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(160.dp)
-                    )
-                    Spacer(modifier = Modifier.height(26.dp))
-                    TranscribedTextDisplay(
-                        text = voiceText,
-                        state = voiceState,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 22.dp)
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = voiceStatusLabel(voiceState),
-                        style = MaterialTheme.typography.bodyMedium.copy(
-                            fontWeight = FontWeight.SemiBold,
-                            textDirection = TextDirection.Rtl
-                        ),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 22.dp)
-                    )
-                    Spacer(modifier = Modifier.weight(1f))
-                    VoiceInputBottomBar(
-                        state = voiceState,
-                        text = voiceText,
-                        onClose = onClose,
-                        onStartRecording = { permissionLauncher.launch(Manifest.permission.RECORD_AUDIO) },
-                        onStopRecording = {
-                            viewModel.setVoiceProcessing()
-                            speechHelper.stopListening()
-                        },
-                        onNavigateToChat = {
-                            val text = voiceText.trim()
-                            viewModel.preFillMessage(text)
-                            onNavigateToChat(text)
-                        },
-                        onSendVoiceMessage = {
-                            val text = voiceText.trim()
-                            if (text.isBlank()) {
-                                scope.launch { snackbarHostState.showSnackbar("تحدث أولاً قبل الإرسال") }
-                            } else {
-                                viewModel.sendVoiceMessage(text)
-                                onNavigateToChat("")
-                            }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        AppCircleIconButton(
+                            icon = Icons.Rounded.Close,
+                            contentDescription = "إغلاق المساعد الصوتي",
+                            onClick = handleClose,
+                            size = 40.dp,
+                            iconSize = 20.dp,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            borderColor = MaterialTheme.colorScheme.outline
+                        )
+                        if (uiState.messages.isNotEmpty()) {
+                            Spacer(modifier = Modifier.width(40.dp))
                         }
-                    )
-                }
-            }
-        }
-    }
-}
+                    }
 
-@Composable
-private fun VoiceHeader(
-    onClose: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Right side (RTL): Robot icon + text
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f),
-                modifier = Modifier.size(42.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Android,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-            Column(
-                modifier = Modifier.padding(start = 10.dp),
-                horizontalAlignment = Alignment.Start
-            ) {
-                Text(
-                    text = "المستشار المالي الذكي",
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "جاهز لفهم معاملاتك بالعربية",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "المساعد الصوتي",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
+                            color = MaterialTheme.colorScheme.onBackground,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        val sessionSubtitle = uiState.currentSessionTitle
+                            .takeIf { it != AiChatViewModel.NEW_SESSION_TITLE }
+                            ?: "محادثة جديدة"
+                        Text(
+                            text = sessionSubtitle,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
 
-        // Left side (RTL): Close button
-        IconButton(onClick = onClose) {
-            Icon(Icons.Default.Close, contentDescription = "خروج")
-        }
-    }
-}
-
-@Composable
-private fun VoiceInputBottomBar(
-    state: AiVoiceState,
-    text: String,
-    onClose: () -> Unit,
-    onStartRecording: () -> Unit,
-    onStopRecording: () -> Unit,
-    onNavigateToChat: () -> Unit,
-    onSendVoiceMessage: () -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .padding(bottom = 24.dp, start = 24.dp, end = 24.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
-        // Right side (RTL): Actions container
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            // Keyboard FAB (always switch to typing mode)
-            Surface(
-                shape = CircleShape,
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-                tonalElevation = 6.dp,
-                shadowElevation = 8.dp,
-                onClick = onNavigateToChat,
-                modifier = Modifier.size(52.dp)
-            ) {
-                Box(contentAlignment = Alignment.Center) {
-                    Icon(
-                        imageVector = Icons.Default.Keyboard,
-                        contentDescription = "التبديل للكتابة",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-            }
-
-            // Send FAB (only visible if text is not blank)
-            if (text.isNotBlank()) {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primary,
-                    tonalElevation = 6.dp,
-                    shadowElevation = 8.dp,
-                    onClick = onSendVoiceMessage,
-                    modifier = Modifier.size(52.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.Send,
-                            contentDescription = "إرسال الأمر",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(24.dp)
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (uiState.messages.isNotEmpty()) {
+                            AppCircleIconButton(
+                                icon = Icons.Rounded.Add,
+                                contentDescription = "محادثة جديدة",
+                                onClick = controller::onNewConversation,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                                tint = MaterialTheme.colorScheme.onSurface,
+                                containerColor = MaterialTheme.colorScheme.surface,
+                                borderColor = MaterialTheme.colorScheme.outline
+                            )
+                        }
+                        AppCircleIconButton(
+                            icon = Icons.Rounded.Tune,
+                            contentDescription = "إعدادات الصوت",
+                            onClick = { showSettings = true },
+                            size = 40.dp,
+                            iconSize = 19.dp,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            containerColor = MaterialTheme.colorScheme.surface,
+                            borderColor = MaterialTheme.colorScheme.outline
                         )
                     }
                 }
-            }
-        }
 
-        // Center: Mic button
-        MicrophoneButton(
-            state = state,
-            onStartRecording = onStartRecording,
-            onStopRecording = onStopRecording
-        )
+                // Mode toggle
+                SegmentedPillToggle(
+                    option1Label = "محادثة صوتية",
+                    option2Label = "إملاء نصي",
+                    option1Icon = Icons.Rounded.GraphicEq,
+                    option2Icon = Icons.Rounded.MicNone,
+                    selectedIndex = if (uiState.voiceMode == AiVoiceMode.CONVERSATION) 0 else 1,
+                    onOptionSelected = { idx ->
+                        controller.onSwitchMode(if (idx == 0) AiVoiceMode.CONVERSATION else AiVoiceMode.DICTATION)
+                    },
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
 
-        // Left side (RTL): Close FAB
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.9f),
-            tonalElevation = 6.dp,
-            shadowElevation = 8.dp,
-            onClick = onClose,
-            modifier = Modifier.size(52.dp)
-        ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "خروج",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Engine pill
+                Surface(
+                    onClick = { showSettings = true },
+                    shape = ShapeTokens.Full,
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = engineBadge,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Reactive minimalist QDash orb
+                AnimatedVoiceOrb(
+                    state = voiceState,
+                    onClick = controller::onPrimaryAction
+                )
+
+                Spacer(modifier = Modifier.height(4.dp))
+
+                Text(
+                    text = voiceStatusLabel(voiceState, uiState.voiceMode),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = if (voiceState is AiVoiceState.Error) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onBackground
+                    },
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = voiceStatusSubtitle(voiceState, uiState.voiceMode),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(horizontal = 24.dp)
+                )
+
+                AnimatedVisibility(
+                    visible = !uiState.voiceInfoBanner.isNullOrBlank(),
+                    enter = fadeIn(),
+                    exit = fadeOut()
+                ) {
+                    Surface(
+                        onClick = { viewModel.setVoiceInfoBanner(null) },
+                        shape = ShapeTokens.Full,
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        modifier = Modifier.padding(top = 8.dp, start = 20.dp, end = 20.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Info,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Text(
+                                text = uiState.voiceInfoBanner.orEmpty(),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Conversation transcript / Dictation editor
+                VoiceTranscriptPanel(
+                    mode = uiState.voiceMode,
+                    state = voiceState,
+                    messages = uiState.messages,
+                    voiceText = voiceText,
+                    lastVoiceReply = uiState.lastVoiceReply,
+                    onVoiceTextChange = viewModel::setVoiceTextEditable,
+                    onQuickPromptClick = controller::onSendQuickPrompt,
+                    onReplayLastReply = controller::onReplayLastReply,
+                    modifier = Modifier.weight(1f)
+                )
+
+                // Centered bottom controls
+                VoiceBottomControls(
+                    mode = uiState.voiceMode,
+                    state = voiceState,
+                    isMuted = uiState.isVoiceMuted,
+                    hasDictationText = voiceText.isNotBlank(),
+                    onPrimaryClick = controller::onPrimaryAction,
+                    onSwitchToChat = handleSwitchToChat,
+                    onToggleMute = controller::onToggleMute,
+                    onClearDictation = viewModel::clearVoiceInput,
+                    onSendDictation = {
+                        val text = voiceText.trim()
+                        if (text.isNotBlank()) {
+                            controller.stopAll()
+                            viewModel.sendVoiceMessage(text)
+                            onNavigateToChat("")
+                        }
+                    }
                 )
             }
         }
-    }
-}
 
-private fun voiceStatusLabel(state: AiVoiceState): String = when (state) {
-    AiVoiceState.Idle -> "انقر للتحدث"
-    AiVoiceState.Listening -> "جار الاستماع..."
-    AiVoiceState.Processing -> "جار الفهم..."
-    is AiVoiceState.Transcribed -> "فهمت! يمكنك الإرسال أو الانتقال للكتابة"
-    is AiVoiceState.Error -> "حدث خطأ، يمكنك إعادة المحاولة"
+        if (showSettings) {
+            VoiceSettingsSheet(
+                selectedVoiceName = uiState.voiceName,
+                selectedSpeed = uiState.voiceSpeed,
+                autoContinue = uiState.voiceAutoContinue,
+                preferCloudHd = uiState.voicePreferCloudHd,
+                preferCloudStt = uiState.voicePreferCloudStt,
+                onSelectVoice = viewModel::setVoiceName,
+                onSelectSpeed = viewModel::setVoiceSpeed,
+                onToggleAutoContinue = viewModel::setVoiceAutoContinue,
+                onTogglePreferCloudHd = viewModel::setVoicePreferCloudHd,
+                onTogglePreferCloudStt = viewModel::setVoicePreferCloudStt,
+                onDismiss = { showSettings = false }
+            )
+        }
+    }
 }

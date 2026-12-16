@@ -65,4 +65,13 @@ class FormatterUtilsTest {
             assertEquals("دج", FormatterUtils.currencySymbol(code))
         }
     }
+
+    @Test
+    fun formatSignedPercent_addsLrmAndSignCorrectly() {
+        assertEquals("\u200E+0%", FormatterUtils.formatSignedPercent(0, showPlus = true))
+        assertEquals("\u200E0%", FormatterUtils.formatSignedPercent(0, showPlus = false))
+        assertEquals("\u200E+8%", FormatterUtils.formatSignedPercent(8))
+        assertEquals("\u200E8%", FormatterUtils.formatSignedPercent(8, showPlus = false))
+        assertEquals("\u200E-12%", FormatterUtils.formatSignedPercent(-12))
+    }
 }

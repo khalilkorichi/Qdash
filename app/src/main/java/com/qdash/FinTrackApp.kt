@@ -20,9 +20,9 @@ class FinTrackApp : Application() {
 
     override fun attachBaseContext(base: Context) {
         val prefs = com.qdash.core.preferences.PreferencesManager(base)
-        val locale = java.util.Locale(prefs.appLanguage)
+        val locale = java.util.Locale.forLanguageTag(prefs.appLanguage.ifBlank { "ar" })
         java.util.Locale.setDefault(locale)
-        val config = base.resources.configuration
+        val config = android.content.res.Configuration(base.resources.configuration)
         config.setLocale(locale)
         config.setLayoutDirection(locale)
         super.attachBaseContext(base.createConfigurationContext(config))

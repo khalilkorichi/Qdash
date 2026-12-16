@@ -520,12 +520,12 @@ internal fun FinTrackNavGraph(
                 viewModel = aiChatViewModel,
                 onNavigateToChat = { initialText ->
                     if (initialText.isNotBlank()) {
-                        navController.currentBackStackEntry
-                            ?.savedStateHandle
-                            ?.set("ai_initial_message", initialText)
+                        aiChatViewModel.setInputText(initialText)
                     }
-                    navController.navigate(Screen.AiChat.route) {
-                        launchSingleTop = true
+                    if (!navController.popBackStack(Screen.AiChat.route, false)) {
+                        navController.navigate(Screen.AiChat.route) {
+                            launchSingleTop = true
+                        }
                     }
                 },
                 onClose = {

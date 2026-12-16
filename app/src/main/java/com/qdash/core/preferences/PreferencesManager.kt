@@ -2,9 +2,14 @@ package com.qdash.core.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
+import com.qdash.domain.ai.AiModelCatalog
+import com.qdash.domain.ai.AiProviderType
 import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -24,8 +29,21 @@ class PreferencesManager(context: Context) {
 
     val cachedTheme = AtomicReference<ThemeMode>(ThemeMode.SYSTEM)
 
+    private val _selectedAiModelFlow = MutableStateFlow(AiModelCatalog.DEFAULT_MODEL_ID)
+    val selectedAiModelFlow: StateFlow<String> = _selectedAiModelFlow.asStateFlow()
+
     init {
         loadInitialThemeSync()
+        _selectedAiModelFlow.value = readAndMigrateSelectedAiModel()
+    }
+
+    private fun readAndMigrateSelectedAiModel(): String {
+        val raw = mainPrefs.getString("selected_ai_model", null)
+        val migrated = AiModelCatalog.migrateLegacyModelId(raw)
+        if (raw != null && raw != migrated) {
+            mainPrefs.edit().putString("selected_ai_model", migrated).apply()
+        }
+        return migrated
     }
 
     fun loadInitialThemeSync(): ThemeMode {
@@ -154,16 +172,12 @@ class PreferencesManager(context: Context) {
         set(value) = mainPrefs.edit().putBoolean("amount_words_enabled", value).apply()
 
     var selectedAiModel: String
-        get() {
-            val saved = mainPrefs.getString("selected_ai_model", "gemini-2.5-flash") ?: "gemini-2.5-flash"
-            return if (saved in setOf("gemini-3.6-flash-high", "gemini-3.6-flash", "gemini-3.5-flash-lite")) {
-                mainPrefs.edit().putString("selected_ai_model", "gemini-2.5-flash").apply()
-                "gemini-2.5-flash"
-            } else {
-                saved
-            }
+        get() = readAndMigrateSelectedAiModel().also { _selectedAiModelFlow.value = it }
+        set(value) {
+            val normalized = AiModelCatalog.migrateLegacyModelId(value)
+            mainPrefs.edit().putString("selected_ai_model", normalized).apply()
+            _selectedAiModelFlow.value = normalized
         }
-        set(value) = mainPrefs.edit().putString("selected_ai_model", value).apply()
 
     // Persistent Notification Preferences
     var notifBillingReminder: Boolean
@@ -199,6 +213,10 @@ class PreferencesManager(context: Context) {
         get() = dashboardPrefs.getLong("cached_home_ai_insight_time", 0L)
         set(value) = dashboardPrefs.edit().putLong("cached_home_ai_insight_time", value).apply()
 
+    var cachedHomeAiSuggestionBucket: Int
+        get() = dashboardPrefs.getInt("cached_home_ai_suggestion_bucket", -1)
+        set(value) = dashboardPrefs.edit().putInt("cached_home_ai_suggestion_bucket", value).apply()
+
     // Optional User-Provided Custom AI API Keys (BYOK)
     var customGeminiApiKey: String
         get() = mainPrefs.getString("custom_gemini_api_key", "") ?: ""
@@ -207,6 +225,70 @@ class PreferencesManager(context: Context) {
     var customOpenRouterApiKey: String
         get() = mainPrefs.getString("custom_openrouter_api_key", "") ?: ""
         set(value) = mainPrefs.edit().putString("custom_openrouter_api_key", value.trim()).apply()
+
+    var customOpenCodeApiKey: String
+        get() = mainPrefs.getString("custom_opencode_api_key", "") ?: ""
+        set(value) = mainPrefs.edit().putString("custom_opencode_api_key", value.trim()).apply()
+
+    var customNvidiaApiKey: String
+        get() = mainPrefs.getString("custom_nvidia_api_key", "") ?: ""
+        set(value) = mainPrefs.edit().putString("custom_nvidia_api_key", value.trim()).apply()
+
+    var customAgentRouterApiKey: String
+        get() = mainPrefs.getString("custom_agentrouter_api_key", "") ?: ""
+        set(value) = mainPrefs.edit().putString("custom_agentrouter_api_key", value.trim()).apply()
+
+    fun getCustomAiApiKey(provider: AiProviderType): String = when (provider) {
+        AiProviderType.GEMINI -> customGeminiApiKey
+        AiProviderType.OPENROUTER -> customOpenRouterApiKey
+        AiProviderType.OPENCODE -> customOpenCodeApiKey
+        AiProviderType.NVIDIA -> customNvidiaApiKey
+        AiProviderType.AGENTROUTER -> customAgentRouterApiKey
+    }
+
+    fun setCustomAiApiKey(provider: AiProviderType, value: String) {
+        when (provider) {
+            AiProviderType.GEMINI -> customGeminiApiKey = value
+            AiProviderType.OPENROUTER -> customOpenRouterApiKey = value
+            AiProviderType.OPENCODE -> customOpenCodeApiKey = value
+            AiProviderType.NVIDIA -> customNvidiaApiKey = value
+            AiProviderType.AGENTROUTER -> customAgentRouterApiKey = value
+        }
+    }
+
+    fun clearCustomAiApiKeys() {
+        mainPrefs.edit()
+            .remove("custom_gemini_api_key")
+            .remove("custom_openrouter_api_key")
+            .remove("custom_opencode_api_key")
+            .remove("custom_nvidia_api_key")
+            .remove("custom_agentrouter_api_key")
+            .apply()
+    }
+
+    var lastActiveAiSessionTitle: String
+        get() = mainPrefs.getString("last_active_ai_session_title", "") ?: ""
+        set(value) = mainPrefs.edit().putString("last_active_ai_session_title", value.trim()).apply()
+
+    var voiceAutoContinue: Boolean
+        get() = mainPrefs.getBoolean("voice_auto_continue", true)
+        set(value) = mainPrefs.edit().putBoolean("voice_auto_continue", value).apply()
+
+    var voiceName: String
+        get() = mainPrefs.getString("voice_name", "Kore") ?: "Kore"
+        set(value) = mainPrefs.edit().putString("voice_name", value.ifBlank { "Kore" }).apply()
+
+    var voiceSpeed: Float
+        get() = mainPrefs.getFloat("voice_speed", 1.0f).coerceIn(0.75f, 1.4f)
+        set(value) = mainPrefs.edit().putFloat("voice_speed", value.coerceIn(0.75f, 1.4f)).apply()
+
+    var voicePreferCloudHd: Boolean
+        get() = mainPrefs.getBoolean("voice_prefer_cloud_hd", true)
+        set(value) = mainPrefs.edit().putBoolean("voice_prefer_cloud_hd", value).apply()
+
+    var voicePreferCloudStt: Boolean
+        get() = mainPrefs.getBoolean("voice_prefer_cloud_stt", false)
+        set(value) = mainPrefs.edit().putBoolean("voice_prefer_cloud_stt", value).apply()
 
     var notificationPermissionHandled: Boolean
         get() = mainPrefs.getBoolean("notification_permission_handled", false)
@@ -380,5 +462,6 @@ class PreferencesManager(context: Context) {
         dashboardPrefs.edit().clear().apply()
         searchPrefs.edit().clear().apply()
         cachedTheme.set(ThemeMode.SYSTEM)
+        _selectedAiModelFlow.value = AiModelCatalog.DEFAULT_MODEL_ID
     }
 }

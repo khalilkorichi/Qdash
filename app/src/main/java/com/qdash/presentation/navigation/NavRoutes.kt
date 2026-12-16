@@ -2,6 +2,8 @@ package com.qdash.presentation.navigation
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.unit.Dp
@@ -69,8 +71,8 @@ sealed class Screen(val route: String, val title: String, val icon: ImageVector?
     }
 
     // AI Chat Screen
-    object AiChat : Screen("ai_chat", "المساعد الذكي قداشّ", Icons.Default.Android)
-    object AiVoice : Screen("ai_voice", "الإدخال الصوتي", Icons.Default.Mic)
+    object AiChat : Screen("ai_chat", "المساعد الذكي قداشّ", Icons.Rounded.AutoAwesome)
+    object AiVoice : Screen("ai_voice", "المساعد الصوتي", Icons.Rounded.GraphicEq)
 
     // Document Simulator Features
     object DocumentSimulatorEntry : Screen("document_simulator_entry", "المحاكي البريدي", Icons.Default.Description)

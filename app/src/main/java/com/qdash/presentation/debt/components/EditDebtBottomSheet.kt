@@ -92,7 +92,7 @@ fun EditRegularDebtBottomSheet(
                     text = if (isLent) "تعديل تفاصيل السلفة" else "تعديل تفاصيل الالتزام المرن",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 20.sp),
                     color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Right
+                    textAlign = TextAlign.Start
                 )
 
                 AppInput(
@@ -335,7 +335,7 @@ fun EditInstallmentDebtBottomSheet(
                     text = "تعديل تفاصيل القرض المقسط",
                     style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.ExtraBold, fontSize = 20.sp),
                     color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Right
+                    textAlign = TextAlign.Start
                 )
 
                 AppInput(

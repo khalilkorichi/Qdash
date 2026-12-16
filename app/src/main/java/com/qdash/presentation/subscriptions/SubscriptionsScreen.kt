@@ -605,7 +605,7 @@ private fun AddOrEditSubscriptionDialog(
                     text = if (isEditing) "تعديل الاشتراك الدوري" else "تسجيل اشتراك جديد",
                     fontWeight = FontWeight.ExtraBold,
                     modifier = Modifier.fillMaxWidth(),
-                    textAlign = TextAlign.Right,
+                    textAlign = TextAlign.Start,
                     color = MaterialTheme.colorScheme.onSurface
                 )
             },

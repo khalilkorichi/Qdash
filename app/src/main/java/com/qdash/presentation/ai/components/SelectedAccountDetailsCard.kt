@@ -32,7 +32,8 @@ fun SelectedAccountDetailsCard(
     val parsedColor = remember(state.account.color) {
         try { Color(android.graphics.Color.parseColor(accColorHex)) } catch (_: Exception) { ColorTokens.Info }
     }
-    val formattedBalance = FormatterUtils.formatCurrency(state.account.balance, state.account.currency)
+    val accountCurrency = state.account.currency.ifBlank { "DZD" }
+    val formattedBalance = FormatterUtils.formatCurrency(state.account.balance, currencyCode = accountCurrency)
 
     AiSmartCardShell(
         title = state.account.name,
@@ -65,10 +66,15 @@ fun SelectedAccountDetailsCard(
                                 modifier = Modifier.weight(1f)
                             )
                             Spacer(modifier = Modifier.width(8.dp))
+                            val isOutflow = when (tx.type) {
+                                TransactionType.EXPENSE -> true
+                                TransactionType.INCOME -> false
+                                TransactionType.TRANSFER -> tx.isDebit
+                            }
                             Text(
-                                text = "${if (tx.type == TransactionType.EXPENSE) "-" else "+"}${FormatterUtils.formatCurrency(tx.amount, state.account.currency)}",
+                                text = "${if (isOutflow) "-" else "+"}${FormatterUtils.formatCurrency(tx.amount, currencyCode = accountCurrency)}",
                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = if (tx.type == TransactionType.EXPENSE) ColorTokens.Danger else ColorTokens.Success,
+                                color = if (isOutflow) ColorTokens.Danger else ColorTokens.Success,
                                 maxLines = 1
                             )
                         }

@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Check
@@ -14,15 +15,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.Category
+import com.qdash.domain.model.CategoryType
 import com.qdash.domain.model.Transaction
 import com.qdash.domain.model.TransactionType
 import com.qdash.presentation.ai.AiChatMessage
 import com.qdash.presentation.ai.DraftField
+import com.qdash.ui.designsystem.components.AppDropdownMenu
+import com.qdash.ui.designsystem.components.AppDropdownMenuItem
+import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.theme.TextGray
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -43,9 +50,24 @@ fun TransactionDraftCard(
     val currentCategoryId = message.editedCategoryId ?: draft.categoryId
     val currentAccountId = message.editedAccountId ?: draft.accountId
 
-    var amountText by remember(message.id, currentAmount) {
-        mutableStateOf(if (currentAmount == currentAmount.toLong().toDouble()) currentAmount.toLong().toString() else currentAmount.toString())
+    val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
+    val filteredCategories = remember(categories, currentType) {
+        val target = if (currentType == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
+        categories.filter { it.type == target }
     }
+    val selectedAccount = accounts.find { it.id == currentAccountId }
+    val accountCurrency = selectedAccount?.currency?.ifBlank { "DZD" } ?: "DZD"
+
+    var amountText by remember(message.id) { mutableStateOf(formatEditableAmount(currentAmount)) }
+    LaunchedEffect(currentAmount) {
+        if (amountText.isNotEmpty() && !amountText.endsWith('.') && amountText.toDoubleOrNull() != currentAmount) {
+            amountText = formatEditableAmount(currentAmount)
+        }
+    }
+    val parsedAmount = amountText.toDoubleOrNull()
+    val hasValidAccount = activeAccounts.any { it.id == currentAccountId }
+    val canConfirm = (parsedAmount != null && parsedAmount > 0.0) && hasValidAccount
+
     var showCategoryDropdown by remember { mutableStateOf(false) }
     var showAccountDropdown by remember { mutableStateOf(false) }
 
@@ -84,19 +106,17 @@ fun TransactionDraftCard(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { raw ->
-                        amountText = raw.filter { it.isDigit() || it == '.' }
-                        val parsed = amountText.toDoubleOrNull()
-                        if (parsed != null) onUpdateDraftField?.invoke(DraftField.AMOUNT, parsed)
+                        val sanitized = sanitizeDecimalInput(raw)
+                        amountText = sanitized
+                        onUpdateDraftField?.invoke(DraftField.AMOUNT, sanitized.toDoubleOrNull() ?: 0.0)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(
                         fontWeight = FontWeight.Bold
                     ),
-                    suffix = { Text("دج", fontSize = 12.sp, color = TextGray) },
+                    suffix = { Text(FormatterUtils.currencySymbol(accountCurrency), fontSize = 12.sp, color = TextGray) },
                     singleLine = true,
-                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Decimal
-                    ),
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(8.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.primary,
@@ -105,7 +125,7 @@ fun TransactionDraftCard(
                 )
             } else {
                 Text(
-                    text = com.qdash.core.utils.FormatterUtils.formatCurrency(currentAmount),
+                    text = FormatterUtils.formatCurrency(currentAmount, currencyCode = accountCurrency),
                     fontWeight = FontWeight.Bold,
                     fontSize = 13.sp
                 )
@@ -126,15 +146,23 @@ fun TransactionDraftCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     listOf(
-                        Triple(TransactionType.EXPENSE, "مصاريف", Color(0xFFEF4444)),
-                        Triple(TransactionType.INCOME, "دخل", Color(0xFF22C55E)),
-                        Triple(TransactionType.TRANSFER, "تحويل", Color(0xFF3B82F6))
+                        Triple(TransactionType.EXPENSE, "مصاريف", ColorTokens.Danger),
+                        Triple(TransactionType.INCOME, "دخل", ColorTokens.Success)
                     ).forEach { (type, label, color) ->
                         val isSelected = currentType == type
                         Surface(
                             modifier = Modifier
                                 .weight(1f)
-                                .clickable { onUpdateDraftField?.invoke(DraftField.TYPE, type) },
+                                .clickable {
+                                    onUpdateDraftField?.invoke(DraftField.TYPE, type)
+                                    val newTarget = if (type == TransactionType.INCOME) CategoryType.INCOME else CategoryType.EXPENSE
+                                    val matching = categories.filter { it.type == newTarget }
+                                    if (matching.none { it.id == currentCategoryId }) {
+                                        matching.firstOrNull()?.let { first ->
+                                            onUpdateDraftField?.invoke(DraftField.CATEGORY_ID, first.id)
+                                        }
+                                    }
+                                },
                             shape = RoundedCornerShape(6.dp),
                             color = if (isSelected) color.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceVariant,
                             border = BorderStroke(
@@ -171,8 +199,9 @@ fun TransactionDraftCard(
                 fontWeight = FontWeight.Medium
             )
             Spacer(modifier = Modifier.height(2.dp))
-            if (isInteractable && categories.isNotEmpty()) {
-                val selectedCatName = categories.find { it.id == currentCategoryId }?.name
+            if (isInteractable && filteredCategories.isNotEmpty()) {
+                val selectedCatName = filteredCategories.find { it.id == currentCategoryId }?.name
+                    ?: categories.find { it.id == currentCategoryId }?.name
                     ?: message.categoryName ?: "غير محدد"
                 Box {
                     Surface(
@@ -202,25 +231,18 @@ fun TransactionDraftCard(
                             )
                         }
                     }
-                    DropdownMenu(
+                    AppDropdownMenu(
                         expanded = showCategoryDropdown,
                         onDismissRequest = { showCategoryDropdown = false }
                     ) {
-                        categories.forEach { cat ->
-                            DropdownMenuItem(
-                                text = { Text(cat.name, fontSize = 13.sp) },
+                        filteredCategories.forEach { cat ->
+                            AppDropdownMenuItem(
+                                text = cat.name,
+                                isSelected = cat.id == currentCategoryId,
                                 onClick = {
                                     onUpdateDraftField?.invoke(DraftField.CATEGORY_ID, cat.id)
                                     showCategoryDropdown = false
-                                },
-                                leadingIcon = if (cat.id == currentCategoryId) ({
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }) else null
+                                }
                             )
                         }
                     }
@@ -243,8 +265,8 @@ fun TransactionDraftCard(
                 fontWeight = FontWeight.Medium
             )
             Spacer(modifier = Modifier.height(2.dp))
-            if (isInteractable && accounts.isNotEmpty()) {
-                val selectedAccName = accounts.find { it.id == currentAccountId }?.name
+            if (isInteractable && activeAccounts.isNotEmpty()) {
+                val selectedAccName = activeAccounts.find { it.id == currentAccountId }?.name
                     ?: message.accountName ?: "غير محدد"
                 Box {
                     Surface(
@@ -274,25 +296,18 @@ fun TransactionDraftCard(
                             )
                         }
                     }
-                    DropdownMenu(
+                    AppDropdownMenu(
                         expanded = showAccountDropdown,
                         onDismissRequest = { showAccountDropdown = false }
                     ) {
-                        accounts.forEach { acc ->
-                            DropdownMenuItem(
-                                text = { Text(acc.name, fontSize = 13.sp) },
+                        activeAccounts.forEach { acc ->
+                            AppDropdownMenuItem(
+                                text = acc.name,
+                                isSelected = acc.id == currentAccountId,
                                 onClick = {
                                     onUpdateDraftField?.invoke(DraftField.ACCOUNT_ID, acc.id)
                                     showAccountDropdown = false
-                                },
-                                leadingIcon = if (acc.id == currentAccountId) ({
-                                    Icon(
-                                        Icons.Default.Check,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }) else null
+                                }
                             )
                         }
                     }
@@ -315,7 +330,7 @@ fun TransactionDraftCard(
                     fontWeight = FontWeight.Medium
                 )
                 Spacer(modifier = Modifier.height(2.dp))
-                var noteText by remember(message.id, currentNote) { mutableStateOf(currentNote) }
+                var noteText by remember(message.id) { mutableStateOf(currentNote) }
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { raw ->
@@ -340,12 +355,12 @@ fun TransactionDraftCard(
                 message.isConfirmed -> {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Color(0xFF22C55E).copy(alpha = 0.1f),
+                        color = ColorTokens.Success.copy(alpha = 0.1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
                             text = "تمت الإضافة بنجاح ✅",
-                            color = Color(0xFF22C55E),
+                            color = ColorTokens.Success,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
@@ -356,12 +371,12 @@ fun TransactionDraftCard(
                 message.isCancelled -> {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Color(0xFFEF4444).copy(alpha = 0.1f),
+                        color = ColorTokens.Danger.copy(alpha = 0.1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
                         Text(
                             text = "تم إلغاء المسودة ❌",
-                            color = Color(0xFFEF4444),
+                            color = ColorTokens.Danger,
                             fontWeight = FontWeight.Bold,
                             fontSize = 12.sp,
                             textAlign = TextAlign.Center,
@@ -377,8 +392,8 @@ fun TransactionDraftCard(
                         OutlinedButton(
                             onClick = onCancelDraft,
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
-                            border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ColorTokens.Danger),
+                            border = BorderStroke(1.dp, ColorTokens.Danger),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
@@ -387,8 +402,9 @@ fun TransactionDraftCard(
 
                         Button(
                             onClick = onConfirmDraft,
+                            enabled = canConfirm,
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E)),
+                            colors = ButtonDefaults.buttonColors(containerColor = ColorTokens.Success),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
@@ -399,4 +415,30 @@ fun TransactionDraftCard(
             }
         }
     }
+}
+
+internal fun formatEditableAmount(amount: Double): String {
+    if (amount <= 0.0) return ""
+    return if (amount == amount.toLong().toDouble()) amount.toLong().toString() else amount.toString()
+}
+
+internal fun sanitizeDecimalInput(raw: String, allowDecimal: Boolean = true): String {
+    val sb = StringBuilder(raw.length)
+    var seenDot = false
+    for (ch in raw) {
+        val normalized = when (ch) {
+            in '\u0660'..'\u0669' -> ('0'.code + (ch.code - '\u0660'.code)).toChar()
+            in '\u06F0'..'\u06F9' -> ('0'.code + (ch.code - '\u06F0'.code)).toChar()
+            '\u066B', ',' -> '.'
+            else -> ch
+        }
+        when {
+            normalized in '0'..'9' -> sb.append(normalized)
+            allowDecimal && normalized == '.' && !seenDot -> {
+                seenDot = true
+                sb.append('.')
+            }
+        }
+    }
+    return sb.toString()
 }

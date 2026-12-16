@@ -102,7 +102,7 @@ fun MetricSwitcherRow(
                         text = "دليل المؤشرات المالية",
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         color = MaterialTheme.colorScheme.onSurface,
-                        textAlign = TextAlign.Right
+                        textAlign = TextAlign.Start
                     )
                 },
                 text = {
@@ -114,7 +114,7 @@ fun MetricSwitcherRow(
                             "• صافي الحركة: يعرض الفارق بين الواردات والمصاريف اليومية.",
                             "• مؤشر السرعة: خوارزمية ذكية تدمج بين تكرار معاملاتك وحجم مبالغك المتداولة."
                         ).forEach { line ->
-                            Text(text = line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Right)
+                            Text(text = line, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Start)
                         }
                     }
                 },

@@ -115,10 +115,13 @@ class AiRepositoryTest {
     private val fakeAiChatDao = object : AiChatDao {
         override fun getMessagesBySession(sessionTitle: String): Flow<List<AiChatMessageEntity>> = flowOf(emptyList())
         override fun getAllSessionTitles(): Flow<List<String>> = flowOf(emptyList())
+        override fun getAllSessionSummaries(): Flow<List<com.qdash.data.local.dao.AiSessionSummaryEntity>> = flowOf(emptyList())
         override suspend fun insertMessage(message: AiChatMessageEntity): Long = 0
         override suspend fun updateDraftStatus(id: Long, status: String) {}
+        override suspend fun renameSession(oldTitle: String, newTitle: String) {}
         override suspend fun clearHistory(sessionTitle: String) {}
         override suspend fun deleteSession(sessionTitle: String) {}
+        override suspend fun deleteAllSessions() {}
         override suspend fun getAllMessagesOnce(): List<AiChatMessageEntity> = emptyList()
     }
 
@@ -244,13 +247,25 @@ class AiRepositoryTest {
             override fun getMessagesBySession(sessionTitle: String): Flow<List<AiChatMessageEntity>> = 
                 flowOf(list.filter { it.sessionTitle == sessionTitle })
             override fun getAllSessionTitles(): Flow<List<String>> = flowOf(list.map { it.sessionTitle }.distinct())
+            override fun getAllSessionSummaries(): Flow<List<com.qdash.data.local.dao.AiSessionSummaryEntity>> = flowOf(
+                list.groupBy { it.sessionTitle }.map { (title, msgs) ->
+                    val last = msgs.maxBy { it.timestamp }
+                    com.qdash.data.local.dao.AiSessionSummaryEntity(title, last.message, last.timestamp, msgs.size)
+                }.sortedByDescending { it.lastTimestamp }
+            )
             override suspend fun insertMessage(message: AiChatMessageEntity): Long {
                 list.add(message)
                 return list.size.toLong()
             }
             override suspend fun updateDraftStatus(id: Long, status: String) {}
-            override suspend fun clearHistory(sessionTitle: String) { list.clear() }
-            override suspend fun deleteSession(sessionTitle: String) { list.clear() }
+            override suspend fun renameSession(oldTitle: String, newTitle: String) {
+                for (i in list.indices) {
+                    if (list[i].sessionTitle == oldTitle) list[i] = list[i].copy(sessionTitle = newTitle)
+                }
+            }
+            override suspend fun clearHistory(sessionTitle: String) { list.removeAll { it.sessionTitle == sessionTitle } }
+            override suspend fun deleteSession(sessionTitle: String) { list.removeAll { it.sessionTitle == sessionTitle } }
+            override suspend fun deleteAllSessions() { list.clear() }
             override suspend fun getAllMessagesOnce(): List<AiChatMessageEntity> = list
         }
 

@@ -7,6 +7,9 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -23,6 +26,8 @@ import com.qdash.presentation.components.radialmenu.AddActionFabContainer
 import com.qdash.presentation.navigation.FinTrackNavGraph
 import com.qdash.presentation.navigation.LocalNavController
 import com.qdash.presentation.navigation.Screen
+import androidx.compose.ui.graphics.Color
+import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.Transaction
 import com.qdash.presentation.navigation.mainBottomNavScreens
 import com.qdash.presentation.settings.SettingsViewModel
@@ -227,80 +232,146 @@ internal fun FinTrackAppShell(
             }
 
             // ── Global AI Chat Floating Bubble Overlay (Bottom-Left) ──────────
-            val aiChatState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
-
-            val aiBubbleBottomPadding by animateDpAsState(
-                targetValue = if (isBottomScreen && isBottomControlsVisible) 96.dp else 16.dp,
-                animationSpec = tween(300),
-                label = "ai_bubble_bottom_padding"
+            FloatingAiOverlayContainer(
+                aiChatViewModel = aiChatViewModel,
+                isBottomScreen = isBottomScreen,
+                isBottomControlsVisible = isBottomControlsVisible,
+                onNavigateToFullScreen = {
+                    navController.navigate(Screen.AiChat.route) {
+                        launchSingleTop = true
+                    }
+                },
+                onNavigateToVoiceAssistant = {
+                    aiChatViewModel.setVoiceMode(AiVoiceMode.CONVERSATION)
+                    navController.navigate(Screen.AiVoice.route) {
+                        launchSingleTop = true
+                    }
+                }
             )
-            var isAiBubbleDocked by remember { mutableStateOf(false) }
+        }
+    }
+}
 
+@Composable
+private fun FloatingAiOverlayContainer(
+    aiChatViewModel: AiChatViewModel,
+    isBottomScreen: Boolean,
+    isBottomControlsVisible: Boolean,
+    onNavigateToFullScreen: () -> Unit,
+    onNavigateToVoiceAssistant: () -> Unit
+) {
+    val aiChatState by aiChatViewModel.uiState.collectAsStateWithLifecycle()
+    val aiBubbleBottomPadding by animateDpAsState(
+        targetValue = if (isBottomScreen && isBottomControlsVisible && !aiChatState.isMiniChatOpen) 96.dp else 12.dp,
+        animationSpec = tween(300),
+        label = "ai_bubble_bottom_padding"
+    )
+    var isAiBubbleDocked by remember { mutableStateOf(false) }
+
+    AnimatedVisibility(
+        visible = isBottomScreen,
+        enter = fadeIn(animationSpec = tween(200)),
+        exit = fadeOut(animationSpec = tween(200))
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
             AnimatedVisibility(
-                visible = isBottomScreen,
+                visible = aiChatState.isMiniChatOpen,
                 enter = fadeIn(animationSpec = tween(200)),
-                exit = fadeOut(animationSpec = tween(200))
+                exit = fadeOut(animationSpec = tween(180))
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .navigationBarsPadding()
-                        .padding(
-                            bottom = aiBubbleBottomPadding,
-                            start = if (isAiBubbleDocked) 0.dp else 16.dp,
-                            end = if (isAiBubbleDocked) 0.dp else 16.dp
-                        ),
-                    contentAlignment = Alignment.BottomEnd // Left side in RTL
-                ) {
-                    if (!aiChatState.isMiniChatOpen) {
-                        com.qdash.presentation.ai.components.FloatingAiBubble(
-                            isDocked = isAiBubbleDocked,
-                            onToggleDock = { isAiBubbleDocked = !isAiBubbleDocked },
-                            onClick = {
-                                if (isAiBubbleDocked) {
-                                    isAiBubbleDocked = false
-                                } else {
-                                    aiChatViewModel.toggleMiniChat()
-                                }
-                            }
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = aiChatViewModel::toggleMiniChat
                         )
-                    } else {
-                        com.qdash.presentation.ai.components.MiniChatOverlay(
-                            messages = aiChatState.messages,
-                            suggestions = aiChatState.suggestions,
-                            isLoading = aiChatState.isLoading,
-                            inputText = aiChatState.inputText,
-                            onInputTextChange = { aiChatViewModel.setInputText(it) },
-                            onSendMessage = { aiChatViewModel.sendMessage() },
-                            onSuggestionClick = { aiChatViewModel.selectSuggestion(it) },
-                            onConfirmDraft = { aiChatViewModel.confirmDraft(it) },
-                            onCancelDraft = { aiChatViewModel.cancelDraft(it) },
-                            onUpdateDraftField = { msgId, field, value ->
-                                aiChatViewModel.updateDraftField(msgId, field, value)
-                            },
-                            onConfirmTransfer = { aiChatViewModel.confirmTransfer(it) },
-                            onCancelTransfer = { aiChatViewModel.cancelTransfer(it) },
-                            onSaveLowBalanceLimit = { msgId, limit -> aiChatViewModel.saveLowBalanceLimit(msgId, limit) },
-                            onUpdateLowBalanceLimitField = { msgId, limit -> aiChatViewModel.updateLowBalanceLimitField(msgId, limit) },
-                            onDuplicateTransaction = { aiChatViewModel.duplicateTransaction(it) },
-                            onStartEditingTransaction = { msgId, tx -> aiChatViewModel.startEditingTransaction(msgId, tx) },
-                            onFullScreenClick = {
-                                aiChatViewModel.toggleMiniChat()
-                                navController.navigate(Screen.AiChat.route) {
-                                    launchSingleTop = true
-                                }
-                            },
-                            onCloseClick = { aiChatViewModel.toggleMiniChat() },
-                            selectedModelId = aiChatState.selectedModelId,
-                            models = aiChatState.models,
-                            onModelSelected = { aiChatViewModel.selectModel(it) },
-                            accounts = aiChatState.accounts,
-                            categories = aiChatState.categories,
-                            error = aiChatState.error,
-                            onRetryClick = { aiChatViewModel.retryLastMessage() },
-                            onDismissErrorClick = { aiChatViewModel.dismissError() }
-                        )
-                    }
+                )
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .navigationBarsPadding()
+                    .then(if (aiChatState.isMiniChatOpen) Modifier.imePadding() else Modifier)
+                    .padding(
+                        bottom = aiBubbleBottomPadding,
+                        start = when {
+                            aiChatState.isMiniChatOpen -> 12.dp
+                            isAiBubbleDocked -> 0.dp
+                            else -> 16.dp
+                        },
+                        end = when {
+                            aiChatState.isMiniChatOpen -> 12.dp
+                            isAiBubbleDocked -> 0.dp
+                            else -> 16.dp
+                        }
+                    ),
+                contentAlignment = if (aiChatState.isMiniChatOpen) Alignment.BottomCenter else Alignment.BottomEnd
+            ) {
+                if (!aiChatState.isMiniChatOpen) {
+                    FloatingAiBubble(
+                        isDocked = isAiBubbleDocked,
+                        onToggleDock = { isAiBubbleDocked = !isAiBubbleDocked },
+                        onClick = {
+                            if (isAiBubbleDocked) isAiBubbleDocked = false
+                            else aiChatViewModel.toggleMiniChat()
+                        }
+                    )
+                } else {
+                    MiniChatOverlay(
+                        messages = aiChatState.messages,
+                        suggestions = aiChatState.suggestions,
+                        isLoading = aiChatState.isLoading || aiChatState.isAiTyping,
+                        inputText = aiChatState.inputText,
+                        onInputTextChange = aiChatViewModel::setInputText,
+                        onSendMessage = { aiChatViewModel.sendMessage() },
+                        onSuggestionClick = aiChatViewModel::selectSuggestion,
+                        onConfirmDraft = aiChatViewModel::confirmDraft,
+                        onCancelDraft = aiChatViewModel::cancelDraft,
+                        onUpdateDraftField = aiChatViewModel::updateDraftField,
+                        onConfirmTransfer = aiChatViewModel::confirmTransfer,
+                        onCancelTransfer = aiChatViewModel::cancelTransfer,
+                        onSaveLowBalanceLimit = aiChatViewModel::saveLowBalanceLimit,
+                        onUpdateLowBalanceLimitField = aiChatViewModel::updateLowBalanceLimitField,
+                        onDuplicateTransaction = aiChatViewModel::duplicateTransaction,
+                        onStartEditingTransaction = aiChatViewModel::startEditingTransaction,
+                        onFullScreenClick = {
+                            aiChatViewModel.toggleMiniChat()
+                            onNavigateToFullScreen()
+                        },
+                        onCloseClick = aiChatViewModel::toggleMiniChat,
+                        selectedModelId = aiChatState.selectedModelId,
+                        models = aiChatState.models,
+                        onModelSelected = aiChatViewModel::selectModel,
+                        accounts = aiChatState.accounts,
+                        categories = aiChatState.categories,
+                        error = aiChatState.error,
+                        onRetryClick = aiChatViewModel::retryLastMessage,
+                        onDismissErrorClick = aiChatViewModel::dismissError,
+                        availability = aiChatState.modelAvailability,
+                        latencyMs = aiChatState.modelLatencyMs,
+                        providerStatuses = aiChatState.providerStatuses,
+                        providerKeySources = aiChatState.providerKeySources,
+                        isRefreshingModels = aiChatState.isRefreshingModels,
+                        onRefreshModels = aiChatViewModel::checkModelAvailability,
+                        onTestModel = aiChatViewModel::testSingleModel,
+                        onStopGenerating = aiChatViewModel::stopGenerating,
+                        onNewChatClick = aiChatViewModel::createNewSession,
+                        onVoiceAssistantClick = {
+                            aiChatViewModel.toggleMiniChat()
+                            onNavigateToVoiceAssistant()
+                        },
+                        onTranscribeAudio = { b64 -> aiChatViewModel.transcribeAudioClip(b64) },
+                        onSynthesizeSpeech = { spoken, voice -> aiChatViewModel.synthesizeVoiceReply(spoken, voice) },
+                        preferCloudStt = aiChatState.voicePreferCloudStt,
+                        voiceName = aiChatState.voiceName,
+                        voiceSpeed = aiChatState.voiceSpeed,
+                        preferCloudHdTts = aiChatState.voicePreferCloudHd,
+                        currentSessionTitle = aiChatState.currentSessionTitle.takeIf { it != AiChatViewModel.NEW_SESSION_TITLE }
+                    )
                 }
             }
         }

@@ -10,16 +10,16 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ripple
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -28,11 +28,20 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import com.qdash.ui.designsystem.tokens.ColorTokens
+import com.qdash.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
 
+/**
+ * QDash-styled floating AI launcher button matching the app's sleek Notion monochrome identity.
+ * Single tap toggles the mini chat; long press docks cleanly to the screen edge.
+ */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun FloatingAiBubble(
@@ -41,105 +50,100 @@ fun FloatingAiBubble(
     isDocked: Boolean = false,
     onToggleDock: (() -> Unit)? = null
 ) {
-    // One-time startup scale and alpha animatables
-    val scale = remember { Animatable(1.0f) }
-    val alpha = remember { Animatable(0.7f) }
-
-    LaunchedEffect(Unit) {
-        launch {
-            scale.animateTo(
-                targetValue = 1.7f,
-                animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
-            )
-        }
-        launch {
-            alpha.animateTo(
-                targetValue = 0.0f,
-                animationSpec = tween(durationMillis = 2200, easing = FastOutSlowInEasing)
-            )
-        }
-    }
-
-    val aiGradient = remember {
-        Brush.linearGradient(
-            colors = listOf(
-                Color(0xFF8B5CF6), // Premium Violet
-                Color(0xFF3B82F6), // Deep Royal Blue
-                Color(0xFF10B981)  // Emerald Teal
-            )
-        )
+    val isDark = LocalIsDarkTheme.current
+    val orbBg = if (isDark) ColorTokens.CardDark else ColorTokens.Primary
+    val orbIconTint = if (isDark) MaterialTheme.colorScheme.primary else Color.White
+    val orbBorder = if (isDark) {
+        MaterialTheme.colorScheme.primary.copy(alpha = 0.55f)
+    } else {
+        Color.White.copy(alpha = 0.22f)
     }
 
     if (isDocked) {
-        // Compact edge-docked tab (long-press FAB to dock; tap to restore)
         Box(
             modifier = modifier
                 .width(34.dp)
                 .height(48.dp)
                 .shadow(elevation = 6.dp, shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
                 .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
-                .background(aiGradient)
+                .background(orbBg)
                 .border(
-                    BorderStroke(1.dp, Color.White.copy(alpha = 0.35f)),
+                    BorderStroke(1.dp, orbBorder),
                     RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp)
                 )
                 .combinedClickable(
                     onClick = onClick,
                     onLongClick = { onToggleDock?.invoke() }
-                ),
+                )
+                .semantics {
+                    contentDescription = "إظهار المساعد الذكي"
+                    role = Role.Button
+                },
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = "إظهار المساعد الذكي",
-                tint = Color.White,
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = orbIconTint,
                 modifier = Modifier.size(18.dp)
             )
         }
         return
     }
 
-    // Single-tap AI FAB Sphere; long-press docks compactly to screen edge
+    val scale = remember { Animatable(1.0f) }
+    val alpha = remember { Animatable(0.28f) }
+
+    LaunchedEffect(Unit) {
+        launch {
+            scale.animateTo(1.45f, tween(durationMillis = 1600, easing = FastOutSlowInEasing))
+        }
+        launch {
+            alpha.animateTo(0f, tween(durationMillis = 1600, easing = FastOutSlowInEasing))
+        }
+    }
+
     Box(
-        modifier = modifier
-            .size(72.dp)
-            .combinedClickable(
-                interactionSource = remember { MutableInteractionSource() },
-                indication = null,
-                onClick = onClick,
-                onLongClick = { onToggleDock?.invoke() }
-            ),
+        modifier = modifier.size(60.dp),
         contentAlignment = Alignment.Center
     ) {
-        // One-time pulsing glowing ring behind the FAB
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .scale(scale.value)
-                .background(
-                    color = MaterialTheme.colorScheme.primary.copy(alpha = alpha.value),
-                    shape = CircleShape
-                )
-        )
+        if (alpha.value > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .scale(scale.value)
+                    .border(
+                        width = 1.5.dp,
+                        color = (if (isDark) MaterialTheme.colorScheme.primary else ColorTokens.Primary).copy(alpha = alpha.value),
+                        shape = CircleShape
+                    )
+            )
+        }
 
-        // Main AI FAB (Glossy Premium sphere styling)
         Box(
             modifier = Modifier
-                .size(56.dp)
-                .shadow(elevation = 10.dp, shape = CircleShape)
+                .size(54.dp)
+                .shadow(elevation = if (isDark) 12.dp else 8.dp, shape = CircleShape)
                 .clip(CircleShape)
-                .border(
-                    BorderStroke(1.5.dp, Color.White.copy(alpha = 0.35f)),
-                    CircleShape
+                .background(orbBg)
+                .border(BorderStroke(1.25.dp, orbBorder), CircleShape)
+                .combinedClickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = ripple(bounded = true, color = orbIconTint),
+                    onClick = onClick,
+                    onLongClick = { onToggleDock?.invoke() }
                 )
-                .background(brush = aiGradient),
+                .semantics {
+                    contentDescription = "مساعد قداشّ الذكي"
+                    role = Role.Button
+                },
             contentAlignment = Alignment.Center
         ) {
             Icon(
-                imageVector = Icons.Default.AutoAwesome,
-                contentDescription = "الذكاء الاصطناعي (اضغط مطولاً للتصغير)",
-                tint = Color.White,
-                modifier = Modifier.size(25.dp)
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                tint = orbIconTint,
+                modifier = Modifier.size(24.dp)
             )
         }
     }

@@ -1,65 +1,72 @@
 package com.qdash.presentation.ai.components
 
-import android.Manifest
-import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.*
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Send
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
+import com.qdash.domain.ai.AiKeySource
+import com.qdash.domain.ai.AiProviderStatus
+import com.qdash.domain.ai.AiProviderType
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.Transaction
-import com.qdash.domain.model.TransactionType
-import com.qdash.domain.model.SavingGoal
-import com.qdash.domain.model.RecentActivitySummary
-import com.qdash.domain.model.WalletDistributionSuggestion
-import com.qdash.domain.model.LowBalanceAlertState
-import com.qdash.domain.model.TransferDraftState
-import com.qdash.domain.model.SelectedAccountDetailsState
-import com.qdash.domain.model.QuickImpactPreviewState
+import com.qdash.domain.repository.AiSynthesizedAudio
 import com.qdash.presentation.ai.AiChatMessage
-import com.qdash.presentation.ai.DraftField
-import com.qdash.ui.theme.TextGray
-import kotlinx.coroutines.launch
-import com.qdash.core.utils.FormatterUtils
-import androidx.compose.ui.text.style.TextOverflow
-import com.qdash.ui.designsystem.components.*
-import com.qdash.ui.designsystem.tokens.*
-
-import com.qdash.presentation.ai.AiModelInfo
 import com.qdash.presentation.ai.AiErrorState
-import com.qdash.presentation.ai.components.AppErrorBanner
+import com.qdash.presentation.ai.AiModelAvailability
+import com.qdash.presentation.ai.AiModelInfo
+import com.qdash.presentation.ai.BotAvatar
+import com.qdash.presentation.ai.ChatInputBar
+import com.qdash.presentation.ai.DraftField
+import com.qdash.presentation.ai.TypingIndicator
+import com.qdash.ui.designsystem.components.AppCircleIconButton
+import com.qdash.ui.designsystem.tokens.ShapeTokens
+import com.qdash.ui.theme.ElevatedSurfaceDark
+import com.qdash.ui.theme.LocalIsDarkTheme
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -90,285 +97,251 @@ fun MiniChatOverlay(
     error: AiErrorState? = null,
     onRetryClick: () -> Unit = {},
     onDismissErrorClick: () -> Unit = {},
+    availability: Map<String, AiModelAvailability> = emptyMap(),
+    latencyMs: Map<String, Long> = emptyMap(),
+    providerStatuses: Map<AiProviderType, AiProviderStatus> = emptyMap(),
+    providerKeySources: Map<AiProviderType, AiKeySource> = emptyMap(),
+    isRefreshingModels: Boolean = false,
+    onRefreshModels: (() -> Unit)? = null,
+    onTestModel: ((String) -> Unit)? = null,
+    onStopGenerating: (() -> Unit)? = null,
+    onNewChatClick: (() -> Unit)? = null,
+    onVoiceAssistantClick: (() -> Unit)? = null,
+    onTranscribeAudio: (suspend (String) -> Result<String>)? = null,
+    onSynthesizeSpeech: (suspend (String, String) -> Result<AiSynthesizedAudio>)? = null,
+    preferCloudStt: Boolean = false,
+    voiceName: String = "Kore",
+    voiceSpeed: Float = 1.0f,
+    preferCloudHdTts: Boolean = true,
+    currentSessionTitle: String? = null,
     modifier: Modifier = Modifier
 ) {
     val listState = rememberLazyListState()
-    val coroutineScope = rememberCoroutineScope()
-    val context = LocalContext.current
+    var showModelPicker by remember { mutableStateOf(false) }
+    var speakingMessageId by remember { mutableStateOf<String?>(null) }
 
-    val speechHelper = remember { SpeechRecognizerHelper(context) }
-    var isListening by remember { mutableStateOf(false) }
+    val isDark = LocalIsDarkTheme.current
+    val cardSurface = if (isDark) ElevatedSurfaceDark else MaterialTheme.colorScheme.surface
+    val cardShape = RoundedCornerShape(24.dp)
 
-    DisposableEffect(speechHelper) {
-        onDispose {
-            speechHelper.destroy()
-        }
-    }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission(),
-        onResult = { isGranted ->
-            if (isGranted) {
-                isListening = true
-                speechHelper.startListening(
-                    onResult = { text ->
-                        onInputTextChange(text)
-                        isListening = false
-                    },
-                    onError = { err ->
-                        Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
-                        isListening = false
-                    },
-                    onReadyForSpeech = {
-                        isListening = true
-                    }
-                )
-            } else {
-                Toast.makeText(context, "الرجاء منح صلاحية الميكروفون لاستخدام الإدخال الصوتي", Toast.LENGTH_LONG).show()
-            }
-        }
+    val speaker = rememberAiMessageSpeaker(
+        voiceName = voiceName,
+        voiceSpeed = voiceSpeed,
+        preferCloudHd = preferCloudHdTts,
+        speakingMessageId = speakingMessageId,
+        onSpeakingIdChange = { speakingMessageId = it },
+        onSynthesize = onSynthesizeSpeech
+    )
+    val dictation = rememberInlineDictationState(
+        currentText = inputText,
+        preferCloudStt = preferCloudStt,
+        onTranscribeAudio = onTranscribeAudio,
+        onTextUpdated = onInputTextChange,
+        onBeforeStart = speaker.stop
     )
 
-    // Scroll to bottom when new messages arrive
-    LaunchedEffect(messages.size) {
-        if (messages.isNotEmpty()) {
-            coroutineScope.launch {
-                listState.animateScrollToItem(messages.size - 1)
-            }
-        }
+    LaunchedEffect(messages.size, isLoading) {
+        val targetCount = messages.size + if (isLoading) 1 else 0
+        if (targetCount > 0) listState.animateScrollToItem(targetCount - 1)
     }
 
     Card(
         modifier = modifier
-            .widthIn(max = 380.dp)
             .fillMaxWidth()
-            .height(500.dp)
-            .shadow(16.dp, shape = RoundedCornerShape(24.dp))
-            .border(
-                BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outline
-                ),
-                shape = RoundedCornerShape(24.dp)
-            ),
-        shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
-        )
+            .heightIn(min = 300.dp, max = 520.dp)
+            .shadow(18.dp, shape = cardShape, clip = false),
+        shape = cardShape,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        colors = CardDefaults.cardColors(containerColor = cardSurface)
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
-            // Header
+            // Sleek QDash surface header (matches Home & AiChat monochrome identity)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(MaterialTheme.colorScheme.primary)
-                    .padding(horizontal = 16.dp, vertical = 12.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .background(cardSurface)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Default.AutoAwesome,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "مساعدك المالي الذكي",
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                    modifier = Modifier.weight(1f)
-                )
-
-                IconButton(onClick = onFullScreenClick) {
-                    Icon(
-                        imageVector = Icons.Default.OpenInNew,
-                        contentDescription = "ملء الشاشة",
-                        tint = MaterialTheme.colorScheme.onPrimary
+                BotAvatar(size = 32.dp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "مساعد قداشّ",
+                        color = MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.ExtraBold),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Start
+                    )
+                    Text(
+                        text = when {
+                            isLoading -> "جارٍ التفكير..."
+                            !currentSessionTitle.isNullOrBlank() -> currentSessionTitle
+                            else -> "متصل ومستعد لمساعدتك"
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Start
                     )
                 }
 
-                IconButton(onClick = onCloseClick) {
-                    Icon(
-                        imageVector = Icons.Default.Close,
-                        contentDescription = "إغلاق",
-                        tint = MaterialTheme.colorScheme.onPrimary
-                    )
-                }
-            }
-
-            // Model Selector Pill Row for Overlay
-            var isModelDropdownExpanded by remember { mutableStateOf(false) }
-            val selectedModel = models.find { it.id == selectedModelId } ?: models.firstOrNull()
-            val groupedModels = remember(models) { models.groupBy { it.provider } }
-            val sortedProviders = remember(groupedModels) {
-                groupedModels.keys.sortedWith { a, b ->
-                    when {
-                        a == "Google" && b != "Google" -> -1
-                        b == "Google" && a != "Google" -> 1
-                        a == "Z.ai" && b != "Z.ai" -> -1
-                        b == "Z.ai" && a != "Z.ai" -> 1
-                        else -> a.compareTo(b)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (onNewChatClick != null) {
+                        AppCircleIconButton(
+                            icon = Icons.Rounded.Add,
+                            contentDescription = "محادثة جديدة",
+                            onClick = {
+                                speaker.stop()
+                                dictation.cancel()
+                                onNewChatClick()
+                            },
+                            size = 34.dp,
+                            iconSize = 18.dp,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            borderColor = MaterialTheme.colorScheme.outline
+                        )
                     }
+                    if (onVoiceAssistantClick != null) {
+                        AppCircleIconButton(
+                            icon = Icons.Rounded.GraphicEq,
+                            contentDescription = "المساعد الصوتي",
+                            onClick = {
+                                speaker.stop()
+                                dictation.cancel()
+                                onVoiceAssistantClick()
+                            },
+                            size = 34.dp,
+                            iconSize = 17.dp,
+                            tint = MaterialTheme.colorScheme.onSurface,
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                            borderColor = MaterialTheme.colorScheme.outline
+                        )
+                    }
+                    AppCircleIconButton(
+                        icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                        contentDescription = "ملء الشاشة",
+                        onClick = {
+                            speaker.stop()
+                            dictation.cancel()
+                            onFullScreenClick()
+                        },
+                        size = 34.dp,
+                        iconSize = 16.dp,
+                        tint = MaterialTheme.colorScheme.onSurface,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        borderColor = MaterialTheme.colorScheme.outline
+                    )
+                    AppCircleIconButton(
+                        icon = Icons.Rounded.Close,
+                        contentDescription = "إغلاق",
+                        onClick = {
+                            speaker.stop()
+                            dictation.cancel()
+                            onCloseClick()
+                        },
+                        size = 34.dp,
+                        iconSize = 17.dp,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        borderColor = MaterialTheme.colorScheme.outline
+                    )
                 }
             }
-            var expandedProviders by remember { mutableStateOf(setOf("Google")) }
 
-            if (selectedModel != null) {
+            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+
+            if (models.isNotEmpty()) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(MaterialTheme.colorScheme.surfaceContainerLow)
+                        .padding(horizontal = 14.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "النموذج النشط:",
-                        fontSize = 11.sp,
+                        text = "النموذج النشط",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    
-                    Box {
-                        Surface(
-                            onClick = { isModelDropdownExpanded = true },
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                            border = BorderStroke(0.5.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f))
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(12.dp)
-                                )
-                                Text(
-                                    text = selectedModel.name,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
-                                Icon(
-                                    imageVector = if (isModelDropdownExpanded) Icons.Default.ArrowDropUp else Icons.Default.ArrowDropDown,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
-                                )
-                            }
-                        }
-
-                        DropdownMenu(
-                            expanded = isModelDropdownExpanded,
-                            onDismissRequest = { isModelDropdownExpanded = false },
-                            modifier = Modifier
-                                .widthIn(min = 240.dp, max = 280.dp)
-                                .heightIn(max = 320.dp)
-                                .background(MaterialTheme.colorScheme.surface)
-                        ) {
-                            sortedProviders.forEachIndexed { index, provider ->
-                                val isProviderExpanded = expandedProviders.contains(provider)
-                                val providerModels = groupedModels[provider].orEmpty()
-                                DropdownMenuItem(
-                                    text = {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "$provider (${providerModels.size})",
-                                                fontWeight = FontWeight.Bold,
-                                                color = MaterialTheme.colorScheme.onSurface,
-                                                fontSize = 13.sp
-                                            )
-                                            Icon(
-                                                imageVector = if (isProviderExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                    },
-                                    onClick = {
-                                        expandedProviders = if (isProviderExpanded) {
-                                            expandedProviders - provider
-                                        } else {
-                                            expandedProviders + provider
-                                        }
-                                    }
-                                )
-
-                                if (isProviderExpanded) {
-                                    providerModels.forEach { model ->
-                                        DropdownMenuItem(
-                                            text = {
-                                                Text(
-                                                    text = model.name,
-                                                    fontSize = 12.sp,
-                                                    fontWeight = if (model.id == selectedModelId) FontWeight.Bold else FontWeight.Normal,
-                                                    color = MaterialTheme.colorScheme.onSurface
-                                                )
-                                            },
-                                            onClick = {
-                                                onModelSelected(model.id)
-                                                isModelDropdownExpanded = false
-                                            },
-                                            leadingIcon = {
-                                                Icon(
-                                                    imageVector = Icons.Default.AutoAwesome,
-                                                    contentDescription = null,
-                                                    tint = if (model.id == selectedModelId) MaterialTheme.colorScheme.primary else Color.Transparent,
-                                                    modifier = Modifier.size(14.dp)
-                                                )
-                                            },
-                                            modifier = Modifier.padding(start = 8.dp)
-                                        )
-                                    }
-                                }
-
-                                if (index < sortedProviders.lastIndex) {
-                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-                                }
-                            }
-                        }
-                    }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    AiModelPickerChip(
+                        selectedModelId = selectedModelId,
+                        models = models,
+                        onClick = { showModelPicker = true },
+                        compact = true,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
                 }
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.2f))
+                HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
             }
 
-            // Messages & Suggestions Area
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.background)
                     .padding(horizontal = 12.dp)
             ) {
-                if (messages.isEmpty()) {
-                    // Welcome placeholder
+                if (messages.isEmpty() && !isLoading) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(16.dp),
+                            .padding(horizontal = 20.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.Center,
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.ChatBubbleOutline,
-                            contentDescription = null,
-                            tint = TextGray.copy(alpha = 0.5f),
-                            modifier = Modifier.size(48.dp)
-                        )
+                        BotAvatar(size = 48.dp)
                         Spacer(modifier = Modifier.height(12.dp))
                         Text(
-                            text = "أنا هنا لمساعدتك! يمكنك إضافة معاملة بسرعة أو الاستفسار عن ميزانيتك.",
-                            textAlign = TextAlign.Center,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = TextGray
+                            text = "كيف يمكنني مساعدتك الآن؟",
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center
                         )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "أضف معاملة بسرعة، اسأل عن رصيدك وميزانيتك، أو تحدّث معي صوتياً.",
+                            textAlign = TextAlign.Center,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (onVoiceAssistantClick != null) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Surface(
+                                onClick = {
+                                    speaker.stop()
+                                    dictation.cancel()
+                                    onVoiceAssistantClick()
+                                },
+                                shape = ShapeTokens.Full,
+                                color = MaterialTheme.colorScheme.primary,
+                                contentColor = MaterialTheme.colorScheme.onPrimary
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.GraphicEq,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Text(
+                                        text = "تحدّث صوتياً",
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else {
                     LazyColumn(
@@ -377,137 +350,118 @@ fun MiniChatOverlay(
                         contentPadding = PaddingValues(vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(messages) { message ->
+                        items(items = messages, key = { it.id }) { message ->
                             ChatBubbleItem(
                                 message = message,
                                 accounts = accounts,
                                 categories = categories,
                                 onConfirmDraft = { onConfirmDraft(message.id) },
                                 onCancelDraft = { onCancelDraft(message.id) },
-                                onUpdateDraftField = { field, value ->
-                                    onUpdateDraftField?.invoke(message.id, field, value)
-                                },
+                                onUpdateDraftField = { field, value -> onUpdateDraftField?.invoke(message.id, field, value) },
                                 onConfirmTransfer = { onConfirmTransfer?.invoke(message.id) },
                                 onCancelTransfer = { onCancelTransfer?.invoke(message.id) },
                                 onSaveLowBalanceLimit = { limit -> onSaveLowBalanceLimit?.invoke(message.id, limit) },
                                 onUpdateLowBalanceLimitField = { limit -> onUpdateLowBalanceLimitField?.invoke(message.id, limit) },
                                 onDuplicateTransaction = onDuplicateTransaction,
                                 onStartEditingTransaction = onStartEditingTransaction,
+                                isSpeaking = speakingMessageId == message.id,
+                                onToggleSpeak = if (!message.isUser) {
+                                    { speaker.toggle(message.id, message.text) }
+                                } else {
+                                    null
+                                },
                                 isCompact = true
                             )
                         }
 
                         if (isLoading) {
-                            item {
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .padding(8.dp),
-                                    horizontalArrangement = Arrangement.Start
-                                ) {
-                                    CircularProgressIndicator(
-                                        modifier = Modifier.size(20.dp),
-                                        strokeWidth = 2.dp,
-                                        color = MaterialTheme.colorScheme.primary
-                                    )
-                                    Spacer(modifier = Modifier.width(8.dp))
-                                    Text(
-                                        text = "جاري التفكير...",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = TextGray
-                                    )
-                                }
+                            item(key = "mini_loading") {
+                                TypingIndicator(visible = true, modifier = Modifier.fillMaxWidth())
                             }
                         }
                     }
                 }
             }
 
-            // Suggestions List
             if (suggestions.isNotEmpty() && !isLoading) {
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 6.dp),
+                        .background(MaterialTheme.colorScheme.background)
+                        .padding(vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(horizontal = 4.dp)
+                    contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
                     items(suggestions) { suggestion ->
                         Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.08f),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.15f)),
+                            shape = ShapeTokens.Full,
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
                             modifier = Modifier.clickable { onSuggestionClick(suggestion) }
                         ) {
                             Text(
                                 text = suggestion,
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
                             )
                         }
                     }
                 }
             }
 
-            // Error Banner
             if (error != null) {
                 AppErrorBanner(
                     errorState = error,
                     onRetryClick = onRetryClick,
-                    onDismissClick = onDismissErrorClick,
-                    modifier = Modifier.padding(horizontal = 12.dp)
+                    onDismissClick = onDismissErrorClick
                 )
             }
 
-            // Input Box
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                AppInput(
-                    value = inputText,
-                    onValueChange = onInputTextChange,
-                    placeholder = "اكتب رسالتك هنا...",
-                    modifier = Modifier.weight(1f),
-                    shape = RoundedCornerShape(24.dp),
-                    singleLine = false,
-                    leadingIcon = {
-                        val micColor = if (isListening) Color.Red else MaterialTheme.colorScheme.primary
-                        IconButton(
-                            onClick = {
-                                if (isListening) {
-                                    speechHelper.stopListening()
-                                    isListening = false
-                                } else {
-                                    permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                }
-                            }
-                        ) {
-                            Icon(
-                                imageVector = if (isListening) Icons.Default.MicOff else Icons.Default.Mic,
-                                contentDescription = "تحدث",
-                                tint = micColor
-                            )
-                        }
-                    },
-                    trailingIcon = {
-                        IconButton(
-                            onClick = onSendMessage,
-                            enabled = inputText.isNotBlank()
-                        ) {
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Filled.Send,
-                                contentDescription = "إرسال",
-                                tint = if (inputText.isNotBlank()) MaterialTheme.colorScheme.primary else TextGray.copy(alpha = 0.4f)
-                            )
-                        }
+            ChatInputBar(
+                text = inputText,
+                onTextChange = onInputTextChange,
+                onSend = {
+                    dictation.cancel()
+                    speaker.stop()
+                    onSendMessage()
+                },
+                onMicClick = dictation.toggle,
+                isLoading = isLoading,
+                onStop = { onStopGenerating?.invoke() },
+                isDictating = dictation.isDictating,
+                isTranscribing = dictation.isTranscribing,
+                onCancelDictation = dictation.cancel,
+                onVoiceAssistantClick = onVoiceAssistantClick?.let { open ->
+                    {
+                        dictation.cancel()
+                        speaker.stop()
+                        open()
                     }
-                )
-            }
+                },
+                placeholder = "اكتب رسالتك هنا...",
+                showTopDivider = true,
+                containerColor = cardSurface
+            )
         }
+    }
+
+    if (showModelPicker) {
+        AiModelPickerSheet(
+            selectedModelId = selectedModelId,
+            models = models,
+            onModelSelected = { modelId ->
+                onModelSelected(modelId)
+                showModelPicker = false
+            },
+            onDismiss = { showModelPicker = false },
+            availability = availability,
+            latencyMs = latencyMs,
+            providerStatuses = providerStatuses,
+            providerKeySources = providerKeySources,
+            isRefreshing = isRefreshingModels,
+            onRefreshCatalog = onRefreshModels,
+            onTestModel = onTestModel
+        )
     }
 }

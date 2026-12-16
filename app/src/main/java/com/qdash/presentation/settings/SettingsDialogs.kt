@@ -34,22 +34,21 @@ fun ConfirmRestoreDialog(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.Start)
             ) {
+                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
                 Text(
                     "تأكيد استعادة البيانات",
                     fontWeight = FontWeight.Bold,
-                    textAlign = TextAlign.Right,
+                    textAlign = TextAlign.Start,
                     color = MaterialTheme.colorScheme.error
                 )
-                Spacer(modifier = Modifier.width(4.dp))
-                Icon(Icons.Default.Warning, contentDescription = null, tint = MaterialTheme.colorScheme.error, modifier = Modifier.size(20.dp))
             }
         },
         text = {
             Text(
                 "تحذير: ستعمل الاستعادة على دمج بيانات النسخة الاحتياطية مع البيانات الحالية. هل أنت متأكد من المتابعة؟",
-                textAlign = TextAlign.Right,
+                textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth(),
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -89,7 +88,7 @@ fun BirthdateDialog(
                 "تاريخ الميلاد",
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Right,
+                textAlign = TextAlign.Start,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
@@ -97,7 +96,7 @@ fun BirthdateDialog(
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "أدخل تاريخ ميلادك لحفظه محلياً على جهازك.",
-                    textAlign = TextAlign.Right,
+                    textAlign = TextAlign.Start,
                     modifier = Modifier.fillMaxWidth(),
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

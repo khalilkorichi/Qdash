@@ -39,16 +39,18 @@ object AiSmartBoxResolver {
             "analyze", "analysis", "report", "summary", "advice", "compare"
         ).any { promptLower.contains(it) }
 
-        val userWantsTransfer = promptLower.isNotBlank() && listOf(
+        val userWantsTransfer = promptLower.isNotBlank() && !isAnalyticalUserPrompt && listOf(
             "حول ", "حوّل ", "تحويل ", "انقل ", "نقل مبلغ", "transfer "
-        ).any { promptLower.contains(it) } && parseAmount(promptLower) != null
+        ).any { promptLower.contains(it) } && parseAmount(promptLower) != null && accounts.size >= 2
 
-        val userWantsRecordTransaction = promptLower.isNotBlank() && !isAnalyticalUserPrompt && listOf(
+        val isAboutPhrase = promptLower.contains("نصائح حول ") || promptLower.contains("معلومات حول ") || promptLower.contains("سؤال حول ")
+
+        val userWantsRecordTransaction = promptLower.isNotBlank() && !isAnalyticalUserPrompt && !isAboutPhrase && listOf(
             "سجل ", "سجّل ", "أضف ", "اضف ", "شريت ", "اشتريت ", "صرفت ", "دفعت ",
             "أودعت ", "اودعت ", "استلمت ", "قبضت ", "خلصت ", "add ", "record "
         ).any { promptLower.contains(it) } && parseAmount(promptLower) != null
 
-        if (explicitTransferInReply || userWantsTransfer) {
+        if (explicitTransferInReply || (userWantsTransfer && !isAboutPhrase)) {
             return SmartBoxType.TRANSFER_DRAFT
         }
         if (explicitDraftConfirmationInReply || userWantsRecordTransaction) {

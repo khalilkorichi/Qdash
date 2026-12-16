@@ -35,9 +35,9 @@ object AiInsightsHelper {
             val percentChange = ((thisWeekTotal - lastWeekTotal) / lastWeekTotal) * 100.0
             when {
                 percentChange > 10.0 ->
-                    insights.add("⚠️ لاحظت زيادة بنسبة %.1f%% في إجمالي مصاريفك هذا الأسبوع مقارنة بالأسبوع الماضي.".format(percentChange))
+                    insights.add("⚠️ لاحظت زيادة بنسبة ${com.qdash.core.utils.FormatterUtils.convertNumerals(String.format(java.util.Locale.US, "%.1f", percentChange))}% في إجمالي مصاريفك هذا الأسبوع مقارنة بالأسبوع الماضي.")
                 percentChange < -10.0 ->
-                    insights.add("🎉 ممتاز! انخفضت مصاريفك بنسبة %.1f%% هذا الأسبوع مقارنة بالأسبوع الماضي.".format(-percentChange))
+                    insights.add("🎉 ممتاز! انخفضت مصاريفك بنسبة ${com.qdash.core.utils.FormatterUtils.convertNumerals(String.format(java.util.Locale.US, "%.1f", -percentChange))}% هذا الأسبوع مقارنة بالأسبوع الماضي.")
             }
         }
 

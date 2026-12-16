@@ -1,12 +1,12 @@
 package com.qdash.presentation.settings
 
-import androidx.compose.runtime.Immutable
-
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.google.android.gms.auth.api.signin.GoogleSignInAccount
+import com.qdash.domain.ai.AiProviderType
 import com.qdash.domain.model.UserProfile
+import com.qdash.domain.repository.AiRepository
 import com.qdash.domain.repository.AuthRepository
 import com.qdash.domain.repository.DriveSyncRepository
 import com.qdash.domain.usecase.settings.ExportSettingsUseCase
@@ -19,35 +19,6 @@ import com.qdash.core.utils.FormatterUtils
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
-@Immutable
-data class SettingsUiState(
-    val lastBackupDate: String = "غير متوفر",
-    val isAutoBackupEnabled: Boolean = false,
-    val connectedAccountEmail: String? = null,
-    val backupRestoreStatus: String? = null,
-    val isSyncing: Boolean = false,
-    val isLoading: Boolean = false,
-    val isDarkTheme: Boolean = false,
-    val isHideDecimalsEnabled: Boolean = true,
-    val isAmountWordsEnabled: Boolean = true,
-    val useWesternNumerals: Boolean = true,
-    val useAlgerianMonths: Boolean = true,
-    val notifBillingReminder: Boolean = true,
-    val notifSalaryReminder: Boolean = true,
-    val notifBudgetAlert: Boolean = true,
-    val notifWeeklyReport: Boolean = false,
-    val notifGoalProgress: Boolean = true,
-    val notifSmartReminders: Boolean = true,
-    val customGeminiApiKey: String = "",
-    val customOpenRouterApiKey: String = "",
-    val dashboardSectionsOrder: List<String> = emptyList(),
-    val dashboardSectionsVisibility: Map<String, Boolean> = emptyMap(),
-    val lastSyncTimestamp: Long = 0L,
-    val isScreenPrivacyEnabled: Boolean = false,
-    val isAppLockEnabled: Boolean = false,
-    val isBiometricUnlockEnabled: Boolean = false
-)
-
 class SettingsViewModel(
     private val exportSettingsUseCase: ExportSettingsUseCase,
     private val resetAppDataUseCase: ResetAppDataUseCase,
@@ -57,7 +28,8 @@ class SettingsViewModel(
     private val driveSyncRepository: DriveSyncRepository,
     private val checkForExistingBackupUseCase: CheckForExistingBackupUseCase,
     private val restoreFromDriveUseCase: RestoreFromDriveUseCase,
-    private val context: Context
+    private val context: Context,
+    private val aiRepository: AiRepository? = null
 ) : ViewModel() {
 
     val backupFoundToRestore: StateFlow<BackupFileMetadata?> = driveSyncRepository.backupFoundToRestore
@@ -81,8 +53,13 @@ class SettingsViewModel(
             notifWeeklyReport = preferencesManager.notifWeeklyReport,
             notifGoalProgress = preferencesManager.notifGoalProgress,
             notifSmartReminders = preferencesManager.notifSmartReminders,
+            selectedAiModel = preferencesManager.selectedAiModel,
             customGeminiApiKey = preferencesManager.customGeminiApiKey,
             customOpenRouterApiKey = preferencesManager.customOpenRouterApiKey,
+            customOpenCodeApiKey = preferencesManager.customOpenCodeApiKey,
+            customNvidiaApiKey = preferencesManager.customNvidiaApiKey,
+            customAgentRouterApiKey = preferencesManager.customAgentRouterApiKey,
+            providerKeySources = aiRepository?.getProviderKeySources().orEmpty(),
             lastSyncTimestamp = preferencesManager.lastSyncTimestamp,
             isScreenPrivacyEnabled = preferencesManager.screenPrivacyEnabled,
             isAppLockEnabled = preferencesManager.isAppLockEnabled,
@@ -93,6 +70,11 @@ class SettingsViewModel(
 
     init {
         loadBackupPreferences()
+        viewModelScope.launch {
+            preferencesManager.selectedAiModelFlow.collectLatest { modelId ->
+                _uiState.update { it.copy(selectedAiModel = modelId) }
+            }
+        }
     }
 
     fun toggleScreenPrivacy(enabled: Boolean) {
@@ -163,8 +145,13 @@ class SettingsViewModel(
                     notifWeeklyReport = preferencesManager.notifWeeklyReport,
                     notifGoalProgress = preferencesManager.notifGoalProgress,
                     notifSmartReminders = preferencesManager.notifSmartReminders,
+                    selectedAiModel = preferencesManager.selectedAiModel,
                     customGeminiApiKey = preferencesManager.customGeminiApiKey,
                     customOpenRouterApiKey = preferencesManager.customOpenRouterApiKey,
+                    customOpenCodeApiKey = preferencesManager.customOpenCodeApiKey,
+                    customNvidiaApiKey = preferencesManager.customNvidiaApiKey,
+                    customAgentRouterApiKey = preferencesManager.customAgentRouterApiKey,
+                    providerKeySources = aiRepository?.getProviderKeySources().orEmpty(),
                     dashboardSectionsOrder = sectionsOrder,
                     dashboardSectionsVisibility = sectionsVisibility,
                     lastSyncTimestamp = preferencesManager.lastSyncTimestamp
@@ -245,26 +232,40 @@ class SettingsViewModel(
         _uiState.update { it.copy(notifSmartReminders = enabled) }
     }
 
-    fun saveCustomApiKeys(geminiKey: String, openRouterKey: String) {
-        val cleanGemini = geminiKey.trim()
-        val cleanOpenRouter = openRouterKey.trim()
-        preferencesManager.customGeminiApiKey = cleanGemini
-        preferencesManager.customOpenRouterApiKey = cleanOpenRouter
-        _uiState.update {
-            it.copy(
-                customGeminiApiKey = cleanGemini,
-                customOpenRouterApiKey = cleanOpenRouter
-            )
+    fun selectAiModel(modelId: String) {
+        preferencesManager.selectedAiModel = modelId
+        _uiState.update { it.copy(selectedAiModel = preferencesManager.selectedAiModel) }
+    }
+
+    fun saveCustomApiKeys(keys: Map<AiProviderType, String>) {
+        AiProviderType.entries.forEach { provider ->
+            if (keys.containsKey(provider)) {
+                preferencesManager.setCustomAiApiKey(provider, keys[provider].orEmpty().trim())
+            }
         }
+        aiRepository?.clearProviderAuthCache()
+        syncAiKeysState()
+    }
+
+    fun saveCustomApiKeys(geminiKey: String, openRouterKey: String) {
+        saveCustomApiKeys(mapOf(AiProviderType.GEMINI to geminiKey, AiProviderType.OPENROUTER to openRouterKey))
     }
 
     fun clearCustomApiKeys() {
-        preferencesManager.customGeminiApiKey = ""
-        preferencesManager.customOpenRouterApiKey = ""
+        preferencesManager.clearCustomAiApiKeys()
+        aiRepository?.clearProviderAuthCache()
+        syncAiKeysState()
+    }
+
+    private fun syncAiKeysState() {
         _uiState.update {
             it.copy(
-                customGeminiApiKey = "",
-                customOpenRouterApiKey = ""
+                customGeminiApiKey = preferencesManager.customGeminiApiKey,
+                customOpenRouterApiKey = preferencesManager.customOpenRouterApiKey,
+                customOpenCodeApiKey = preferencesManager.customOpenCodeApiKey,
+                customNvidiaApiKey = preferencesManager.customNvidiaApiKey,
+                customAgentRouterApiKey = preferencesManager.customAgentRouterApiKey,
+                providerKeySources = aiRepository?.getProviderKeySources().orEmpty()
             )
         }
     }

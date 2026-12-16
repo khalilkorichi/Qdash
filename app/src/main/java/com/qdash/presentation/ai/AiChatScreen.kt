@@ -1,38 +1,54 @@
 ﻿package com.qdash.presentation.ai
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.qdash.ui.designsystem.tokens.ColorTokens
-import kotlinx.coroutines.launch
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.qdash.domain.model.AiVoiceMode
+import com.qdash.presentation.ai.components.AiChatDialogs
+import com.qdash.presentation.ai.components.AiModelPickerChip
+import com.qdash.presentation.ai.components.AiModelPickerSheet
+import com.qdash.presentation.ai.components.AppErrorBanner
+import com.qdash.presentation.ai.components.ChatHistoryDrawer
+import com.qdash.presentation.ai.components.rememberAiMessageSpeaker
+import com.qdash.presentation.ai.components.rememberInlineDictationState
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -47,31 +63,45 @@ fun AiChatScreen(
     val listState = rememberLazyListState()
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
-    val backgroundColor = if (isDark) ColorTokens.BackgroundDark else ColorTokens.BackgroundLight
+    val backgroundColor = MaterialTheme.colorScheme.background
+
+    var showModelPicker by remember { mutableStateOf(false) }
+    var showClearChatDialog by remember { mutableStateOf(false) }
+    var showClearAllDialog by remember { mutableStateOf(false) }
+    var sessionToDelete by remember { mutableStateOf<String?>(null) }
+    var sessionToRename by remember { mutableStateOf<String?>(null) }
+    var renameDraft by remember { mutableStateOf("") }
+
+    val speaker = rememberAiMessageSpeaker(
+        voiceName = uiState.voiceName,
+        voiceSpeed = uiState.voiceSpeed,
+        preferCloudHd = uiState.voicePreferCloudHd,
+        speakingMessageId = uiState.speakingMessageId,
+        onSpeakingIdChange = viewModel::setSpeakingMessageId,
+        onSynthesize = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) }
+    )
+    val dictation = rememberInlineDictationState(
+        currentText = uiState.inputText,
+        preferCloudStt = uiState.voicePreferCloudStt,
+        onTranscribeAudio = { b64 -> viewModel.transcribeAudioClip(b64) },
+        onTextUpdated = viewModel::setInputText,
+        onBeforeStart = speaker.stop
+    )
 
     LaunchedEffect(initialMessage) {
-        if (!initialMessage.isNullOrBlank()) {
-            viewModel.preFillMessage(initialMessage)
-        }
+        if (!initialMessage.isNullOrBlank()) viewModel.preFillMessage(initialMessage)
     }
 
     LaunchedEffect(uiState.messages.size, uiState.isAiTyping) {
         val targetIndex = uiState.messages.size + if (uiState.isAiTyping) 1 else 0
-        if (targetIndex > 0) {
-            listState.animateScrollToItem(targetIndex - 1)
-        }
+        if (targetIndex > 0) listState.animateScrollToItem(targetIndex - 1)
     }
 
-    val keyboardHeight = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
-    val isKeyboardOpen = keyboardHeight > 0.dp
-    LaunchedEffect(isKeyboardOpen) {
-        if (isKeyboardOpen && uiState.messages.isNotEmpty()) {
-            val targetIndex = uiState.messages.size + if (uiState.isAiTyping) 1 else 0
-            if (targetIndex > 0) {
-                listState.animateScrollToItem(targetIndex - 1)
-            }
-        }
+    val openVoiceAssistant: () -> Unit = {
+        dictation.cancel()
+        speaker.stop()
+        viewModel.setVoiceMode(AiVoiceMode.CONVERSATION)
+        onVoiceInput()
     }
 
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -79,17 +109,24 @@ fun AiChatScreen(
             drawerState = drawerState,
             drawerContent = {
                 ChatHistoryDrawer(
-                    sessions = uiState.sessions,
+                    sessions = uiState.sessionSummaries,
                     currentSession = uiState.currentSessionTitle,
                     onNewSession = {
+                        speaker.stop()
                         viewModel.createNewSession()
                         scope.launch { drawerState.close() }
                     },
                     onSelectSession = { session ->
+                        speaker.stop()
                         viewModel.selectSession(session)
                         scope.launch { drawerState.close() }
                     },
-                    onDeleteSession = viewModel::deleteSession,
+                    onRequestRenameSession = { session ->
+                        sessionToRename = session
+                        renameDraft = session
+                    },
+                    onRequestDeleteSession = { session -> sessionToDelete = session },
+                    onRequestClearAll = { showClearAllDialog = true },
                     onClose = { scope.launch { drawerState.close() } }
                 )
             }
@@ -101,9 +138,22 @@ fun AiChatScreen(
                 topBar = {
                     AiChatTopBar(
                         isTyping = uiState.isAiTyping,
-                        onBack = onBack,
+                        isOffline = uiState.error?.type == AiErrorType.NETWORK_ERROR,
+                        isSpeaking = uiState.speakingMessageId != null,
+                        hasMessages = uiState.messages.isNotEmpty(),
+                        subtitle = uiState.currentSessionTitle.takeIf { it != AiChatViewModel.NEW_SESSION_TITLE },
+                        onBack = {
+                            speaker.stop()
+                            dictation.cancel()
+                            onBack()
+                        },
+                        onNewChat = {
+                            speaker.stop()
+                            viewModel.createNewSession()
+                        },
                         onOpenHistory = { scope.launch { drawerState.open() } },
-                        onClearChat = viewModel::clearChat
+                        onClearChat = { showClearChatDialog = true },
+                        onOpenVoiceAssistant = openVoiceAssistant
                     )
                 }
             ) { paddingValues ->
@@ -113,43 +163,68 @@ fun AiChatScreen(
                         .background(backgroundColor)
                         .padding(paddingValues)
                 ) {
-                    AiModelSelector(
-                        selectedModelId = uiState.selectedModelId,
-                        models = uiState.models,
-                        availability = uiState.modelAvailability,
-                        onRefreshAvailability = viewModel::checkModelAvailability,
-                        onModelSelected = viewModel::selectModel
-                    )
-                    ErrorRetryBanner(
-                        error = uiState.error,
-                        onRetry = viewModel::retryLastMessage,
-                        onDismiss = viewModel::dismissError,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)
-                    )
-                    Box(modifier = Modifier.weight(1f)) {
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = uiState.messages.isEmpty() && uiState.error == null,
-                            enter = fadeIn(),
-                            exit = fadeOut()
-                        ) {
-                            AiChatEmptyState(
-                                onQuickActionClick = viewModel::preFillMessage,
-                                modifier = Modifier.fillMaxSize()
+                    Surface(color = backgroundColor, modifier = Modifier.fillMaxWidth()) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    text = "نموذج الذكاء الاصطناعي",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                AiModelPickerChip(
+                                    selectedModelId = uiState.selectedModelId,
+                                    models = uiState.models,
+                                    onClick = { showModelPicker = true },
+                                    modifier = Modifier.weight(1f, fill = false)
+                                )
+                            }
+                            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+                        }
+                    }
+
+                    AnimatedVisibility(visible = uiState.error != null, enter = fadeIn(), exit = fadeOut()) {
+                        uiState.error?.let { errorState ->
+                            AppErrorBanner(
+                                errorState = errorState,
+                                onRetryClick = viewModel::retryLastMessage,
+                                onDismissClick = viewModel::dismissError
                             )
                         }
+                    }
 
-                        androidx.compose.animation.AnimatedVisibility(
-                            visible = uiState.messages.isNotEmpty(),
-                            enter = fadeIn(),
-                            exit = fadeOut()
-                        ) {
+                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                        if (uiState.messages.isEmpty()) {
+                            if (uiState.isAiTyping) {
+                                Box(
+                                    modifier = Modifier.fillMaxSize().padding(16.dp),
+                                    contentAlignment = Alignment.BottomCenter
+                                ) {
+                                    TypingIndicator(visible = true, modifier = Modifier.fillMaxWidth())
+                                }
+                            } else {
+                                AiChatEmptyState(
+                                    onQuickActionClick = viewModel::preFillMessage,
+                                    proactiveInsights = uiState.proactiveInsights,
+                                    onStartVoiceAssistant = openVoiceAssistant,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        } else {
                             MessagesLazyColumn(
                                 messages = uiState.messages,
                                 accounts = uiState.accounts,
                                 categories = uiState.categories,
                                 isAiTyping = uiState.isAiTyping,
                                 listState = listState,
-                                onViewDetails = onNavigateToTransactions,
+                                speakingMessageId = uiState.speakingMessageId,
+                                onToggleSpeak = { msg -> speaker.toggle(msg.id, msg.text) },
                                 onConfirmDraft = viewModel::confirmDraft,
                                 onCancelDraft = viewModel::cancelDraft,
                                 onUpdateDraftField = viewModel::updateDraftField,
@@ -162,28 +237,85 @@ fun AiChatScreen(
                             )
                         }
                     }
+
                     ChatInputBar(
                         text = uiState.inputText,
                         onTextChange = viewModel::setInputText,
-                        onSend = viewModel::sendMessage,
-                        onMicClick = onVoiceInput,
-                        modifier = Modifier.imePadding()
+                        onSend = {
+                            dictation.cancel()
+                            speaker.stop()
+                            viewModel.sendMessage()
+                        },
+                        onMicClick = dictation.toggle,
+                        isLoading = uiState.isAiTyping,
+                        onStop = viewModel::stopGenerating,
+                        isDictating = dictation.isDictating,
+                        isTranscribing = dictation.isTranscribing,
+                        onCancelDictation = dictation.cancel,
+                        onVoiceAssistantClick = openVoiceAssistant,
+                        modifier = Modifier.navigationBarsPadding().imePadding()
                     )
                 }
             }
         }
+
+        if (showModelPicker) {
+            AiModelPickerSheet(
+                selectedModelId = uiState.selectedModelId,
+                models = uiState.models,
+                onModelSelected = { modelId ->
+                    viewModel.selectModel(modelId)
+                    showModelPicker = false
+                },
+                onDismiss = { showModelPicker = false },
+                availability = uiState.modelAvailability,
+                latencyMs = uiState.modelLatencyMs,
+                providerStatuses = uiState.providerStatuses,
+                providerKeySources = uiState.providerKeySources,
+                isRefreshing = uiState.isRefreshingModels,
+                onRefreshCatalog = viewModel::checkModelAvailability,
+                onTestModel = viewModel::testSingleModel
+            )
+        }
+
+        AiChatDialogs(
+            showClearChat = showClearChatDialog,
+            showClearAll = showClearAllDialog,
+            sessionToDelete = sessionToDelete,
+            sessionToRename = sessionToRename,
+            renameDraft = renameDraft,
+            onRenameDraftChange = { renameDraft = it },
+            onDismissClearChat = { showClearChatDialog = false },
+            onConfirmClearChat = {
+                showClearChatDialog = false
+                speaker.stop()
+                viewModel.clearChat()
+            },
+            onDismissClearAll = { showClearAllDialog = false },
+            onConfirmClearAll = {
+                showClearAllDialog = false
+                speaker.stop()
+                viewModel.clearAllSessions()
+            },
+            onDismissDelete = { sessionToDelete = null },
+            onConfirmDelete = { target ->
+                sessionToDelete = null
+                if (uiState.currentSessionTitle == target) speaker.stop()
+                viewModel.deleteSession(target)
+            },
+            onDismissRename = { sessionToRename = null },
+            onConfirmRename = { old ->
+                viewModel.renameSession(old, renameDraft)
+                sessionToRename = null
+            }
+        )
     }
 }
 
-internal fun AiChatMessage.hasSmartAiContent(): Boolean {
-    return !isUser && (
-        draftTransaction != null ||
-            walletSnapshot != null ||
-            recentActivitySummary != null ||
-            walletDistributionSuggestion != null ||
-            lowBalanceAlertState != null ||
-            transferDraftState != null ||
-            selectedAccountDetailsState != null ||
+internal fun AiChatMessage.hasSmartAiContent(): Boolean =
+    !isUser && (
+        draftTransaction != null || walletSnapshot != null || recentActivitySummary != null ||
+            walletDistributionSuggestion != null || lowBalanceAlertState != null ||
+            transferDraftState != null || selectedAccountDetailsState != null ||
             quickImpactPreviewState != null
         )
-}

@@ -1,13 +1,17 @@
 package com.qdash.data.categorization
 
 import com.qdash.core.preferences.PreferencesManager
+import com.qdash.data.ai.AiHttpClient
+import com.qdash.data.ai.optNonNullString
 import com.qdash.data.local.dao.CategoryDao
 import com.qdash.data.local.dao.CategoryRuleDao
 import com.qdash.data.local.dao.UserCategoryMappingDao
 import com.qdash.data.local.entities.CategoryEntity
+import com.qdash.domain.ai.AiModelCatalog
 import com.qdash.domain.categorization.CategorizationEngine
 import com.qdash.domain.model.CategorySuggestion
 import com.qdash.domain.model.SuggestionSource
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -58,13 +62,6 @@ class RuleBasedCategorizationEngine(
             allCategories
         }
         val candidateIds = candidateCategories.map { it.id }.toSet()
-
-        fun computeLocalMatch(): CategorySuggestion? {
-            if (normalized.isEmpty()) return null
-
-            // Stage 1: Historical persistent user mappings (strictly matching transaction type)
-            return null // Evaluated asynchronously below
-        }
 
         var fallbackSuggestion: CategorySuggestion? = null
 
@@ -175,20 +172,20 @@ class RuleBasedCategorizationEngine(
                     أجب بكائن JSON خام فقط بدون أي شرح إضافي.
                 """.trimIndent()
 
-                val modelToUse = preferencesManager?.selectedAiModel ?: "gemini-2.5-flash"
-                val response = aiRepository.generateResponse(prompt, modelToUse)
-                val replyText = response.replyText
-                val firstBrace = replyText.indexOf('{')
-                val lastBrace = replyText.lastIndexOf('}')
-                if (firstBrace >= 0 && lastBrace > firstBrace) {
-                    val cleanJson = replyText.substring(firstBrace, lastBrace + 1)
+                val modelToUse = preferencesManager?.selectedAiModel ?: AiModelCatalog.DEFAULT_FAST_MODEL_ID
+                val replyText = aiRepository.generateStructuredJson(
+                    prompt = prompt,
+                    preferredModelId = modelToUse
+                )
+                val cleanJson = AiHttpClient.extractJsonBlock(replyText, isArray = false)
+                if (cleanJson != null) {
                     val json = org.json.JSONObject(cleanJson)
 
                     val suggestNew = json.optBoolean("suggestNewCategory", false)
                     val confidence = json.optDouble("confidence", 0.85).toFloat().coerceIn(0f, 1f)
 
                     if (suggestNew) {
-                        val proposedName = json.optString("newCategoryName", "").trim().takeIf { it.isNotBlank() }
+                        val proposedName = json.optNonNullString("newCategoryName")
                         if (proposedName != null) {
                             return@withContext CategorySuggestion(
                                 suggestedCategoryId = null,
@@ -196,9 +193,9 @@ class RuleBasedCategorizationEngine(
                                 confidenceScore = confidence,
                                 userAcceptedSuggestion = false,
                                 newCategoryName = proposedName,
-                                newCategoryType = expectedType ?: json.optString("newCategoryType", "EXPENSE"),
-                                newCategoryColor = json.optString("newCategoryColor", "#3B82F6"),
-                                newCategoryIcon = json.optString("newCategoryIcon", "ic_cat_default")
+                                newCategoryType = expectedType ?: json.optNonNullString("newCategoryType") ?: "EXPENSE",
+                                newCategoryColor = json.optNonNullString("newCategoryColor") ?: "#3B82F6",
+                                newCategoryIcon = json.optNonNullString("newCategoryIcon") ?: "ic_cat_default"
                             )
                         }
                     } else if (!json.isNull("categoryId")) {
@@ -213,6 +210,8 @@ class RuleBasedCategorizationEngine(
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
                 // Gracefully fall back to local match when offline or AI unavailable
             }

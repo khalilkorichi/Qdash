@@ -5,11 +5,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.qdash.domain.model.*
 import com.qdash.domain.repository.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.json.JSONArray
 import java.util.Calendar
@@ -81,6 +82,7 @@ class HomeViewModel(
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
     private val _chartPeriod = MutableStateFlow("WEEK")
+    private var aiFetchJob: Job? = null
 
     private val dashboardConfigChangedTrigger = preferencesManager.dashboardConfigUpdates
         .onStart { emit(Unit) }
@@ -229,150 +231,122 @@ class HomeViewModel(
     fun refresh() {
         viewModelScope.launch {
             _uiState.update { it.copy(isRefreshing = true) }
-            fetchAiInsightsAndSuggestions(forceRefresh = true)
-            kotlinx.coroutines.delay(600)
+            val job = fetchAiInsightsAndSuggestions(forceRefresh = true)
+            withTimeoutOrNull(20_000L) { job.join() }
             _uiState.update { it.copy(isRefreshing = false) }
         }
     }
 
-    private fun fetchAiInsightsAndSuggestions(forceRefresh: Boolean = false) {
-        viewModelScope.launch(Dispatchers.IO) {
+    private fun currentTimeBucket(hour: Int): Int = when (hour) {
+        in 6..11 -> 0
+        in 12..16 -> 1
+        in 17..21 -> 2
+        else -> 3
+    }
+
+    private fun fetchAiInsightsAndSuggestions(forceRefresh: Boolean = false): Job {
+        if (forceRefresh) {
+            aiFetchJob?.cancel()
+        } else if (aiFetchJob?.isActive == true) {
+            return aiFetchJob!!
+        }
+        val job = viewModelScope.launch(Dispatchers.IO) {
             try {
                 val cachedJson = preferencesManager.cachedHomeAiInsightJson
                 val cachedTime = preferencesManager.cachedHomeAiInsightTime
-                val (cachedSuggestion, cachedInsights) = HomeDashboardCalculator.parseCachedAiPayload(cachedJson)
+                val cachedBucket = preferencesManager.cachedHomeAiSuggestionBucket
+                val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+                val bucket = currentTimeBucket(currentHour)
+                val (rawCachedSuggestion, cachedInsights) = HomeDashboardCalculator.parseCachedAiPayload(cachedJson)
+                val validBucketSuggestion = rawCachedSuggestion.takeIf { cachedBucket == bucket }
 
-                if (cachedSuggestion != null || cachedInsights.isNotEmpty()) {
+                if (validBucketSuggestion != null || cachedInsights.isNotEmpty()) {
                     _uiState.update {
                         it.copy(
-                            aiTimeSuggestion = cachedSuggestion ?: it.aiTimeSuggestion,
-                            proactiveInsights = if (cachedInsights.isNotEmpty()) cachedInsights else it.proactiveInsights
+                            aiTimeSuggestion = validBucketSuggestion,
+                            proactiveInsights = cachedInsights.ifEmpty { it.proactiveInsights }
                         )
                     }
+                } else if (rawCachedSuggestion != null) {
+                    _uiState.update { it.copy(aiTimeSuggestion = null) }
                 }
 
                 val now = System.currentTimeMillis()
-                val isCacheValid = !cachedJson.isNullOrBlank() &&
+                val isInsightsCacheValid = !cachedJson.isNullOrBlank() &&
                     (now - cachedTime) in 0 until HOME_AI_CACHE_TTL_MS &&
-                    (cachedSuggestion != null || cachedInsights.isNotEmpty())
+                    cachedInsights.isNotEmpty()
+                val isSuggestionCacheValid = isInsightsCacheValid &&
+                    cachedBucket == bucket &&
+                    rawCachedSuggestion != null
 
-                if (!forceRefresh && isCacheValid) {
+                if (!forceRefresh && isInsightsCacheValid && isSuggestionCacheValid) {
                     return@launch
                 }
 
                 val accounts = accountRepository.getAllAccounts().first()
                 val categories = categoryRepository.getAllCategories().first()
                 val recentTxs = transactionRepository.getRecentTransactions(20).first()
-                val recentTxsStr = recentTxs.joinToString("\n") {
-                    val dateStr = SimpleDateFormat("dd/MM HH:mm", Locale.US).format(java.util.Date(it.date))
-                    "Date: $dateStr, Type: ${it.type.name}, Category ID: ${it.categoryId}, Amount: ${it.amount} DZD, Note: ${it.note}"
+                if (accounts.isEmpty() && recentTxs.isEmpty() && !forceRefresh) {
+                    return@launch
                 }
 
-                coroutineScope {
-                    val suggestionDeferred = async {
-                        runCatching {
-                            val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-                            val dayOfWeek = SimpleDateFormat("EEEE", Locale("ar")).format(java.util.Date())
-                            val categoriesListStr = categories.joinToString("\n") { "${it.id}: ${it.name} (${it.type.name})" }
+                val exchangeRates = runCatching {
+                    exchangeRateRepository?.getAllRatesFlow()?.first().orEmpty()
+                }.getOrDefault(emptyList())
+                val valuation = com.qdash.domain.usecase.currency.CurrencyValuationHelper.computeNetWorth(
+                    accounts = accounts,
+                    rates = exchangeRates,
+                    totalAmanaDzd = 0.0,
+                    preferParallel = true
+                )
 
-                            val prompt = """
-                                You are a context-aware smart assistant for an Algerian financial app. Suggest a transaction template (draft) that the user is most likely to record right now.
-                                Current local time information: Hour: $currentHour (0-23), Day of week: $dayOfWeek.
-                                Available categories in database:
-                                $categoriesListStr
+                val currentMonthStart = Calendar.getInstance().apply {
+                    set(Calendar.DAY_OF_MONTH, 1)
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                }.timeInMillis
+                val thisMonthTxs = transactionRepository.getTransactionsByDateRange(currentMonthStart, Long.MAX_VALUE).first()
+                val thisMonthExpense = thisMonthTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
+                val thisMonthIncome = thisMonthTxs.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
 
-                                User's recent transaction history:
-                                $recentTxsStr
+                val prompt = HomeAiPromptHelper.buildCombinedPrompt(
+                    currentHour = currentHour,
+                    grossAssetsDzd = valuation.grossAssetsDzd,
+                    thisMonthIncome = thisMonthIncome,
+                    thisMonthExpense = thisMonthExpense,
+                    categories = categories,
+                    recentTxs = recentTxs
+                )
 
-                                Based on the current time and history, determine the most relevant transaction they might want to log. If no strong pattern exists, use the hour of the day to suggest a common transaction (e.g., morning coffee/commute, afternoon lunch, evening groceries/bills, night recharge).
-                                Return exactly a valid JSON object in this format (do not wrap in markdown unless it is standard json):
-                                {
-                                  "title": "Short Title (Arabic)",
-                                  "suggestionText": "Short friendly suggestion question in Arabic",
-                                  "note": "Default note/description in Arabic",
-                                  "defaultAmount": Double,
-                                  "targetKeyword": "A keyword from the category name that best matches this transaction",
-                                  "iconName": "One of: LightMode, Coffee, ShoppingCart, NightsStay, AutoAwesome"
-                                }
-                            """.trimIndent()
+                val replyText = aiRepository.generateStructuredJson(prompt = prompt)
+                val parsed = HomeAiPromptHelper.parseCombinedResponse(replyText) ?: return@launch
+                val freshSuggestion = parsed.suggestion ?: validBucketSuggestion
+                val freshInsights = parsed.insights.ifEmpty { cachedInsights }
 
-                            val replyText = aiRepository.generateResponse(prompt, "gemini-2.5-flash").replyText
-                            val cleanJson = replyText.substringAfter("{").substringBeforeLast("}").let { "{$it}" }
-                            val json = JSONObject(cleanJson)
-                            ContextAwareSuggestion(
-                                title = json.getString("title"),
-                                suggestionText = json.getString("suggestionText"),
-                                note = json.getString("note"),
-                                defaultAmount = json.getDouble("defaultAmount"),
-                                targetKeyword = json.getString("targetKeyword"),
-                                iconName = json.getString("iconName")
-                            )
-                        }.getOrNull()
-                    }
+                _uiState.update {
+                    it.copy(
+                        aiTimeSuggestion = freshSuggestion ?: it.aiTimeSuggestion,
+                        proactiveInsights = freshInsights.ifEmpty { it.proactiveInsights }
+                    )
+                }
 
-                    val insightsDeferred = async {
-                        runCatching {
-                            val totalBal = accounts.filter { it.isActive }.sumOf { it.balance }
-                            val currentMonthStart = Calendar.getInstance().apply {
-                                set(Calendar.DAY_OF_MONTH, 1)
-                                set(Calendar.HOUR_OF_DAY, 0)
-                                set(Calendar.MINUTE, 0)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
-                            }.timeInMillis
-                            val thisMonthTxs = transactionRepository.getTransactionsByDateRange(currentMonthStart, Long.MAX_VALUE).first()
-                            val thisMonthExpense = thisMonthTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
-                            val thisMonthIncome = thisMonthTxs.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-
-                            val prompt = """
-                                You are an advanced AI financial analyst for an Algerian budget and savings app.
-                                Analyze the user's financial status:
-                                - Current Total Balance: $totalBal DZD
-                                - This Month Income: $thisMonthIncome DZD
-                                - This Month Expense: $thisMonthExpense DZD
-                                - Recent transactions:
-                                $recentTxsStr
-
-                                Provide exactly 2 or 3 highly personalized, actionable insights, savings tips, or behavior predictions in Arabic based on their actual spending patterns.
-                                Ensure they are friendly, realistic for Algeria, and directly refer to their numbers or categories. Keep each tip to one concise sentence. Use emojis.
-                                
-                                Return exactly a valid JSON array of strings, for example:
-                                [
-                                  "💡 لاحظت أنك تنفق بكثرة على ...",
-                                  "📉 بناءً على وتيرة صرفك الحالية ..."
-                                ]
-                            """.trimIndent()
-
-                            val replyText = aiRepository.generateResponse(prompt, "gemini-2.5-flash").replyText
-                            val cleanJson = replyText.substringAfter("[").substringBeforeLast("]").let { "[$it]" }
-                            val jsonArray = JSONArray(cleanJson)
-                            buildList {
-                                for (i in 0 until jsonArray.length()) {
-                                    add(jsonArray.getString(i))
-                                }
-                            }
-                        }.getOrDefault(emptyList())
-                    }
-
-                    val freshSuggestion = suggestionDeferred.await() ?: cachedSuggestion
-                    val freshInsights = insightsDeferred.await().ifEmpty { cachedInsights }
-
-                    _uiState.update {
-                        it.copy(
-                            aiTimeSuggestion = freshSuggestion ?: it.aiTimeSuggestion,
-                            proactiveInsights = if (freshInsights.isNotEmpty()) freshInsights else it.proactiveInsights
-                        )
-                    }
-
-                    if (freshSuggestion != null || freshInsights.isNotEmpty()) {
-                        preferencesManager.cachedHomeAiInsightJson = HomeDashboardCalculator.serializeAiPayload(freshSuggestion, freshInsights)
-                        preferencesManager.cachedHomeAiInsightTime = System.currentTimeMillis()
+                if (freshSuggestion != null || freshInsights.isNotEmpty()) {
+                    preferencesManager.cachedHomeAiInsightJson = HomeDashboardCalculator.serializeAiPayload(freshSuggestion, freshInsights)
+                    preferencesManager.cachedHomeAiInsightTime = System.currentTimeMillis()
+                    if (freshSuggestion != null) {
+                        preferencesManager.cachedHomeAiSuggestionBucket = bucket
                     }
                 }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Silent fallback to cached insights and local time-based suggestion card
             }
         }
+        aiFetchJob = job
+        return job
     }
 
     private fun processAutomaticSalaryAndRenewals() {

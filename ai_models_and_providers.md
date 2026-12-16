@@ -1,136 +1,84 @@
-# دليل نماذج ومزودي الذكاء الاصطناعي وأكواد الـ API في تطبيق FinTrack-DZ
+# دليل نظام ونماذج ومزوّدي الذكاء الاصطناعي في تطبيق قداشّ (FinTrack-DZ)
 
-يحتوي تطبيق **FinTrack-DZ** على بنية تحتية مرنة للذكاء الاصطناعي تدعم التعامل مع نماذج متعددة من مزودين مختلفين لضمان استقرار الخدمة وسرعتها وتوفير بدائل تلقائية (Fallback Chain) في حال حدوث انقطاع أو فشل في أي خدمة.
-
----
-
-## 1. الهيكلية العامة للذكاء الاصطناعي في التطبيق
-ينقسم الذكاء الاصطناعي في التطبيق إلى مسارين رئيسيين:
-1. **مساعد اللوحة الجانبية والدردشة العامة (General AI Chat & Analytics Screen)**: يدار عبر ملف `AiRepositoryImpl.kt` ويستخدم التوجيه والتبديل المباشر بين النماذج.
-2. **مساعد البطاقات الإحصائية الذكي (Card AI Assistant)**: يدار عبر سلسلة من الموفرين بتصنيف مستقل (`AiProvider`) تدعم التنقل التلقائي بين الموفرين الأساسيين والاحتياطيين (Gemini ← OpenRouter ← NVIDIA NIM).
+آخر تحديث: **ديسمبر 2026** (بعد الفحص المباشر لنقاط النهاية وقوائم النماذج لكل مزوّد).
 
 ---
 
-## 2. مزودو الخدمة وترتيب سلسلة البدائل (AI Providers & Fallback Chain)
+## 1. الهيكلية الموحّدة الجديدة
 
-### المسار الأول: مساعد البطاقات الإحصائية (Card AI Assistant)
-يتبع المساعد الترتيب التالي عند إرسال أي طلب:
+تم توحيد جميع مسارات الذكاء الاصطناعي (الدردشة العامة، النافذة العائمة، مساعد بطاقات التحليلات، ملخص واقتراح الصفحة الرئيسية، ماسح الفواتير، والتصنيف الذكي) عبر محرك واحد ومصدر حقيقة واحد للنماذج:
 
-```mermaid
-graph TD
-    Start[إرسال طلب التحليل المالي للبطاقة] --> P1[1. Google Gemini]
-    P1 -- نجاح --> End[إرجاع النتيجة للمستخدم]
-    P1 -- فشل --> P2[2. OpenRouter]
-    P2 -- نجاح --> End
-    P2 -- فشل --> P3[3. NVIDIA NIM]
-    P3 -- نجاح --> End
-    P3 -- فشل --> Error[رمي استثناء: AiAllProvidersFailedException]
-```
-
-#### تفاصيل موفري مساعد البطاقات:
-
-| الموفر | صنف برمجيات المزود | الرابط الأساسي للـ API | النماذج المستهدفة بالترتيب (Candidate Models) | وقت مهلة الاتصال (Timeout) |
-| :--- | :--- | :--- | :--- | :--- |
-| **1. Google Gemini** | `GeminiProvider` | `https://generativelanguage.googleapis.com/v1beta/` | `gemini-2.5-pro`<br>`gemini-2.0-flash`<br>`gemini-1.5-pro`<br>`gemini-1.5-flash`<br>`gemini-1.0-pro`<br>`gemini-1.0-flash` | 12 ثانية |
-| **2. OpenRouter** | `OpenRouterProvider` | `https://openrouter.ai/api/v1/chat/completions` | `google/gemini-2.5-pro`<br>`google/gemini-2.5-flash:free`<br>`google/gemini-2.5-flash`<br>`openai/gpt-4o-mini` | 12 ثانية |
-| **3. NVIDIA NIM** | `NvidiaProvider` | `https://integrate.api.nvidia.com/v1/chat/completions` | `meta/llama-3.1-8b-instruct`<br>`nvidia/llama-3.1-nemotron-70b-instruct`<br>`meta/llama-3.3-70b-instruct` | 12 ثانية |
+| الطبقة / الملف | المسؤولية |
+| :--- | :--- |
+| `domain/ai/AiModelCatalog.kt` | مصدر الحقيقة الوحيد (50 نموذجاً)، ترحيل المعرّفات القديمة، وسلاسل البدائل الخالية من التكرار `(provider, apiModelId)`. |
+| `domain/ai/AiSystemPromptBuilder.kt` | موجه النظام الموحد للمحادثة العامة. |
+| `domain/ai/CardSystemPromptBuilder.kt` | موجه سياق بطاقات التحليلات (بالتاريخ الحالي، أسماء الفئات، وتجميع كامل للمعاملات). |
+| `data/ai/AiApiKeyResolver.kt` | جلب مفاتيح الـ API وفق أولوية موحّدة مع الإبقاء على آلية المفاتيح المشفّرة الاحتياطية للمزوّدين المدمجين. |
+| `data/ai/AiHttpClient.kt` | إعداد `OkHttpClient` (تفضيل IPv4، مهل موحّدة)، إرجاع استجابات قابلة للإلغاء، تصنيف الأخطاء (`AuthFailure` / `RateLimitFailure` / `NetworkFailure` / `ConfigurationFailure`)، تنظيف وسوم `<think>`، وتطبيع سجل المحادثة. |
+| `data/ai/GeminiApiClient.kt` | عميل Gemini `v1beta` (دعم `thinkingLevel` و`thinkingBudget`، تجاهل أجزاء `thought: true`، استدعاء الأدوات المتوازي والمتعدد الجولات مع الحفاظ على `thoughtSignature`، إعادة المحاولة التلقائية لنماذج Gemma، والرؤية). |
+| `data/ai/OpenAiCompatibleClient.kt` | عميل موحّد لـ OpenRouter وOpenCode Zen وNVIDIA NIM وAgentRouter (ترويسات قياسية فقط دون انتحال، دعم أدوات متوازية، إزالة `<think>`، ومعالجة `content` النصي والمصفوفي والفارغ). |
+| `data/ai/AiToolExecutor.kt` | مخططات أدوات موحّدة (7 أدوات تشمل الحذف والتحويلات) مع التحقق الصارم من المبالغ والحسابات ومنع تكرار الفئات. |
+| `data/ai/AiDatabaseContextBuilder.kt` | بناء ملخص مالي دقيق من **كامل** المعاملات (مع تحويل العملات عبر `CurrencyValuationHelper`). |
+| `data/ai/AiCatalogService.kt` | فحص توفر النماذج وحالة المزوّدين بدون استهلاك حصة (طلبات قراءة `GET /models` فقط، مع `GET /auth/key` لـ OpenRouter). |
+| `data/repository/AiRepositoryImpl.kt` | تنسيق سلسلة البدائل، تخزين بصمات مفاتيح المصادقة الفاشلة مؤقتاً لتفادي إعادة المحاولة على نفس المفتاح المعطّل، وتفريغها تلقائياً عند تغيير المفتاح. |
 
 ---
 
-### المسار الثاني: اللوحة الجانبية والدردشة العامة (AiChatScreen)
-يعتمد على خريطة النماذج البديلة المعرفة داخل `AiRepositoryImpl.kt` كالتالي:
+## 2. المزوّدون الخمسة وسلسلة النماذج (50 نموذجاً)
 
-```kotlin
-private val modelFallbackMap = mapOf(
-    "gemini-2.5-flash" to listOf("google/gemini-2.5-flash:free", "google/gemini-2.5-flash"),
-    "gemini-3.1-flash" to listOf("google/gemini-2.5-flash:free", "google/gemini-2.5-flash"),
-    "gemini-2.5-flash-lite" to listOf("google/gemini-2.5-flash-lite"),
-    "gemini-2.5-pro" to listOf("google/gemini-2.5-pro"),
-    "gemini-3.1-pro" to listOf("google/gemini-3.1-pro"),
-    "gemini-3-flash-preview" to listOf("google/gemini-2.5-flash:free"),
-    "nvidia/nemotron-3-super-120b-a12b:free" to listOf("opencode/nemotron-3-super-free"),
-    "opencode/nemotron-3-super-free" to listOf("nvidia/nemotron-3-super-120b-a12b:free")
-)
-```
+> **النموذج الافتراضي العام:** `gemini-4-hydrogen`
+> **النموذج الافتراضي السريع (JSON / الصفحة الرئيسية / التصنيف):** `gemini-3.5-flash-lite`
 
----
+### 1. Google Gemini (`https://generativelanguage.googleapis.com/v1beta`) — 14 نموذجاً
+- **المفتاح المدمج:** نشط (HTTP 200).
+- **الطبقة المجانية / القياسية:**
+  - `gemini-4-hydrogen` (متوازن / `MEDIUM`)، `gemini-4-hydrogen-low` (`LOW`)، `gemini-4-hydrogen-high` (`HIGH`)
+  - `gemini-3.8-flash` (`MEDIUM`)، `gemini-flash-latest`
+  - `gemini-3.5-flash-lite` (`LOW`)، `gemini-3.1-flash-lite` (`LOW`)، `gemini-flash-lite-latest`
+  - `gemini-2.5-flash-lite` (`thinkingBudget = 0`)
+  - `gemma-4-31b-it`، `gemma-4-26b-a4b-it` (مفتوحة المصدر مع توافق تلقائي للأدوات وتعليمات النظام)
+- **يتطلب مفتاحاً مدفوعاً (Billing):**
+  - `gemini-4-neon`، `gemini-4-carbon`، `gemini-3.1-pro-preview`
 
-## 3. أكواد ومفاتيح الـ API وتشفيرها الاحتياطي (API Keys & Credentials)
+### 2. OpenRouter (`https://openrouter.ai/api/v1`) — 18 نموذجاً
+- **الطبقة المجانية (12 نموذجاً، جميعها تدعم الأدوات):**
+  - `openrouter/free`، `google/gemma-4-31b-it:free`، `google/gemma-4-26b-a4b-it:free`، `z-ai/glm-5.3:free`
+  - `nvidia/nemotron-3.5-super-vl:free`، `nvidia/nemotron-3.5-lightning:free`، `nvidia/nemotron-3-ultra-550b-a55b:free`، `nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free`
+  - `recursive/flint-v1.1:free`، `scaledown/toolcall:free`، `scaledown/toolcall-fast:free`، `liquid/lfm-3-1.7b:free`
+- **مدفوعة (6 نماذج):**
+  - `anthropic/claude-sonnet-5.5`، `anthropic/claude-opus-4.8`، `openai/gpt-5.5`، `openai/gpt-5.4-mini`، `deepseek/deepseek-v4.1-flash`، `deepseek/deepseek-v4-pro`
+- **ملاحظة حالة المفتاح المدمج (ديسمبر 2026):** أعاد `POST /chat/completions` رمز **401 (`User not found`)**. لتشغيل نماذج OpenRouter، أضف مفتاحك الخاص من **الإعدادات ← متقدمة ← مفاتيح الذكاء الاصطناعي الخاصة**.
 
-يتم جلب مفاتيح الـ API ديناميكياً من البيئة المحلية عبر خيارات متعددة مرتبة بالأولوية لضمان عمل التطبيق في كل البيئات (بيئة المطور، بيئة البناء والـ CI، والبيئة الإنتاجية):
-1. **System Property** (مثال: `-DGEMINI_API_KEY`)
-2. **Environment Variables** (متغيرات البيئة على جهاز البناء)
-3. **BuildConfig** (الحقول المولدة تلقائياً من ملف `build.gradle.kts` بناءً على متغيرات البيئة)
-4. **تشفير احتياطي مؤمن** (مدمج كأكواد مشفرة بـ AES-256 GCM داخل الكود لفك تشفيرها محلياً في حال عدم تمرير أي متغيرات)
+### 3. OpenCode Zen (`https://opencode.ai/zen/v1`) — 7 نماذج (بادئة داخلية `opencode/`)
+- `deepseek-v4.1-flash-free`، `nemotron-3.5-super-vl-free`، `nemotron-3.5-lightning-free`، `mimo-v2.6-flash-free`، `hy4-flash-free`، `flint-v1.1-free`، `big-pickle`
+- **ملاحظة حالة المفتاح المدمج (ديسمبر 2026):** أعاد رمز **401 (`api_key_expired`)**. أضف مفتاحاً جديداً من الإعدادات عند الحاجة.
 
-### تفاصيل المفاتيح ومصادرها:
+### 4. NVIDIA NIM (`https://integrate.api.nvidia.com/v1`) — 7 نماذج (بادئة داخلية `nvidia-nim/`)
+- `z-ai/glm-5.3-flash`، `qwen/qwen4-35b-a3b`، `moonshotai/kimi-k3.1-pro`، `minimaxai/minimax-m3.1-flash`
+- `nvidia/nemotron-3.5-super-vl-120b-a12b`، `nvidia/nemotron-3.5-lightning-30b-a3b`، `stepfun-ai/step-5-preview`
+- **ملاحظة:** لا يوجد مفتاح مدمج؛ يتطلب إدخال مفتاح `nvapi-...` الخاص بك في الإعدادات.
 
-#### 1. Google Gemini
-- **متغير البيئة / BuildConfig**: `BuildConfig.GEMINI_API_KEY` (يتم ربطه بـ `GEMINI_API_KEY`).
-- **النص المشفر الاحتياطي (AES-GCM)**:
-  `"BGkbMuKghm13XtkofUZqwvC7DV6mfwhpbglo9IQI5TJPat5FxTvzpmyHWIEqB6IXmV/wnDr7AYzhJqZlt5/L4hx2XJekQJXgcKlxyZf8DJV9"`
-- **دالة فك التشفير**: `CryptoUtils.decrypt(...)` باستخدام كلمة مرور التشفير الثابتة في التطبيق: `"FinTrack-DZ-Secure-Backup-Passphrase-2026-dz"`.
-
-#### 2. OpenRouter
-- **متغير البيئة / BuildConfig**: `BuildConfig.OPENROUTER_API_KEY` (يتم ربطه بـ `OPENROUTER_API_KEY`).
-- **النص المشفر الاحتياطي (AES-GCM)**:
-  `"Tsi1wycL1+Cbdm+wfFhc7DpgC1ksFwwFolpzWWCA5KxiS3sH+NziI+JQQKe3+dYOZdAJkKa6aDwRm6NArnknrYyT6RmJWxwNhkf3A3eiWiVvuhZ1YSM8aNAuLaGo9/TQy1J7mbA="`
-
-#### 3. NVIDIA NIM
-- **متغير البيئة / BuildConfig**: `BuildConfig.NVIDIA_API_KEY` (يتم ربطه بـ `NVIDIA_API_KEY`).
-
-#### 4. OpenCode (مزود بديل للبرمجة والأكواد)
-- **الرابط الأساسي**: `https://opencode.ai/zen/v1`
-- **النص المشفر الاحتياطي (AES-GCM)**:
-  `"15bkTg0mKwU6Rn0XKnXXM+JrxD3Y/Yc8106zO7lGWlFu0quR2wqv0Sg9WzALUff0DpeAKQxbcVDGhlW+JU74X4NiYV4DQ5xq9yq0xs2ILwlVKaoB396+PXcKfTODCaY="`
-
-#### 5. AgentRouter
-- **الرابط الأساسي**: `https://agentrouter.org/v1`
-- **متغير البيئة المحمل**: `AGENT_ROUTER_API_KEY` (مباشر عبر `System.getenv()`).
+### 5. AgentRouter (`https://agentrouter.org/v1`) — 4 نماذج (بادئة داخلية `agentrouter/`)
+- `glm-5.3`، `deepseek-v4-flash`، `gpt-5.6-sol`، `claude-opus-4-8`
+- **ملاحظة:** لا يوجد مفتاح مدمج؛ يتطلب إدخال مفتاح خاص في الإعدادات. يعمل بترويسات HTTP قياسية فقط.
 
 ---
 
-## 4. آليات معالجة الطلبات وفك التشفير
+## 3. أولوية جلب مفاتيح الـ API والتنبيه الأمني
 
-### فك التشفير المحلي المتنقل (`CryptoUtils.kt`)
-يعتمد فك تشفير المفاتيح المدمجة على خوارزمية **AES-256 GCM** باستخدام دالة اشتقاق مفاتيح من كلمة مرور ثابتة:
-```kotlin
-object CryptoUtils {
-    private const val ALGORITHM = "AES/GCM/NoPadding"
-    private const val PASSPHRASE = "FinTrack-DZ-Secure-Backup-Passphrase-2026-dz"
+يتم حل المفتاح لكل مزوّد عبر `AiApiKeyResolver` بالترتيب التالي:
+1. **المفتاح الخاص المحفوظ محلياً (BYOK)** من **الإعدادات ← متقدمة ← مفاتيح الذكاء الاصطناعي الخاصة** (يدعم المزوّدين الخمسة).
+2. **System Property** (مثل `-DGEMINI_API_KEY`).
+3. **متغير البيئة** (`GEMINI_API_KEY`، `OPENROUTER_API_KEY`، `OPENCODE_API_KEY`، `NVIDIA_API_KEY`، `AGENT_ROUTER_API_KEY`).
+4. **BuildConfig** (المولّد من البيئة أثناء البناء).
+5. **المفتاح الاحتياطي المدمج** (لـ Gemini وOpenRouter وOpenCode فقط عند عدم تشغيل وضع الاختبار).
 
-    private val secretKeySpec: SecretKeySpec by lazy {
-        val digest = MessageDigest.getInstance("SHA-256")
-        val keyBytes = digest.digest(PASSPHRASE.toByteArray(Charsets.UTF_8))
-        SecretKeySpec(keyBytes, "AES")
-    }
+> **تنبيه أمني مهم:**
+> تم حذف كلمة مرور فك التشفير والنصوص المشفّرة من هذا الملف التوثيقي. تشفير مفاتيح API بكلمة مرور ثابتة داخل تطبيق عميل في مستودع عام لا يحمي المفاتيح من الاستخراج، وهو السبب الأرجح لإلغاء/تعطيل المفاتيح المدمجة تلقائياً. يُنصح بتدوير المفاتيح المدمجة ونقلها إلى خادم وسيط (Backend Proxy) أو الاعتماد على مفاتيح المستخدم الخاصة (BYOK) وحقنها عبر `local.properties` / أسرار CI فقط.
 
-    fun decrypt(encryptedBase64: String): String {
-        val combined = Base64.decode(encryptedBase64, Base64.DEFAULT)
-        val iv = ByteArray(12)
-        val cipherText = ByteArray(combined.size - 12)
-        System.arraycopy(combined, 0, iv, 0, 12)
-        System.arraycopy(combined, 12, cipherText, 0, cipherText.size)
+---
 
-        val cipher = Cipher.getInstance(ALGORITHM)
-        val parameterSpec = GCMParameterSpec(128, iv)
-        cipher.init(Cipher.DECRYPT_MODE, secretKeySpec, parameterSpec)
-        return String(cipher.doFinal(cipherText), Charsets.UTF_8)
-    }
-}
-```
+## 4. فحص التوفر بدون استهلاك الحصة واختبار النماذج
 
-### معالجة بدائل المساعد في اللوحة الجانبية (`AiRepositoryImpl.kt`)
-يتم التحقق تلقائياً من صلاحية المفاتيح قبل إرسال الطلبات، وفي حال غياب المفتاح يتم رمي استثناء لتجربة النماذج البديلة المعرفة في خريطة البدائل:
-```kotlin
-val modelsToTry = listOf(modelId) + (modelFallbackMap[modelId] ?: emptyList())
-for (candidateModelId in modelsToTry) {
-    try {
-        val textReply = tryGenerateResponse("Default", prompt, candidateModelId)
-        return AiResponse(replyText = textReply)
-    } catch (e: Exception) {
-        lastException = e
-        // تسجيل خطأ النموذج وتجربة النموذج التالي في الخريطة البديلة
-    }
-}
-```
+- عند الضغط على زر **التحديث** في منتقي النماذج (`AiModelPickerSheet`)، يستدعي التطبيق `GET /models` فقط لمعرفة النماذج المدرجة لدى كل مزوّد دون إرسال أي طلب توليد نصي.
+- عند الضغط على أيقونة **الاختبار** بجانب نموذج محدد، يُرسل طلب خفيف (`pingModel`) لذلك النموذج فقط دون تفعيل البدائل ويعرض زمن الاستجابة (بالملي ثانية) أو سبب الفشل الدقيق.

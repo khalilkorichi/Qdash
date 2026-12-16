@@ -152,7 +152,7 @@ fun BalanceHeroCard(
                     // Savings progress indicator
                     val savingsRatio = if (monthlyIncome > 0) ((monthlyIncome - monthlyExpense) / monthlyIncome).toFloat() else 0f
                     val savingsPercent = (savingsRatio * 100).toInt()
-                    val savingsPercentText = if (savingsPercent >= 0) "+$savingsPercent%" else "$savingsPercent%"
+                    val savingsPercentText = FormatterUtils.formatSignedPercent(savingsPercent)
                     LinearProgressIndicator(
                         progress = { savingsRatio.coerceIn(0f, 1f) },
                         modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),

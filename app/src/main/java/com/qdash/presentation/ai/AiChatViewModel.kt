@@ -1,134 +1,42 @@
 package com.qdash.presentation.ai
 
-import androidx.compose.runtime.Immutable
-
-import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import com.qdash.domain.model.Transaction
-import com.qdash.domain.model.TransactionType
-import com.qdash.domain.model.ChatSender
-import com.qdash.domain.model.Account
-import com.qdash.domain.model.Category
-import com.qdash.domain.model.TransferRequest
-import com.qdash.domain.model.RecentActivitySummary
-import com.qdash.domain.model.WalletDistributionSuggestion
-import com.qdash.domain.model.LowBalanceAlertState
-import com.qdash.domain.model.TransferDraftState
-import com.qdash.domain.model.SelectedAccountDetailsState
-import com.qdash.domain.model.QuickImpactPreviewState
+import com.qdash.core.preferences.PreferencesManager
+import com.qdash.domain.ai.AiKeySource
+import com.qdash.domain.ai.AiModelCatalog
+import com.qdash.domain.ai.AiProviderStatus
+import com.qdash.domain.ai.AiProviderType
+import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.AiVoiceState
-import com.qdash.domain.repository.AiRepository
-import com.qdash.domain.repository.TransactionRepository
+import com.qdash.domain.model.ChatSender
 import com.qdash.domain.repository.AccountRepository
+import com.qdash.domain.repository.AiRepository
 import com.qdash.domain.repository.CategoryRepository
 import com.qdash.domain.repository.SavingRepository
-import com.qdash.domain.usecase.ai.GetRecentActivitySummaryUseCase
-import com.qdash.domain.usecase.ai.GetWalletDistributionUseCase
+import com.qdash.domain.repository.TransactionRepository
 import com.qdash.domain.usecase.ai.EvaluateLowBalanceAlertsUseCase
 import com.qdash.domain.usecase.ai.GetQuickImpactPreviewUseCase
+import com.qdash.domain.usecase.ai.GetRecentActivitySummaryUseCase
+import com.qdash.domain.usecase.ai.GetWalletDistributionUseCase
 import com.qdash.domain.usecase.transfer.TransferBetweenAccountsUseCase
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import java.util.UUID
-
-data class AiModelInfo(
-    val id: String,
-    val name: String,
-    val provider: String
-)
-
-enum class AiModelAvailability {
-    CHECKING,
-    AVAILABLE,
-    UNAVAILABLE
-}
-
-enum class AiErrorType {
-    NETWORK_ERROR,
-    AI_ERROR
-}
-
-data class AiErrorState(
-    val type: AiErrorType,
-    val message: String
-)
-
-@Immutable
-data class AiChatUiState(
-    val messages: List<AiChatMessage> = emptyList(),
-    val suggestions: List<String> = emptyList(),
-    val isMiniChatOpen: Boolean = false,
-    val isLoading: Boolean = false,
-    val isAiTyping: Boolean = false,
-    val inputText: String = "",
-    val currentSessionTitle: String = "محادثة جديدة",
-    val sessions: List<String> = emptyList(),
-    val selectedModelId: String = "gemini-2.5-flash",
-    val proactiveInsights: List<String> = emptyList(),
-    val models: List<AiModelInfo> = listOf(
-        AiModelInfo("gemini-3.6-flash-high", "Gemini Flash 3.6 (High)", "Google"),
-        AiModelInfo("gemini-3.6-flash-medium", "Gemini Flash 3.6 (Medium)", "Google"),
-        AiModelInfo("gemini-3.6-flash-low", "Gemini Flash 3.6 (Low)", "Google"),
-        AiModelInfo("gemini-3.5-flash-lite", "Gemini 3.5 Flash Lite", "Google"),
-        AiModelInfo("gemini-2.5-flash", "Gemini 2.5 Flash", "Google"),
-        AiModelInfo("gemini-3.1-flash", "Gemini 3.1 Flash", "Google"),
-        AiModelInfo("gemini-2.5-flash-lite", "Gemini 2.5 Flash-Lite", "Google"),
-        AiModelInfo("gemini-2.5-pro", "Gemini 2.5 Pro", "Google"),
-        AiModelInfo("gemini-3.1-pro", "Gemini 3.1 Pro", "Google"),
-        AiModelInfo("gemini-3-flash-preview", "Gemini 3 Flash Preview", "Google"),
-        AiModelInfo("glm-5.1", "glm-5.1", "Z.ai"),
-        // OpenRouter Models
-        AiModelInfo("deepseek/deepseek-r1:free", "DeepSeek R1", "DeepSeek"),
-        AiModelInfo("cognitivecomputations/dolphin-mistral-24b-venice-edition:free", "Dolphin Mistral 24B Venice", "Cognitive Computations"),
-        AiModelInfo("openrouter/free", "Free Models Router", "OpenRouter"),
-        AiModelInfo("google/gemma-2-9b-it:free", "Gemma 2 9B", "Google"),
-        AiModelInfo("google/gemma-4-26b-a4b:free", "Gemma 4 26B A4B", "Google"),
-        AiModelInfo("openai/gpt-oss-120b:free", "GPT OSS 120B", "OpenAI"),
-        AiModelInfo("openai/gpt-oss-20b:free", "GPT OSS 20B", "OpenAI"),
-        AiModelInfo("poolside/laguna-m-1:free", "Laguna M.1", "Poolside"),
-        AiModelInfo("poolside/laguna-xs-2:free", "Laguna XS.2", "Poolside"),
-        AiModelInfo("liquidai/lfm2.5-1.2b-thinking:free", "LFM2.5 1.2B Thinking", "Liquid AI"),
-        AiModelInfo("meta-llama/llama-3.1-8b-instruct:free", "Llama 3.1 8B Instruct", "Meta"),
-        AiModelInfo("meta-llama/llama-3.3-70b-instruct:free", "Llama 3.3 70B Instruct", "Meta"),
-        AiModelInfo("nvidia/llama-nemotron-embed-vl-1b-v2:free", "Llama Nemotron Embed VL", "NVIDIA"),
-        AiModelInfo("mistralai/mistral-7b-instruct:free", "Mistral 7B Instruct", "Mistral AI"),
-        AiModelInfo("nvidia/nemotron-3-nano-30b-a3b:free", "Nemotron 3 Nano", "NVIDIA"),
-        AiModelInfo("nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free", "Nemotron 3 Nano Omni", "NVIDIA"),
-        AiModelInfo("nvidia/nemotron-3-super-120b-a12b:free", "Nemotron 3 Super", "NVIDIA"),
-        AiModelInfo("nvidia/nemotron-3-ultra-55b:free", "Nemotron 3 Ultra", "NVIDIA"),
-        AiModelInfo("cohere/north-mini-code:free", "North Mini Code", "Cohere"),
-        AiModelInfo("qwen/qwen-2.5-7b-instruct:free", "Qwen 2.5 7B Instruct", "Qwen"),
-        AiModelInfo("qwen/qwen-3-coder-32b-instruct:free", "Qwen 3 Coder 32B", "Qwen"),
-        AiModelInfo("stepfun/step-3.5-flash:free", "Step 3.5 Flash", "StepFun"),
-        AiModelInfo("arcee/trinity-large-preview:free", "Trinity Large Preview", "Arcee AI"),
-        AiModelInfo("arcee/trinity-mini:free", "Trinity Mini", "Arcee AI"),
-        // OpenCode Models
-        AiModelInfo("opencode/big-pickle", "Big Pickle (GLM-4.6)", "OpenCode"),
-        AiModelInfo("opencode/deepseek-v4-flash-free", "DeepSeek V4 Flash", "OpenCode"),
-        AiModelInfo("opencode/nemotron-3-super-free", "Nemotron 3 Super", "OpenCode")
-    ),
-    val modelAvailability: Map<String, AiModelAvailability> = emptyMap(),
-    // Available accounts and categories — fed into the editable draft dropdowns
-    val accounts: List<Account> = emptyList(),
-    val categories: List<Category> = emptyList(),
-    // Failure state
-    val error: AiErrorState? = null,
-    val lastFailedText: String? = null
-)
 
 class AiChatViewModel(
     internal val aiRepository: AiRepository,
     internal val transactionRepository: TransactionRepository,
     private val accountRepository: AccountRepository,
     private val categoryRepository: CategoryRepository,
-    internal val preferencesManager: com.qdash.core.preferences.PreferencesManager,
+    internal val preferencesManager: PreferencesManager,
     private val getRecentActivitySummaryUseCase: GetRecentActivitySummaryUseCase,
     private val getWalletDistributionUseCase: GetWalletDistributionUseCase,
     internal val evaluateLowBalanceAlertsUseCase: EvaluateLowBalanceAlertsUseCase,
@@ -140,6 +48,8 @@ class AiChatViewModel(
     internal val _uiState = MutableStateFlow(AiChatUiState())
     val uiState: StateFlow<AiChatUiState> = _uiState.asStateFlow()
 
+    internal val pendingDraftIds = mutableSetOf<String>()
+
     private val parser = AiChatReplyParser(
         transactionRepository = transactionRepository,
         savingRepository = savingRepository,
@@ -149,29 +59,39 @@ class AiChatViewModel(
         getQuickImpactPreviewUseCase = getQuickImpactPreviewUseCase
     )
 
-    private val _voiceState = MutableStateFlow<AiVoiceState>(AiVoiceState.Idle)
+    internal val _voiceState = MutableStateFlow<AiVoiceState>(AiVoiceState.Idle)
     val voiceState: StateFlow<AiVoiceState> = _voiceState.asStateFlow()
 
-    private val _voiceText = MutableStateFlow("")
+    internal val _voiceText = MutableStateFlow("")
     val voiceText: StateFlow<String> = _voiceText.asStateFlow()
 
-    private var messagesCollectJob: Job? = null
+    internal var messagesCollectJob: Job? = null
+    internal var sendMessageJob: Job? = null
+    private var refreshCatalogJob: Job? = null
+    private val modelTestJobs = mutableMapOf<String, Job>()
+    private var didRestoreLastSession = false
 
     init {
-        // Collect suggestions
         viewModelScope.launch {
             val initialSuggestions = aiRepository.getInitialSuggestions()
             _uiState.update { it.copy(suggestions = initialSuggestions) }
         }
-
-        // Collect distinct session titles from DB to display in drawer
         viewModelScope.launch {
-            aiRepository.getAllSessionTitles().collectLatest { sessionList ->
-                _uiState.update { it.copy(sessions = sessionList) }
+            aiRepository.getAllSessionSummaries().collectLatest { summaries ->
+                val titles = summaries.map { it.title }
+                _uiState.update { it.copy(sessionSummaries = summaries, sessions = titles) }
+                if (!didRestoreLastSession) {
+                    didRestoreLastSession = true
+                    val saved = preferencesManager.lastActiveAiSessionTitle
+                    if (saved.isNotBlank() && saved in titles && _uiState.value.currentSessionTitle == NEW_SESSION_TITLE) {
+                        _uiState.update { it.copy(currentSessionTitle = saved) }
+                        loadSessionMessages(saved)
+                    } else if (saved.isNotBlank() && saved !in titles) {
+                        preferencesManager.lastActiveAiSessionTitle = ""
+                    }
+                }
             }
         }
-
-        // Collect accounts and categories for editable draft dropdowns
         viewModelScope.launch {
             accountRepository.getAllAccounts().collectLatest { accountList ->
                 _uiState.update { it.copy(accounts = accountList) }
@@ -182,133 +102,163 @@ class AiChatViewModel(
                 _uiState.update { it.copy(categories = categoryList) }
             }
         }
+        viewModelScope.launch {
+            preferencesManager.selectedAiModelFlow.collectLatest { modelId ->
+                _uiState.update { it.copy(selectedModelId = modelId) }
+            }
+        }
 
-        // Initialize by loading default session messages
-        loadSessionMessages(_uiState.value.currentSessionTitle)
-
-        // Load saved model preference and mark all models as AVAILABLE by default (0 startup LLM calls)
-        val savedModelId = preferencesManager.selectedAiModel
-        _uiState.update { state ->
-            state.copy(
-                selectedModelId = savedModelId,
-                modelAvailability = state.models.associate { model -> model.id to AiModelAvailability.AVAILABLE }
+        val keySources = aiRepository.getProviderKeySources()
+        val initialAvailability = AiModelCatalog.ALL_MODELS.associate { model ->
+            val src = keySources[model.provider] ?: AiKeySource.MISSING
+            model.id to if (src == AiKeySource.MISSING) AiModelAvailability.REQUIRES_KEY else AiModelAvailability.UNKNOWN
+        }
+        val initialStatuses = AiProviderType.entries.associateWith { provider ->
+            if ((keySources[provider] ?: AiKeySource.MISSING) == AiKeySource.MISSING) AiProviderStatus.NO_KEY
+            else AiProviderStatus.UNKNOWN
+        }
+        _uiState.update {
+            it.copy(
+                selectedModelId = preferencesManager.selectedAiModel,
+                providerKeySources = keySources,
+                providerStatuses = initialStatuses,
+                modelAvailability = initialAvailability,
+                voiceAutoContinue = preferencesManager.voiceAutoContinue,
+                voiceName = preferencesManager.voiceName,
+                voiceSpeed = preferencesManager.voiceSpeed,
+                voicePreferCloudHd = preferencesManager.voicePreferCloudHd,
+                voicePreferCloudStt = preferencesManager.voicePreferCloudStt
             )
         }
 
-        // Generate proactive insights
+        loadSessionMessages(NEW_SESSION_TITLE)
         generateProactiveInsights()
     }
 
     fun selectModel(modelId: String) {
         preferencesManager.selectedAiModel = modelId
-        _uiState.update { it.copy(selectedModelId = modelId) }
+        _uiState.update { it.copy(selectedModelId = preferencesManager.selectedAiModel, error = null) }
     }
 
+    /**
+     * Zero-quota catalog refresh via read-only GET /models endpoints.
+     */
     fun checkModelAvailability() {
-        val models = _uiState.value.models
-        _uiState.update {
-            it.copy(modelAvailability = models.associate { model -> model.id to AiModelAvailability.CHECKING })
-        }
-        viewModelScope.launch {
-            models.map { model ->
-                launch {
-                    val isAvailable = kotlinx.coroutines.withTimeoutOrNull(8_000L) {
-                        runCatching {
-                            aiRepository.generateResponse("اختبار توفر النموذج. أجب بكلمة OK فقط.", model.id)
-                        }.getOrNull()?.replyText?.isNotBlank() == true
-                    } == true
-
-                    _uiState.update { state ->
-                        state.copy(
-                            modelAvailability = state.modelAvailability + (
-                                model.id to if (isAvailable) AiModelAvailability.AVAILABLE else AiModelAvailability.UNAVAILABLE
-                                )
-                        )
-                    }
+        refreshCatalogJob?.cancel()
+        refreshCatalogJob = viewModelScope.launch {
+            _uiState.update { it.copy(isRefreshingModels = true) }
+            try {
+                val result = aiRepository.fetchCatalogStatus()
+                _uiState.update { state ->
+                    state.copy(
+                        isRefreshingModels = false,
+                        providerStatuses = result.providerStatuses,
+                        providerKeySources = result.keySources,
+                        modelAvailability = state.modelAvailability + result.modelAvailability
+                    )
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                _uiState.update { it.copy(isRefreshingModels = false) }
             }
         }
     }
 
-    fun startVoiceListening() {
-        _voiceState.value = AiVoiceState.Listening
-        _voiceText.value = ""
-    }
-
-    fun updateVoicePartial(text: String) {
-        _voiceText.value = text
-        if (text.isNotBlank() && _voiceState.value is AiVoiceState.Idle) {
-            _voiceState.value = AiVoiceState.Listening
+    /**
+     * Probes a single exact model with no fallback and reports latency on success.
+     */
+    fun testSingleModel(modelId: String) {
+        modelTestJobs[modelId]?.cancel()
+        modelTestJobs[modelId] = viewModelScope.launch {
+            _uiState.update { state ->
+                state.copy(modelAvailability = state.modelAvailability + (modelId to AiModelAvailability.CHECKING))
+            }
+            val result = aiRepository.testModel(modelId)
+            val model = AiModelCatalog.resolveModel(modelId)
+            _uiState.update { state ->
+                result.fold(
+                    onSuccess = { latency ->
+                        state.copy(
+                            modelAvailability = state.modelAvailability + (modelId to AiModelAvailability.AVAILABLE),
+                            modelLatencyMs = state.modelLatencyMs + (modelId to latency),
+                            providerStatuses = state.providerStatuses + (model.provider to AiProviderStatus.CONNECTED)
+                        )
+                    },
+                    onFailure = { err ->
+                        val nextStatus = when (err) {
+                            is AiFailureException.AuthFailure -> AiModelAvailability.AUTH_ERROR
+                            is AiFailureException.ConfigurationFailure -> AiModelAvailability.REQUIRES_KEY
+                            else -> AiModelAvailability.UNAVAILABLE
+                        }
+                        val nextProviderStatus = when (err) {
+                            is AiFailureException.AuthFailure -> AiProviderStatus.AUTH_ERROR
+                            is AiFailureException.ConfigurationFailure -> AiProviderStatus.NO_KEY
+                            else -> state.providerStatuses[model.provider] ?: AiProviderStatus.UNKNOWN
+                        }
+                        state.copy(
+                            modelAvailability = state.modelAvailability + (modelId to nextStatus),
+                            providerStatuses = state.providerStatuses + (model.provider to nextProviderStatus)
+                        )
+                    }
+                )
+            }
         }
-    }
-
-    fun stopVoiceListening() {
-        val text = _voiceText.value.trim()
-        _voiceState.value = if (text.isBlank()) {
-            AiVoiceState.Idle
-        } else {
-            AiVoiceState.Transcribed(text)
-        }
-    }
-
-    fun setVoiceProcessing() {
-        _voiceState.value = AiVoiceState.Processing
-    }
-
-    fun setVoiceError(message: String) {
-        _voiceState.value = AiVoiceState.Error(message)
-    }
-
-    fun clearVoiceInput() {
-        _voiceText.value = ""
-        _voiceState.value = AiVoiceState.Idle
-    }
-
-    fun preFillMessage(text: String) {
-        if (text.isNotBlank()) {
-            setInputText(text)
-        }
-    }
-
-    fun sendVoiceMessage(text: String) {
-        val trimmed = text.trim()
-        if (trimmed.isBlank()) return
-        clearVoiceInput()
-        sendMessage(trimmed)
     }
 
     fun selectSession(sessionTitle: String) {
-        _uiState.update { it.copy(currentSessionTitle = sessionTitle) }
+        sendMessageJob?.cancel()
+        sendMessageJob = null
+        didRestoreLastSession = true
+        preferencesManager.lastActiveAiSessionTitle = if (sessionTitle == NEW_SESSION_TITLE) "" else sessionTitle
+        _uiState.update {
+            it.copy(
+                currentSessionTitle = sessionTitle,
+                isLoading = false,
+                isAiTyping = false,
+                error = null,
+                lastFailedText = null
+            )
+        }
         loadSessionMessages(sessionTitle)
     }
 
     fun createNewSession() {
-        _uiState.update { it.copy(currentSessionTitle = "محادثة جديدة") }
-        loadSessionMessages("محادثة جديدة")
+        selectSession(NEW_SESSION_TITLE)
     }
 
     fun deleteSession(sessionTitle: String) {
         viewModelScope.launch {
+            if (_uiState.value.currentSessionTitle == sessionTitle) {
+                sendMessageJob?.cancel()
+                sendMessageJob = null
+            }
             aiRepository.deleteSession(sessionTitle)
+            if (preferencesManager.lastActiveAiSessionTitle == sessionTitle) {
+                preferencesManager.lastActiveAiSessionTitle = ""
+            }
             if (_uiState.value.currentSessionTitle == sessionTitle) {
                 createNewSession()
             }
         }
     }
 
-    private fun loadSessionMessages(sessionTitle: String) {
+    internal fun loadSessionMessages(sessionTitle: String) {
         messagesCollectJob?.cancel()
         messagesCollectJob = viewModelScope.launch {
-            if (sessionTitle == "محادثة جديدة") {
+            if (sessionTitle == NEW_SESSION_TITLE) {
                 _uiState.update { it.copy(messages = emptyList()) }
                 return@launch
             }
-            
-            // Load accounts and categories once to parse drafts locally
-            val accounts = accountRepository.getAllAccounts().first()
-            val categories = categoryRepository.getAllCategories().first()
 
-            aiRepository.getMessagesBySession(sessionTitle).collectLatest { dbMessages ->
+            combine(
+                aiRepository.getMessagesBySession(sessionTitle),
+                accountRepository.getAllAccounts(),
+                categoryRepository.getAllCategories()
+            ) { dbMessages, accounts, categories ->
+                Triple(dbMessages, accounts, categories)
+            }.collectLatest { (dbMessages, accounts, categories) ->
+                val previousById = _uiState.value.messages.associateBy { it.id }
                 var lastUserPrompt: String? = null
                 var turnSmartBoxAssigned = false
 
@@ -319,12 +269,9 @@ class AiChatViewModel(
                         turnSmartBoxAssigned = false
                     }
 
-                    // Strict single-winner smart box per AI turn (also deduplicates legacy [NEXT]-split DB rows)
                     val boxType = if (isAiMessage && !turnSmartBoxAssigned) {
                         parser.resolveSmartBoxType(lastUserPrompt, msg.message, accounts)
-                    } else {
-                        SmartBoxType.NONE
-                    }
+                    } else SmartBoxType.NONE
 
                     val isDraftConfirmed = msg.draftStatus == "CONFIRMED"
                     val isDraftCancelled = msg.draftStatus == "CANCELLED"
@@ -339,52 +286,41 @@ class AiChatViewModel(
                             ?: lastUserPrompt?.let { parser.parseTransferDraftFromText(it, accounts) }
                     } else null
 
-                    val walletSnapshot = if (boxType == SmartBoxType.WALLET_BALANCE) {
-                        parser.buildWalletSnapshot(accounts)
-                    } else null
-
-                    val recentActivity = if (boxType == SmartBoxType.RECENT_ACTIVITY) {
-                        parser.getRecentActivitySummary()
-                    } else null
-
-                    val walletDistribution = if (boxType == SmartBoxType.WALLET_DISTRIBUTION) {
-                        parser.getWalletDistributionSuggestion()
-                    } else null
-
-                    val lowBalanceAlert = if (boxType == SmartBoxType.LOW_BALANCE_ALERT) {
-                        parser.evaluateLowBalanceAlerts()
-                    } else null
-
+                    val walletSnapshot = if (boxType == SmartBoxType.WALLET_BALANCE) parser.buildWalletSnapshot(accounts) else null
+                    val recentActivity = if (boxType == SmartBoxType.RECENT_ACTIVITY) parser.getRecentActivitySummary() else null
+                    val walletDistribution = if (boxType == SmartBoxType.WALLET_DISTRIBUTION) parser.getWalletDistributionSuggestion() else null
+                    val lowBalanceAlert = if (boxType == SmartBoxType.LOW_BALANCE_ALERT) parser.evaluateLowBalanceAlerts() else null
                     val selectedAccountDetails = if (boxType == SmartBoxType.SELECTED_ACCOUNT) {
                         parser.buildSelectedAccountDetails(lastUserPrompt ?: msg.message, accounts)
                     } else null
 
-                    // Only attach QuickImpactPreview if a pending draft exists AND it has real budget/goal/debt impact
                     val quickImpactPreview = if (isAiMessage && draftTx != null && !isDraftConfirmed && !isDraftCancelled) {
                         parser.getQuickImpactPreview(draftTx.amount, draftTx.type, draftTx.categoryId, draftTx.accountId)
-                            ?.takeIf { it.budgetLimit != null || it.goalName != null || it.debtName != null }
+                            .takeIf { it.budgetLimit != null || it.goalName != null || it.debtName != null }
                     } else null
 
-                    val hasAssignedBox = draftTx != null ||
-                        transferDraft != null ||
-                        walletSnapshot != null ||
-                        recentActivity != null ||
-                        walletDistribution != null ||
-                        lowBalanceAlert != null ||
-                        selectedAccountDetails != null
-
-                    if (hasAssignedBox) {
+                    if (draftTx != null || transferDraft != null || walletSnapshot != null ||
+                        recentActivity != null || walletDistribution != null ||
+                        lowBalanceAlert != null || selectedAccountDetails != null
+                    ) {
                         turnSmartBoxAssigned = true
                     }
 
+                    val prev = previousById[msg.id.toString()]
+                    val keepEdits = prev != null && !isDraftConfirmed && !isDraftCancelled
                     AiChatMessage(
                         id = msg.id.toString(),
                         text = msg.message.replace("[NEXT]", "\n\n").trim(),
-                        isUser = msg.sender == ChatSender.USER,
+                        isUser = !isAiMessage,
                         timestamp = msg.timestamp,
                         draftTransaction = draftTx,
-                        categoryName = categories.find { it.id == draftTx?.categoryId }?.name ?: "غير محدد",
-                        accountName = accounts.firstOrNull { it.id == draftTx?.accountId }?.name ?: "غير محدد",
+                        editedAmount = if (keepEdits) prev.editedAmount else null,
+                        editedType = if (keepEdits) prev.editedType else null,
+                        editedNote = if (keepEdits) prev.editedNote else null,
+                        editedCategoryId = if (keepEdits) prev.editedCategoryId else null,
+                        editedAccountId = if (keepEdits) prev.editedAccountId else null,
+                        categoryName = categories.find { it.id == ((if (keepEdits) prev.editedCategoryId else null) ?: draftTx?.categoryId) }?.name ?: "غير محدد",
+                        accountName = accounts.firstOrNull { it.id == ((if (keepEdits) prev.editedAccountId else null) ?: draftTx?.accountId) }?.name ?: "غير محدد",
                         isConfirmed = isDraftConfirmed,
                         isCancelled = isDraftCancelled,
                         walletSnapshot = walletSnapshot,
@@ -394,18 +330,21 @@ class AiChatViewModel(
                         transferDraftState = transferDraft,
                         selectedAccountDetailsState = selectedAccountDetails,
                         quickImpactPreviewState = quickImpactPreview,
+                        editedTransferAmount = if (keepEdits) prev.editedTransferAmount else null,
+                        editedTransferFromAccountId = if (keepEdits) prev.editedTransferFromAccountId else null,
+                        editedTransferToAccountId = if (keepEdits) prev.editedTransferToAccountId else null,
+                        editedTransferNote = if (keepEdits) prev.editedTransferNote else null,
                         transferFromAccountName = accounts.find { it.id == (transferDraft?.fromAccountId ?: 0L) }?.name ?: "غير محدد",
                         transferToAccountName = accounts.find { it.id == (transferDraft?.toAccountId ?: 0L) }?.name ?: "غير محدد",
                         isTransferConfirmed = isDraftConfirmed,
-                        isTransferCancelled = isDraftCancelled
+                        isTransferCancelled = isDraftCancelled,
+                        editedLowBalanceLimit = prev?.editedLowBalanceLimit
                     )
                 }
                 _uiState.update { it.copy(messages = uiMessages) }
             }
         }
     }
-
-
 
     internal fun generateProactiveInsights() {
         viewModelScope.launch {
@@ -414,8 +353,10 @@ class AiChatViewModel(
                 val categories = categoryRepository.getAllCategories().first()
                 val insights = AiInsightsHelper.computeInsights(transactions, categories)
                 _uiState.update { it.copy(proactiveInsights = insights) }
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                // Ignore non-fatal insight refresh error
             }
         }
     }
@@ -433,88 +374,111 @@ class AiChatViewModel(
         sendMessage(suggestion)
     }
 
-    fun sendMessage(text: String = _uiState.value.inputText) {
+    fun stopGenerating() {
+        sendMessageJob?.cancel()
+        sendMessageJob = null
+        _uiState.update { it.copy(isLoading = false, isAiTyping = false) }
+    }
+
+    fun sendMessage(
+        text: String = _uiState.value.inputText,
+        voiceMode: Boolean = false,
+        onReplyReady: ((String) -> Unit)? = null,
+        onError: ((AiErrorState) -> Unit)? = null
+    ) {
         val trimmedText = text.trim()
-        if (trimmedText.isEmpty()) return
+        if (trimmedText.isEmpty() || _uiState.value.isLoading) return
 
-        _uiState.update { it.copy(inputText = "", isLoading = true, isAiTyping = true, error = null, lastFailedText = null) }
+        didRestoreLastSession = true
+        _uiState.update {
+            it.copy(inputText = "", isLoading = true, isAiTyping = true, error = null, lastFailedText = null)
+        }
 
-        viewModelScope.launch {
+        val activeModelId = _uiState.value.selectedModelId
+        sendMessageJob = viewModelScope.launch {
             var sessionTitle = _uiState.value.currentSessionTitle
-            
-            // If starting a new chat session, rename session automatically from user prompt
-            if (sessionTitle == "محادثة جديدة") {
-                var cleanText = trimmedText.trim()
-                // Remove trailing question marks or punctuation
-                cleanText = cleanText.removeSuffix("؟").removeSuffix("?").removeSuffix(".").removeSuffix("!").trim()
-                
-                // Remove leading question particles in Arabic
-                val questionParticles = listOf("هل يمكنني", "هل يمكن", "هل", "كيف يمكنني", "كيف يمكن", "كيف", "أين", "ما هي", "ما هو", "ما", "كم", "لماذا")
-                for (particle in questionParticles) {
-                    if (cleanText.startsWith(particle)) {
-                        cleanText = cleanText.substring(particle.length).trim()
-                        break
-                    }
-                }
-                
-                val words = cleanText.split(" ").filter { it.isNotBlank() }
-                val baseTitle = if (words.size > 3) words.take(3).joinToString(" ") else cleanText
-                sessionTitle = if (baseTitle.length > 25) baseTitle.take(22) + "..." else baseTitle
-                if (sessionTitle.isBlank()) sessionTitle = "محادثة جديدة"
+            if (sessionTitle == NEW_SESSION_TITLE) {
+                val existingTitles = runCatching { aiRepository.getAllSessionTitles().first() }
+                    .getOrDefault(_uiState.value.sessions)
+                sessionTitle = buildUniqueSessionTitle(trimmedText, existingTitles)
+                preferencesManager.lastActiveAiSessionTitle = sessionTitle
                 _uiState.update { it.copy(currentSessionTitle = sessionTitle) }
                 loadSessionMessages(sessionTitle)
+            } else {
+                preferencesManager.lastActiveAiSessionTitle = sessionTitle
             }
 
             try {
-                // Generate and save to database
-                aiRepository.generateAiResponse(sessionTitle, trimmedText, _uiState.value.selectedModelId)
-                _uiState.update { it.copy(isLoading = false, isAiTyping = false) }
-                generateProactiveInsights() // Refresh insights dynamically
-            } catch (e: Exception) {
-                val errorType = when (e) {
-                    is com.qdash.domain.model.AiFailureException.NetworkFailure -> AiErrorType.NETWORK_ERROR
-                    else -> AiErrorType.AI_ERROR
-                }
-                val friendlyMessage = when (errorType) {
-                    AiErrorType.NETWORK_ERROR -> "فشل في الاتصال بالشبكة. يرجى التحقق من اتصال الإنترنت وإعادة المحاولة."
-                    AiErrorType.AI_ERROR -> "حدث خطأ في استجابة المساعد الذكي: ${e.localizedMessage ?: "فشل في الاتصال بالخادم"}"
-                }
-                val activeModelId = _uiState.value.selectedModelId
-                _uiState.update { state ->
-                    val updatedAvailability = if (errorType == AiErrorType.AI_ERROR) {
-                        state.modelAvailability + (activeModelId to AiModelAvailability.UNAVAILABLE)
-                    } else {
-                        state.modelAvailability
+                val reply = aiRepository.generateAiResponse(sessionTitle, trimmedText, activeModelId, voiceMode = voiceMode)
+                if (_uiState.value.currentSessionTitle == sessionTitle) {
+                    _uiState.update { state ->
+                        val model = AiModelCatalog.resolveModel(activeModelId)
+                        state.copy(
+                            isLoading = false,
+                            isAiTyping = false,
+                            providerStatuses = state.providerStatuses + (model.provider to AiProviderStatus.CONNECTED)
+                        )
                     }
-                    state.copy(
-                        isLoading = false,
-                        isAiTyping = false,
-                        modelAvailability = updatedAvailability,
-                        error = AiErrorState(type = errorType, message = friendlyMessage),
-                        lastFailedText = trimmedText
-                    )
+                    onReplyReady?.invoke(reply)
+                }
+                generateProactiveInsights()
+            } catch (e: CancellationException) {
+                _uiState.update { it.copy(isLoading = false, isAiTyping = false) }
+                throw e
+            } catch (e: Exception) {
+                val errorState = e.toAiErrorState()
+                if (_uiState.value.currentSessionTitle == sessionTitle) {
+                    val model = AiModelCatalog.resolveModel(activeModelId)
+                    _uiState.update { state ->
+                        val nextAvail = when (errorState.type) {
+                            AiErrorType.AUTH_ERROR -> state.modelAvailability + (activeModelId to AiModelAvailability.AUTH_ERROR)
+                            AiErrorType.CONFIG_ERROR -> state.modelAvailability + (activeModelId to AiModelAvailability.REQUIRES_KEY)
+                            AiErrorType.AI_ERROR -> state.modelAvailability + (activeModelId to AiModelAvailability.UNAVAILABLE)
+                            else -> state.modelAvailability
+                        }
+                        val nextProv = if (errorState.type == AiErrorType.AUTH_ERROR) {
+                            state.providerStatuses + (model.provider to AiProviderStatus.AUTH_ERROR)
+                        } else state.providerStatuses
+                        state.copy(
+                            isLoading = false,
+                            isAiTyping = false,
+                            modelAvailability = nextAvail,
+                            providerStatuses = nextProv,
+                            error = errorState,
+                            lastFailedText = trimmedText
+                        )
+                    }
+                    onError?.invoke(errorState)
                 }
             }
         }
     }
 
-
     fun clearChat() {
         viewModelScope.launch {
             val title = _uiState.value.currentSessionTitle
-            aiRepository.clearHistory(title)
+            sendMessageJob?.cancel()
+            sendMessageJob = null
+            if (title != NEW_SESSION_TITLE) {
+                aiRepository.clearHistory(title)
+            }
             createNewSession()
         }
     }
 
     fun retryLastMessage() {
         val lastText = _uiState.value.lastFailedText
-        if (!lastText.isNullOrBlank()) {
-            sendMessage(lastText)
-        }
+        if (!lastText.isNullOrBlank()) sendMessage(lastText)
     }
 
     fun dismissError() {
         _uiState.update { it.copy(error = null, lastFailedText = null) }
+    }
+
+    companion object {
+        const val NEW_SESSION_TITLE = "محادثة جديدة"
+
+        internal fun buildUniqueSessionTitle(prompt: String, existingSessions: List<String>): String =
+            AiSessionTitleFormatter.buildUnique(prompt, existingSessions, NEW_SESSION_TITLE)
     }
 }

@@ -38,6 +38,8 @@ fun AppButton(
     enabled: Boolean = true,
     isLoading: Boolean = false,
     shape: RoundedCornerShape = ShapeTokens.Md,
+    minHeight: androidx.compose.ui.unit.Dp = 48.dp,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 16.dp),
     leadingIcon: (@Composable () -> Unit)? = null,
     trailingIcon: (@Composable () -> Unit)? = null,
     content: @Composable RowScope.() -> Unit
@@ -70,7 +72,11 @@ fun AppButton(
     }
 
     val contentColor = when (variant) {
-        ButtonVariant.SOLID -> if (intent == ButtonIntent.PRIMARY) MaterialTheme.colorScheme.onPrimary else Color.White
+        ButtonVariant.SOLID -> when {
+            intent == ButtonIntent.PRIMARY -> MaterialTheme.colorScheme.onPrimary
+            isDark && (intent == ButtonIntent.SUCCESS || intent == ButtonIntent.WARNING || intent == ButtonIntent.INFO) -> Color(0xFF09090B)
+            else -> Color.White
+        }
         ButtonVariant.FLAT -> intentColor
         ButtonVariant.BORDERED -> intentColor
         ButtonVariant.LIGHT -> intentColor
@@ -88,9 +94,9 @@ fun AppButton(
     val finalContentColor = if (enabled) contentColor else disabledContentColor
 
     val border = if (variant == ButtonVariant.BORDERED && enabled) {
-        BorderStroke(1.5.dp, intentColor)
+        BorderStroke(1.dp, intentColor)
     } else if (variant == ButtonVariant.BORDERED && !enabled) {
-        BorderStroke(1.5.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
+        BorderStroke(1.dp, MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f))
     } else {
         null
     }
@@ -100,7 +106,7 @@ fun AppButton(
         enabled = enabled && !isLoading,
         modifier = modifier
             .scale(scale)
-            .height(48.dp),
+            .heightIn(min = minHeight),
         shape = shape,
         color = finalContainerColor,
         contentColor = finalContentColor,
@@ -108,23 +114,20 @@ fun AppButton(
         interactionSource = interactionSource
     ) {
         Row(
-            modifier = Modifier
-                .padding(horizontal = 16.dp),
+            modifier = Modifier.padding(contentPadding),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
             if (isLoading) {
                 CircularProgressIndicator(
-                    modifier = Modifier
-                        .size(18.dp)
-                        .padding(end = 8.dp),
+                    modifier = Modifier.size(18.dp),
                     strokeWidth = 2.dp,
-                    color = contentColor
+                    color = finalContentColor
                 )
+                Spacer(modifier = Modifier.width(8.dp))
             } else if (leadingIcon != null) {
-                Box(modifier = Modifier.padding(end = 8.dp)) {
-                    leadingIcon()
-                }
+                leadingIcon()
+                Spacer(modifier = Modifier.width(8.dp))
             }
 
             Row(
@@ -135,9 +138,8 @@ fun AppButton(
             }
 
             if (trailingIcon != null && !isLoading) {
-                Box(modifier = Modifier.padding(start = 8.dp)) {
-                    trailingIcon()
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                trailingIcon()
             }
         }
     }

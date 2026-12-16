@@ -267,7 +267,7 @@ fun EmergencyFundCard(
                     text = explanation,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.8f),
-                    textAlign = TextAlign.Right,
+                    textAlign = TextAlign.Start,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -451,7 +451,7 @@ fun SalaryCycleCard(
                             text = "بناءً على سرعة إنفاقك، ستتجاوز الميزانية بـ ${FormatterUtils.formatCurrency(exceedAmount)} بنهاية الشهر. حاول ترشيد نفقاتك الكبيرة.",
                             style = MaterialTheme.typography.bodySmall,
                             color = ExpenseRed,
-                            textAlign = TextAlign.Right,
+                            textAlign = TextAlign.Start,
                             modifier = Modifier.weight(1f)
                         )
                     }
@@ -638,7 +638,7 @@ fun WeekendWeekdayCard(
                         text = ratioText,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.9f),
-                        textAlign = TextAlign.Right,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier.weight(1f)
                     )
                 }

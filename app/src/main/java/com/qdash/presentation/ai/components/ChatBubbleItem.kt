@@ -6,9 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.Stop
+import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -26,7 +29,7 @@ import com.qdash.domain.model.Category
 import com.qdash.domain.model.Transaction
 import com.qdash.presentation.ai.AiChatMessage
 import com.qdash.presentation.ai.DraftField
-import com.qdash.ui.theme.LocalIsDarkTheme
+import com.qdash.ui.designsystem.components.AppCircleIconButton
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -54,6 +57,8 @@ fun ChatBubbleItem(
     onUpdateLowBalanceLimitField: ((Double) -> Unit)? = null,
     onDuplicateTransaction: ((Transaction) -> Unit)? = null,
     onStartEditingTransaction: ((String, Transaction) -> Unit)? = null,
+    isSpeaking: Boolean = false,
+    onToggleSpeak: (() -> Unit)? = null,
     isCompact: Boolean = false
 ) {
     val formattedTime = remember(message.timestamp) {
@@ -103,8 +108,7 @@ fun ChatBubbleItem(
     // AI Response: Full comfortable width with clean header, rich Markdown, and single smart card slot
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
-    val isDark = LocalIsDarkTheme.current
-    val bubbleBg = if (isDark) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surface
+    val bubbleBg = MaterialTheme.colorScheme.surface
     val cardWidthFraction = if (isCompact) 1f else 0.96f
 
     Column(
@@ -174,18 +178,34 @@ fun ChatBubbleItem(
                             )
                         }
 
-                        IconButton(
-                            onClick = {
-                                clipboard.setText(AnnotatedString(message.text))
-                                Toast.makeText(context, "تم نسخ الرد", Toast.LENGTH_SHORT).show()
-                            },
-                            modifier = Modifier.size(28.dp)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Rounded.ContentCopy,
+                            if (onToggleSpeak != null && message.text.isNotBlank()) {
+                                AppCircleIconButton(
+                                    icon = if (isSpeaking) Icons.Rounded.Stop else Icons.Rounded.VolumeUp,
+                                    contentDescription = if (isSpeaking) "إيقاف القراءة" else "استمع للرد",
+                                    onClick = onToggleSpeak,
+                                    size = 30.dp,
+                                    iconSize = 15.dp,
+                                    tint = if (isSpeaking) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    containerColor = if (isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                                    borderColor = if (isSpeaking) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                                )
+                            }
+                            AppCircleIconButton(
+                                icon = Icons.Rounded.ContentCopy,
                                 contentDescription = "نسخ الرد",
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(message.text))
+                                    Toast.makeText(context, "تم نسخ الرد", Toast.LENGTH_SHORT).show()
+                                },
+                                size = 30.dp,
+                                iconSize = 14.dp,
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(15.dp)
+                                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                                borderColor = MaterialTheme.colorScheme.outline
                             )
                         }
                     }
@@ -195,11 +215,13 @@ fun ChatBubbleItem(
                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
                     )
 
-                    MarkdownMessageText(
-                        text = message.text,
-                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
+                    SelectionContainer {
+                        MarkdownMessageText(
+                            text = message.text,
+                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 23.sp),
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                    }
                 }
             }
 

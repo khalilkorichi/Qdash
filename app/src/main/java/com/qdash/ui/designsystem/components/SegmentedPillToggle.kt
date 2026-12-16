@@ -3,9 +3,10 @@ package com.qdash.ui.designsystem.components
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -15,11 +16,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.qdash.ui.designsystem.tokens.ColorTokens
-import com.qdash.ui.designsystem.tokens.MotionTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.designsystem.tokens.SpacingTokens
 
@@ -39,15 +38,18 @@ fun SegmentedPillToggle(
     selectedIndex: Int,
     onOptionSelected: (Int) -> Unit,
     enabled: Boolean = true,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    option1Icon: ImageVector? = null,
+    option2Icon: ImageVector? = null
 ) {
-    val containerBg = MaterialTheme.colorScheme.surfaceVariant
+    val containerBg = MaterialTheme.colorScheme.surfaceContainerHigh
 
     Row(
         modifier = modifier
             .fillMaxWidth()
             .clip(ShapeTokens.Full)
             .background(containerBg)
+            .border(1.dp, MaterialTheme.colorScheme.outline, ShapeTokens.Full)
             .padding(SpacingTokens.Xs)
             .alpha(if (enabled) 1.0f else 0.45f),
         horizontalArrangement = Arrangement.spacedBy(SpacingTokens.Xs)
@@ -55,6 +57,7 @@ fun SegmentedPillToggle(
         // Option 1 (RTL: Right side)
         PillItem(
             label = option1Label,
+            icon = option1Icon,
             isSelected = selectedIndex == 0,
             onClick = { if (enabled) onOptionSelected(0) },
             modifier = Modifier.weight(1f)
@@ -63,6 +66,7 @@ fun SegmentedPillToggle(
         // Option 2 (RTL: Left side)
         PillItem(
             label = option2Label,
+            icon = option2Icon,
             isSelected = selectedIndex == 1,
             onClick = { if (enabled) onOptionSelected(1) },
             modifier = Modifier.weight(1f)
@@ -73,6 +77,7 @@ fun SegmentedPillToggle(
 @Composable
 private fun PillItem(
     label: String,
+    icon: ImageVector?,
     isSelected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -103,13 +108,27 @@ private fun PillItem(
             .padding(vertical = SpacingTokens.Sm),
         contentAlignment = Alignment.Center
     ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium.copy(
-                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-            ),
-            color = animatedTextColor
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (icon != null) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = animatedTextColor,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                ),
+                color = animatedTextColor,
+                maxLines = 1
+            )
+        }
     }
 }
 

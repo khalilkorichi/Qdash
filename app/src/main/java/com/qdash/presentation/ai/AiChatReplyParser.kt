@@ -1,21 +1,22 @@
 package com.qdash.presentation.ai
 
-import com.qdash.domain.model.Transaction
-import com.qdash.domain.model.TransactionType
 import com.qdash.domain.model.Account
+import com.qdash.domain.model.AccountType
 import com.qdash.domain.model.Category
-import com.qdash.domain.model.TransferDraftState
-import com.qdash.domain.model.SelectedAccountDetailsState
-import com.qdash.domain.model.RecentActivitySummary
-import com.qdash.domain.model.WalletDistributionSuggestion
 import com.qdash.domain.model.LowBalanceAlertState
 import com.qdash.domain.model.QuickImpactPreviewState
-import com.qdash.domain.repository.TransactionRepository
+import com.qdash.domain.model.RecentActivitySummary
+import com.qdash.domain.model.SelectedAccountDetailsState
+import com.qdash.domain.model.Transaction
+import com.qdash.domain.model.TransactionType
+import com.qdash.domain.model.TransferDraftState
+import com.qdash.domain.model.WalletDistributionSuggestion
 import com.qdash.domain.repository.SavingRepository
-import com.qdash.domain.usecase.ai.GetRecentActivitySummaryUseCase
-import com.qdash.domain.usecase.ai.GetWalletDistributionUseCase
+import com.qdash.domain.repository.TransactionRepository
 import com.qdash.domain.usecase.ai.EvaluateLowBalanceAlertsUseCase
 import com.qdash.domain.usecase.ai.GetQuickImpactPreviewUseCase
+import com.qdash.domain.usecase.ai.GetRecentActivitySummaryUseCase
+import com.qdash.domain.usecase.ai.GetWalletDistributionUseCase
 import kotlinx.coroutines.flow.first
 
 enum class SmartBoxType {
@@ -37,7 +38,6 @@ class AiChatReplyParser(
     private val evaluateLowBalanceAlertsUseCase: EvaluateLowBalanceAlertsUseCase,
     private val getQuickImpactPreviewUseCase: GetQuickImpactPreviewUseCase
 ) {
-
     fun resolveSmartBoxType(
         userPrompt: String?,
         aiReply: String,
@@ -53,335 +53,353 @@ class AiChatReplyParser(
         isLowBalanceAlert = ::isLowBalanceAlertReply
     )
 
-    fun isGeneralBalanceReply(text: String): Boolean {
-        val lower = text.lowercase()
-        val generalMarkers = listOf(
-            "إجمالي رصيد", "رصيد المحفظة", "رصيدك الإجمالي", "مجموع أرصدة", "إجمالي أرصدة",
-            "رصيد", "الرصيد", "أرصدة", "الأرصدة", "رصيدي", "أموالي", "فلوسي", "ميزانيتي", "الميزانية", "المحفظة",
-            "إجمالي الدخل", "إجمالي المصاريف",
-            "balance", "balances", "portfolio", "wallet", "total balance", "cash", "money", "dzd"
-        )
-        return generalMarkers.any { lower.contains(it) }
-    }
-
-    fun isTransactionDraftReply(text: String): Boolean {
-        val lower = text.lowercase()
-        val draftMarkers = listOf(
-            "مسودة معاملة", "معاملة مقترحة", "تأكيد المعاملة", "هل تريد تأكيد", "سأقوم بتسجيل",
-            "تم فهم المعاملة", "سجلت لك", "اقتراح تسجيل", "مسودة مصروف", "مسودة دخل", "معاملة جديدة",
-            "هل تأكد", "أرغب في تسجيل", "سأسجل", "قم بتسجيل", "معاملة بـ", "مبلغ المعاملة",
-            "transaction draft", "proposed transaction", "confirm transaction", "record transaction"
-        )
-        val actionMarkers = listOf("شراء", "شريت", "صرفت", "دخل", "راتب", "أودعت", "مصروف", "مصاريف",
-            "سجل", "سأقوم", "دفع", "دفعت", "اشتريت", "خصمت", "أضفت", "حصلت على", "استلمت", "ربحت")
-        return draftMarkers.any { lower.contains(it) } ||
-            (actionMarkers.any { lower.contains(it) } && parseDarijaAmount(text) != null)
-    }
-
     fun isRecentActivityReply(text: String): Boolean {
         val lower = text.lowercase()
-        val activityMarkers = listOf(
-            "آخر المعاملات", "آخر معاملات", "آخر حركة", "آخر الحركات", "النشاط الأخير",
-            "المعاملات الأخيرة", "سجل المعاملات", "تاريخ المعاملات", "الحركات الأخيرة",
-            "آخر 10", "آخر 5", "أخيرة", "المعاملات السابقة", "سجل الإنفاق",
-            "recent activity", "last transactions", "recent transactions", "transaction history",
-            "last 10", "last 5", "previous transactions"
-        )
-        return activityMarkers.any { lower.contains(it) }
+        return ACTIVITY_MARKERS.any { lower.contains(it) }
     }
 
     fun isWalletDistributionReply(text: String): Boolean {
         val lower = text.lowercase()
-        val distributionMarkers = listOf(
-            "توزيع المحفظة", "توزيع أموالك", "توزيع الحسابات", "نسبة توزيع", "كيف تتوزع", "توزيع أرصدتك",
-            "نسبة كل حساب", "توزيع مدخراتك", "توزيع ثروتك", "نسبة الأموال", "حصة كل حساب",
-            "wallet distribution", "portfolio distribution", "distribution of funds", "fund allocation"
-        )
-        return distributionMarkers.any { lower.contains(it) }
+        return DISTRIBUTION_MARKERS.any { lower.contains(it) }
     }
 
     fun isLowBalanceAlertReply(text: String): Boolean {
         val lower = text.lowercase()
-        val alertMarkers = listOf(
-            "رصيد منخفض", "الأرصدة المنخفضة", "تنبيه رصيد", "حد الرصيد", "تنبيه الرصيد",
-            "رصيد ضعيف", "تحذير رصيد", "الحساب منخفض", "رصيد قليل", "رصيد صغير",
-            "حد أدنى", "تحت الحد", "تجاوز الحد", "يحذر", "خطر الرصيد",
-            "low balance", "balance alert", "low balance alert", "minimum balance", "balance warning"
-        )
-        return alertMarkers.any { lower.contains(it) }
-    }
-
-    fun isTransferDraftReply(text: String): Boolean {
-        val lower = text.lowercase()
-        val transferMarkers = listOf(
-            "مسودة تحويل", "تحويل مقترح", "تأكيد التحويل", "حول من", "تحويل من", "نقل من",
-            "نقل أموال", "تحويل مبلغ", "سأقوم بتحويل", "تحويل داخلي", "نقل داخلي",
-            "تحويل إلى", "تحويل بين الحسابات", "تحويل الرصيد",
-            "transfer draft", "proposed transfer", "confirm transfer", "internal transfer"
-        )
-        return transferMarkers.any { lower.contains(it) }
+        return ALERT_MARKERS.any { lower.contains(it) }
     }
 
     fun isSelectedAccountDetailsReply(text: String, accounts: List<Account>): Boolean {
         val lower = text.lowercase()
-        val detailsMarkers = listOf(
-            "تفاصيل الحساب", "معلومات الحساب", "كشف الحساب", "account details",
-            "رصيد حساب", "رصيد الحساب", "تفاصيل حساب", "حساب الـ", "حساب ال",
-            "معلومات عن حساب", "بيانات الحساب", "إحصائيات الحساب"
-        )
-        val nameMatch = accounts.any {
-            val accName = it.name.lowercase()
-            lower.contains(accName) ||
-            (it.type.name == "CCP" && (lower.contains("ccp") || lower.contains("بريدي"))) ||
-            (it.type.name == "CASH" && (lower.contains("كاش") || lower.contains("نقدي") || lower.contains("نقد"))) ||
-            (it.type.name == "BARIDIMOB" && (lower.contains("بريدي موب") || lower.contains("baridimob"))) ||
-            (it.type.name == "BANK" && lower.contains("بنك"))
-        }
-        return (detailsMarkers.any { lower.contains(it) } || lower.contains("رصيد")) && nameMatch
-    }
-
-    fun isQuickImpactPreviewReply(text: String): Boolean {
-        val lower = text.lowercase()
-        val impactMarkers = listOf(
-            "التأثير المالي", "تأثير سريع", "تأثير على ميزانيتك", "تأثير على رصيدك",
-            "التأثير على", "quick impact", "financial impact", "budget impact",
-            "ماذا سيحدث", "بعد المعاملة", "بعد الإضافة", "سيتغير رصيدك",
-            "نتيجة المعاملة", "تداعيات مالية"
-        )
-        return impactMarkers.any { lower.contains(it) }
+        val hasMarker = DETAILS_MARKERS.any { lower.contains(it) } || lower.contains("رصيد")
+        return hasMarker && findAccountMention(lower, accounts) != null
     }
 
     fun buildWalletSnapshot(accounts: List<Account>): WalletSnapshot {
         val activeAccounts = accounts.filter { it.isActive && !it.isArchived }
-        val totalBalance = activeAccounts.sumOf { it.balance }
+        val dzdOnly = activeAccounts.all { it.currency.equals("DZD", ignoreCase = true) || it.currency.isBlank() }
+        val totalBalance = if (dzdOnly) activeAccounts.sumOf { it.balance }
+        else activeAccounts.filter { it.currency.equals("DZD", ignoreCase = true) || it.currency.isBlank() }.sumOf { it.balance }
         val items = activeAccounts.map { acc ->
-            val typeLabel = when (acc.type) {
-                com.qdash.domain.model.AccountType.BANK -> "بنك"
-                com.qdash.domain.model.AccountType.CCP -> "CCP"
-                com.qdash.domain.model.AccountType.BARIDIMOB -> "بريدي موب"
-                com.qdash.domain.model.AccountType.CASH -> "نقداً"
-                com.qdash.domain.model.AccountType.SAVINGS -> "ادخار"
-                com.qdash.domain.model.AccountType.WALLET -> "محفظة"
-                com.qdash.domain.model.AccountType.OTHER -> "أخرى"
-            }
             AccountBalanceItem(
                 id = acc.id,
                 name = acc.name,
-                typeLabel = typeLabel,
+                typeLabel = accountTypeLabel(acc.type),
                 balance = acc.balance,
-                currency = acc.currency,
+                currency = acc.currency.ifBlank { "DZD" },
                 color = acc.color
             )
         }
-        return WalletSnapshot(totalBalance = totalBalance, currency = "دج", accounts = items)
+        val displayCurrency = activeAccounts.firstOrNull()?.currency?.takeIf { it.isNotBlank() && dzdOnly } ?: "DZD"
+        return WalletSnapshot(totalBalance = totalBalance, currency = displayCurrency, accounts = items)
     }
 
-    suspend fun parseTransferDraftFromText(text: String, accounts: List<Account>): TransferDraftState? {
-        val lowerText = text.lowercase()
-        val isTransfer = lowerText.contains("تحويل") || lowerText.contains("حول")
-        if (isTransfer) {
-            val amount = parseDarijaAmount(text) ?: 500.0
-            
-            var fromAcc = accounts.firstOrNull { lowerText.contains(it.name.lowercase()) }
-            var toAcc = accounts.filter { it.id != fromAcc?.id }.firstOrNull { lowerText.contains(it.name.lowercase()) }
-            
-            if (fromAcc == null) {
-                fromAcc = accounts.firstOrNull()
-            }
-            if (toAcc == null) {
-                toAcc = accounts.firstOrNull { it.id != fromAcc?.id } ?: accounts.firstOrNull()
-            }
-            
-            val fromId = fromAcc?.id ?: return null
-            val toId = toAcc?.id ?: return null
-            val note = "تحويل مسجل عن طريق المساعد الذكي"
-            
-            return TransferDraftState(
-                amount = amount,
-                fromAccountId = fromId,
-                toAccountId = toId,
-                note = note,
-                fromAccountName = fromAcc.name,
-                toAccountName = toAcc.name
-            )
-        }
-        return null
+    fun parseTransferDraftFromText(text: String, accounts: List<Account>): TransferDraftState? {
+        val activeAccounts = accounts.filter { !it.isArchived }.ifEmpty { accounts }
+        if (activeAccounts.size < 2) return null
+
+        val lower = normalizeArabicDigits(text).lowercase()
+        if (!TRANSFER_INTENT_REGEX.containsMatchIn(lower)) return null
+
+        val amount = parseDarijaAmount(text) ?: return null
+        if (amount <= 0.0) return null
+
+        val (fromAcc, toAcc) = resolveTransferDirection(lower, activeAccounts)
+        val resolvedFrom = fromAcc ?: activeAccounts.firstOrNull() ?: return null
+        val resolvedTo = toAcc?.takeIf { it.id != resolvedFrom.id }
+            ?: activeAccounts.firstOrNull { it.id != resolvedFrom.id }
+            ?: return null
+
+        return TransferDraftState(
+            amount = amount,
+            fromAccountId = resolvedFrom.id,
+            toAccountId = resolvedTo.id,
+            note = "تحويل عبر المساعد الذكي",
+            fromAccountName = resolvedFrom.name,
+            toAccountName = resolvedTo.name
+        )
     }
 
     suspend fun buildSelectedAccountDetails(text: String, accounts: List<Account>): SelectedAccountDetailsState? {
-        val matchedAccount = accounts.firstOrNull { acc ->
-            text.lowercase().contains(acc.name.lowercase())
-        } ?: accounts.firstOrNull() ?: return null
-        
-        val recentTxs = transactionRepository.getTransactionsByAccount(matchedAccount.id).first().take(3)
-        val goals = savingRepository.getAllSavingGoals().first().filter { it.accountId == matchedAccount.id }
-        
+        val active = accounts.filter { !it.isArchived }.ifEmpty { accounts }
+        val matched = findAccountMention(text.lowercase(), active) ?: return null
+        val recentTxs = transactionRepository.getTransactionsByAccount(matched.id)
+            .first()
+            .sortedByDescending { it.date }
+            .take(3)
+        val goals = savingRepository.getAllSavingGoals()
+            .first()
+            .filter { it.accountId == matched.id && !it.isCompleted }
+
         return SelectedAccountDetailsState(
-            account = matchedAccount,
+            account = matched,
             recentTransactions = recentTxs,
             activeGoals = goals
         )
     }
 
     fun parseDarijaAmount(text: String): Double? {
-        val clean = text.replace("،", "").replace(",", "").trim()
-        
-        val millionRegex = """(\d+)\s*(?:مليون|ملاين|ملايين)""".toRegex()
-        val millionMatch = millionRegex.find(clean)
-        if (millionMatch != null) {
-            return millionMatch.groupValues[1].toDouble() * 10000.0
-        }
-        if (clean.contains("زوج ملاين") || clean.contains("زوج ملايين") || clean.contains("2 ملاين")) {
-            return 20000.0
-        }
-        if (clean.contains("مليون") && !clean.contains("مليونين")) {
-            return 10000.0
-        }
-
-        val thousandRegex = """(\d+)\s*(?:الف|ألف|الاف|آلاف)""".toRegex()
-        val thousandMatch = thousandRegex.find(clean)
-        if (thousandMatch != null) {
-            return thousandMatch.groupValues[1].toDouble() * 10.0
-        }
-        
-        if (clean.contains("عشرة الاف") || clean.contains("عشرة آلاف") || clean.contains("عشرتلاف") || clean.contains("عشرتالاف")) {
-            return 100.0
-        }
-        if (clean.contains("عشرين الف") || clean.contains("عشرين ألف")) {
-            return 200.0
-        }
-        if (clean.contains("خمسين الف") || clean.contains("خمسين ألف")) {
-            return 500.0
-        }
-        if (clean.contains("مية الف") || clean.contains("مية ألف") || clean.contains("مائة ألف")) {
-            return 1000.0
-        }
-
-        val francRegex = """(\d+)\s*(?:فرنك|فرانك)""".toRegex()
-        val francMatch = francRegex.find(clean)
-        if (francMatch != null) {
-            return francMatch.groupValues[1].toDouble() / 100.0
-        }
-
-        val doroRegex = """(\d+)\s*(?:دورو)""".toRegex()
-        val doroMatch = doroRegex.find(clean)
-        if (doroMatch != null) {
-            return doroMatch.groupValues[1].toDouble() * 0.05
-        }
-
-        val dzdRegex = """(\d+(?:\.\d+)?)\s*(?:دج|دينار|da|dzd)""".toRegex(RegexOption.IGNORE_CASE)
-        val dzdMatch = dzdRegex.find(clean)
-        if (dzdMatch != null) {
-            return dzdMatch.groupValues[1].toDouble()
-        }
-
-        val genericRegex = """\b(\d+(?:\.\d+)?)\b""".toRegex()
-        val genericMatch = genericRegex.find(clean)
-        if (genericMatch != null) {
-            return genericMatch.groupValues[1].toDouble()
-        }
-
-        return null
+        return parseDarijaAmountStatic(text)
     }
 
     fun findCategoryByKeywords(text: String, categories: List<Category>, type: TransactionType): Category? {
+        val typed = categories.filter { it.type.name == type.name }.ifEmpty { categories }
         val clean = text.lowercase()
-        val transportKeywords = listOf("مازوت", "توموبيل", "طوموبيل", "ترونسبور", "كار", "طاكسي", "مواصلات", "بنزين", "ايسونس", "سيارة")
-        val foodKeywords = listOf("حليب", "خبز", "قضيان", "ماكلة", "مطعم", "قهوة", "شاي", "عشاء", "غداء", "فطور", "سوبرماركت", "خضار", "فواكه")
-        val billsKeywords = listOf("تريسيتي", "ماء", "غاز", "فليكسي", "انترنت", "كونيكسيو", "كارط", "فاتورة", "كهرباء", "هاتف")
-        val shoppingKeywords = listOf("شريت", "حوايج", "لبسة", "سباط", "مشتريات", "تيكنولوجيا", "تليفون")
-        
-        val targetKeywordGroup = when {
-            transportKeywords.any { clean.contains(it) } -> transportKeywords
-            foodKeywords.any { clean.contains(it) } -> foodKeywords
-            billsKeywords.any { clean.contains(it) } -> billsKeywords
-            shoppingKeywords.any { clean.contains(it) } -> shoppingKeywords
-            else -> emptyList()
+
+        // Prefer exact category name containment first (subcategories prioritized over roots)
+        val sortedBySpecificity = typed.sortedByDescending { (if (it.parentId != null) 100 else 0) + it.name.length }
+        sortedBySpecificity.firstOrNull { cat ->
+            val name = cat.name.trim().lowercase()
+            name.length >= 2 && clean.contains(name)
+        }?.let { return it }
+
+        val targetGroup = KEYWORD_GROUPS.firstOrNull { (_, keywords) ->
+            keywords.any { clean.contains(it) }
         }
-        
-        if (targetKeywordGroup.isNotEmpty()) {
-            val matched = categories.firstOrNull { cat ->
-                cat.type.name == type.name && (
-                    targetKeywordGroup.any { keyword -> cat.name.contains(keyword) || keyword.contains(cat.name) }
-                )
-            }
-            if (matched != null) return matched
+        if (targetGroup != null) {
+            val (categoryHints, keywords) = targetGroup
+            sortedBySpecificity.firstOrNull { cat ->
+                val name = cat.name.lowercase()
+                categoryHints.any { name.contains(it) } || keywords.any { name.contains(it) }
+            }?.let { return it }
         }
-        
-        return categories.firstOrNull { it.type.name == type.name } ?: categories.firstOrNull()
+
+        return typed.firstOrNull()
     }
 
     fun parseDraftTransactionFromText(text: String, accounts: List<Account>, categories: List<Category>): Transaction? {
-        val lowerText = text.lowercase()
-        val containsKeywords = lowerText.contains("مسودة") || 
-                lowerText.contains("سجل") || 
-                lowerText.contains("شريت") || 
-                lowerText.contains("صرفت") || 
-                lowerText.contains("دخلت") || 
-                lowerText.contains("أودعت") || 
-                lowerText.contains("حول") || 
-                lowerText.contains("فرنك") || 
-                lowerText.contains("دج")
-                
-        if (containsKeywords) {
-            val amount = parseDarijaAmount(text) ?: return null
-            
-            var extractedNote = "عملية مسجلة بالصوت/الأمر الذكي"
-            val noteKeywords = listOf("شريت", "سجل", "سجلي", "صرفت", "لشراء", "مقابل", "على", "بخصوص", "غرض", "شراء")
-            for (keyword in noteKeywords) {
-                if (text.contains(keyword)) {
-                    val index = text.indexOf(keyword) + keyword.length
-                    val rest = text.substring(index).trim()
-                    if (rest.isNotEmpty()) {
-                        val endIdx = rest.indexOfAny(charArrayOf('.', '\n', ',', '،', '؛', '!', 'ب', 'd', 'D', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'))
-                        val rawNote = if (endIdx != -1) rest.substring(0, endIdx).trim() else rest
-                        if (rawNote.isNotEmpty()) {
-                            extractedNote = rawNote.take(40)
-                            break
-                        }
-                    }
+        val activeAccounts = accounts.filter { !it.isArchived }.ifEmpty { accounts }
+        val defaultAccount = activeAccounts.firstOrNull { it.isDefault } ?: activeAccounts.firstOrNull() ?: return null
+
+        val lower = normalizeArabicDigits(text).lowercase()
+        val containsKeywords = DRAFT_TRIGGER_KEYWORDS.any { lower.contains(it) }
+        if (!containsKeywords) return null
+
+        val amount = parseDarijaAmount(text) ?: return null
+        if (amount <= 0.0) return null
+
+        val type = when {
+            isIncomeText(lower) -> TransactionType.INCOME
+            else -> TransactionType.EXPENSE
+        }
+
+        val extractedNote = extractNote(text)
+        val category = findCategoryByKeywords(text, categories, type)
+        val mentionedAccount = findAccountMention(lower, activeAccounts) ?: defaultAccount
+
+        return Transaction(
+            amount = amount,
+            type = type,
+            categoryId = category?.id,
+            accountId = mentionedAccount.id,
+            note = extractedNote,
+            isDebit = type != TransactionType.INCOME,
+            date = System.currentTimeMillis(),
+            occurredAt = System.currentTimeMillis()
+        )
+    }
+
+    suspend fun getQuickImpactPreview(amount: Double, type: TransactionType, categoryId: Long?, accountId: Long?): QuickImpactPreviewState =
+        getQuickImpactPreviewUseCase(amount, type, categoryId, accountId)
+
+    suspend fun getRecentActivitySummary(): RecentActivitySummary = getRecentActivitySummaryUseCase()
+    suspend fun getWalletDistributionSuggestion(): WalletDistributionSuggestion = getWalletDistributionUseCase()
+    suspend fun evaluateLowBalanceAlerts(): LowBalanceAlertState = evaluateLowBalanceAlertsUseCase()
+
+    private fun resolveTransferDirection(lower: String, accounts: List<Account>): Pair<Account?, Account?> {
+        val fromIdx = FROM_REGEX.find(lower)?.range?.last
+        val toIdx = TO_REGEX.find(lower)?.range?.last
+        if (fromIdx != null && toIdx != null && fromIdx != toIdx) {
+            val fromSegment = if (fromIdx < toIdx) lower.substring(fromIdx + 1, toIdx) else lower.substring(fromIdx + 1)
+            val toSegment = if (toIdx < fromIdx) lower.substring(toIdx + 1, fromIdx) else lower.substring(toIdx + 1)
+            val fromAcc = findAccountMention(fromSegment, accounts)
+            val toAcc = findAccountMention(toSegment, accounts.filter { it.id != fromAcc?.id })
+            if (fromAcc != null || toAcc != null) return fromAcc to toAcc
+        }
+        val orderedMentions = accounts
+            .mapNotNull { acc -> firstMentionIndex(lower, acc)?.let { it to acc } }
+            .sortedBy { it.first }
+            .map { it.second }
+        return orderedMentions.getOrNull(0) to orderedMentions.getOrNull(1)
+    }
+
+    private fun findAccountMention(lower: String, accounts: List<Account>): Account? {
+        return accounts
+            .mapNotNull { acc -> firstMentionIndex(lower, acc)?.let { it to acc } }
+            .minByOrNull { it.first }
+            ?.second
+    }
+
+    private fun firstMentionIndex(lower: String, account: Account): Int? {
+        val aliases = buildList {
+            val name = account.name.trim().lowercase()
+            if (name.length >= 2) add(name)
+            when (account.type) {
+                AccountType.BARIDIMOB -> addAll(listOf("بريدي موب", "baridimob"))
+                AccountType.CCP -> addAll(listOf("ccp", "سي سي بي", "البريد", "بريد"))
+                AccountType.CASH -> addAll(listOf("كاش", "نقدي", "نقدا", "نقداً", "نقد", "cash"))
+                AccountType.BANK -> addAll(listOf("بنك", "البنك", "bank"))
+                AccountType.SAVINGS -> addAll(listOf("توفير", "ادخار", "التوفير", "الادخار", "savings"))
+                AccountType.WALLET -> addAll(listOf("محفظة", "wallet"))
+                AccountType.OTHER -> Unit
+            }
+        }
+        return aliases.mapNotNull { alias ->
+            val idx = lower.indexOf(alias)
+            if (idx >= 0) idx else null
+        }.minOrNull()
+    }
+
+    private fun isIncomeText(lower: String): Boolean {
+        if (INCOME_STRONG_KEYWORDS.any { lower.contains(it) }) return true
+        // In Algerian Darija, "خلصت" means "I paid" unless paired with salary/payment-received cues.
+        if (lower.contains("خلصت") && (lower.contains("شهرية") || lower.contains("راتب") || lower.contains("الشهرية") || lower.contains("من العمل"))) {
+            return true
+        }
+        return false
+    }
+
+    private fun extractNote(text: String): String {
+        val normalized = normalizeArabicDigits(text)
+        for (keyword in NOTE_KEYWORDS) {
+            val idx = normalized.indexOf(keyword)
+            if (idx >= 0) {
+                var rest = normalized.substring(idx + keyword.length).trim()
+                // Strip leading amount + currency if user wrote "صرفت 500 دج قهوة"
+                rest = LEADING_AMOUNT_REGEX.replaceFirst(rest, "").trim()
+                rest = rest.removePrefix("على ").removePrefix("في ").removePrefix("في\u00A0").removePrefix("لـ").trim()
+                val endMatch = NOTE_STOP_REGEX.find(rest)
+                val rawNote = (if (endMatch != null) rest.substring(0, endMatch.range.first) else rest).trim()
+                if (rawNote.length >= 2) return rawNote.take(48)
+            }
+        }
+        return "عملية مالية"
+    }
+
+    private fun accountTypeLabel(type: AccountType): String = when (type) {
+        AccountType.BANK -> "بنك"
+        AccountType.CCP -> "CCP"
+        AccountType.BARIDIMOB -> "بريدي موب"
+        AccountType.CASH -> "نقداً"
+        AccountType.SAVINGS -> "ادخار"
+        AccountType.WALLET -> "محفظة"
+        AccountType.OTHER -> "أخرى"
+    }
+
+    companion object {
+        private val MILLION_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:مليون|ملاين|ملايين)(?!\s*(?:دج|دينار|da|dzd))""", RegexOption.IGNORE_CASE)
+        private val MILLION_DZD_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:مليون|ملاين|ملايين)\s*(?:دج|دينار|da|dzd)""", RegexOption.IGNORE_CASE)
+        private val THOUSAND_DZD_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:الف|ألف|الاف|آلاف)\s*(?:دج|دينار|da|dzd)""", RegexOption.IGNORE_CASE)
+        private val THOUSAND_CENTIME_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:الف|ألف|الاف|آلاف)""")
+        private val FRANC_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:فرنك|فرانك|سنتيم)""")
+        private val DORO_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:دورو)""")
+        private val DZD_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:دج|د\.ج|دينار|da|dzd)""", RegexOption.IGNORE_CASE)
+        private val GENERIC_NUMBER_REGEX = Regex("""(?<![.\d/:-])(\d+(?:\.\d+)?)(?![.\d/:-])""")
+        private val THOUSANDS_SEP_REGEX = Regex("""(\d)[,،](\d{3})(?!\d)""")
+        private val FROM_REGEX = Regex("""(?:^|\s)(?:من|from)\s+""", RegexOption.IGNORE_CASE)
+        private val TO_REGEX = Regex("""(?:^|\s)(?:إلى|الى|لـ|to)\s+""", RegexOption.IGNORE_CASE)
+        private val TRANSFER_INTENT_REGEX = Regex("""(?:^|\s)(?:حوّل|حول|تحويل|انقل|نقل\s+مبلغ|مسودة\s+تحويل|transfer)(?:\s|$)""", RegexOption.IGNORE_CASE)
+        private val LEADING_AMOUNT_REGEX = Regex("""^(?:مصروف(?:اً|ا)?|دخل(?:اً|ا)?|مبلغ|بـ|ب\s+)?\s*\d+(?:\.\d+)?\s*(?:دج|د\.ج|دينار|da|dzd|ألف|الف|آلاف|الاف|مليون|ملايين|فرنك|دورو)?\s*""", RegexOption.IGNORE_CASE)
+        private val NOTE_STOP_REGEX = Regex("""[.\n,،؛!]|(?:\s+(?:بـ|بمبلغ|بقيمة|من\s+حساب|في\s+حساب))|(?:\s+\d)""")
+
+        private val ACTIVITY_MARKERS = listOf(
+            "آخر المعاملات", "آخر معاملات", "آخر حركة", "آخر الحركات", "النشاط الأخير",
+            "المعاملات الأخيرة", "سجل المعاملات", "تاريخ المعاملات", "الحركات الأخيرة",
+            "المعاملات السابقة", "سجل الإنفاق",
+            "recent activity", "last transactions", "recent transactions", "transaction history"
+        )
+        private val DISTRIBUTION_MARKERS = listOf(
+            "توزيع المحفظة", "توزيع أموالك", "توزيع أموالي", "توزيع الحسابات", "نسبة توزيع",
+            "كيف تتوزع", "توزيع أرصدتك", "نسبة كل حساب", "توزيع مدخراتك", "توزيع ثروتك",
+            "wallet distribution", "portfolio distribution", "fund allocation"
+        )
+        private val ALERT_MARKERS = listOf(
+            "رصيد منخفض", "الأرصدة المنخفضة", "تنبيه رصيد", "حد الرصيد", "تنبيه الرصيد",
+            "رصيد ضعيف", "تحذير رصيد", "الحساب منخفض", "تحت الحد",
+            "low balance", "balance alert", "minimum balance", "balance warning"
+        )
+        private val DETAILS_MARKERS = listOf(
+            "تفاصيل الحساب", "معلومات الحساب", "كشف الحساب", "account details",
+            "رصيد حساب", "رصيد الحساب", "تفاصيل حساب", "معلومات عن حساب", "بيانات الحساب"
+        )
+        private val DRAFT_TRIGGER_KEYWORDS = listOf(
+            "مسودة", "سجل", "سجّل", "أضف", "اضف", "شريت", "اشتريت",
+            "صرفت", "دفعت", "دخلت", "أودعت", "اودعت", "استلمت", "قبضت", "خلصت",
+            "فرنك", "دورو", "دج", "دينار"
+        )
+        private val INCOME_STRONG_KEYWORDS = listOf(
+            "راتب", "الراتب", "شهرية", "الشهرية", "مدخول", "دخل", "وارد",
+            "أودعت", "اودعت", "استلمت", "قبضت", "خلصوني", "ربحت", "منحة", "بريم", "income"
+        )
+        private val NOTE_KEYWORDS = listOf(
+            "شريت", "اشتريت", "صرفت", "دفعت", "خلصت", "سجّل", "سجل", "أضف", "اضف",
+            "لشراء", "مقابل", "بخصوص", "شراء"
+        )
+        private val KEYWORD_GROUPS = listOf(
+            listOf("مواصلات", "وقود", "تاكسي", "نقل") to listOf("مازوت", "توموبيل", "طوموبيل", "ترونسبور", "كار", "طاكسي", "تاكسي", "ياسير", "بنزين", "ليسونس", "ايسونس", "نفطال", "سيارة", "حافلة", "ترامواي"),
+            listOf("طعام", "بقالة", "مطاعم", "أكل") to listOf("حليب", "خبز", "قضيان", "مارشي", "سوبيرات", "ماكلة", "مطعم", "قهوة", "شاي", "عشاء", "غداء", "فطور", "سوبرماركت", "خضار", "فواكه", "بقالة", "بوشي", "قرنطيطة", "محاجب"),
+            listOf("فواتير", "إنترنت", "فليكسي", "شحن") to listOf("تريسيتي", "سونلغاز", "ماء", "سيال", "غاز", "فليكسي", "انترنت", "كونيكسيو", "adsl", "فاتورة", "كهرباء", "هاتف"),
+            listOf("صحة", "صيدلية") to listOf("فرماسي", "صيدلية", "دواء", "طبيب", "عيادة", "تحاليل", "كشف"),
+            listOf("ملابس", "تسوق", "قش") to listOf("حوايج", "قش", "لبسة", "سباط", "حذاء", "مشتريات", "تليفون", "ملابس"),
+            listOf("راتب", "منح", "عمل") to listOf("شهرية", "راتب", "بريم", "فريلانس", "بريكول", "منحة", "مردودية")
+        )
+
+        fun normalizeArabicDigits(input: String): String {
+            val sb = StringBuilder(input.length)
+            for (ch in input) {
+                when (ch) {
+                    in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                    in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
+                    else -> sb.append(ch)
                 }
             }
-            if (extractedNote.length < 2) {
-                extractedNote = "عملية مالية"
-            }
-
-            val type = if (lowerText.contains("راتب") || lowerText.contains("دخل") || lowerText.contains("وارد") || lowerText.contains("أودع") || lowerText.contains("خلصت")) {
-                TransactionType.INCOME
-            } else if (lowerText.contains("تحويل") || lowerText.contains("حول")) {
-                TransactionType.TRANSFER
-            } else {
-                TransactionType.EXPENSE
-            }
-
-            val category = findCategoryByKeywords(text, categories, type)
-            val accountId = accounts.firstOrNull()?.id ?: return null
-
-            return Transaction(
-                amount = amount,
-                type = type,
-                categoryId = category?.id,
-                accountId = accountId,
-                note = extractedNote,
-                date = System.currentTimeMillis()
-            )
+            return sb.toString()
         }
-        return null
-    }
 
-    suspend fun getQuickImpactPreview(amount: Double, type: TransactionType, categoryId: Long?, accountId: Long?): QuickImpactPreviewState? {
-        return getQuickImpactPreviewUseCase(amount, type, categoryId, accountId)
-    }
+        /**
+         * Parses Algerian Darija (centimes-based) and standard DZD amounts into Dinars (DZD).
+         * Respects explicit "دينار/دج" suffixes so "5 آلاف دينار" parses as 5,000 DZD (not 50 DZD).
+         */
+        fun parseDarijaAmountStatic(text: String): Double? {
+            val digits = normalizeArabicDigits(text)
+            var clean = digits
+            while (THOUSANDS_SEP_REGEX.containsMatchIn(clean)) {
+                clean = THOUSANDS_SEP_REGEX.replace(clean, "$1$2")
+            }
+            clean = clean.trim()
 
-    suspend fun getRecentActivitySummary(): RecentActivitySummary {
-        return getRecentActivitySummaryUseCase()
-    }
+            // Explicit DZD multipliers first
+            MILLION_DZD_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 1_000_000.0 }
+            THOUSAND_DZD_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 1_000.0 }
 
-    suspend fun getWalletDistributionSuggestion(): WalletDistributionSuggestion {
-        return getWalletDistributionUseCase()
-    }
+            // Explicit DZD amount (e.g. "500 دج", "12500.5 دينار")
+            DZD_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() }
 
-    suspend fun evaluateLowBalanceAlerts(): LowBalanceAlertState {
-        return evaluateLowBalanceAlertsUseCase()
+            // Algerian centime units (1 مليون = 10,000 دج, 1 ألف = 10 دج)
+            MILLION_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 10_000.0 }
+            if (clean.contains("مليونين") || clean.contains("زوج ملاين") || clean.contains("زوج ملايين")) {
+                return 20_000.0
+            }
+            if (clean.contains("مليون")) return 10_000.0
+
+            THOUSAND_CENTIME_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 10.0 }
+            if (clean.contains("عشرة الاف") || clean.contains("عشرة آلاف") || clean.contains("عشرتلاف") || clean.contains("عشرتالاف")) {
+                return 100.0
+            }
+            if (clean.contains("عشرين الف") || clean.contains("عشرين ألف")) return 200.0
+            if (clean.contains("خمسين الف") || clean.contains("خمسين ألف")) return 500.0
+            if (clean.contains("مية الف") || clean.contains("مية ألف") || clean.contains("مائة ألف") || clean.contains("مئة ألف")) {
+                return 1_000.0
+            }
+
+            FRANC_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() / 100.0 }
+            DORO_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 0.05 }
+
+            // Strip markdown numbered list prefixes & years before generic fallback
+            val withoutListBullets = clean.replace(Regex("""^\s*\d+[.):]\s+""", RegexOption.MULTILINE), "")
+            val generic = GENERIC_NUMBER_REGEX.findAll(withoutListBullets)
+                .mapNotNull { it.groupValues[1].toDoubleOrNull() }
+                .firstOrNull { it > 0.0 && it !in 2020.0..2035.0 }
+            return generic
+        }
     }
 }

@@ -20,7 +20,7 @@ class GetWalletDistributionUseCase(
     private val accountRepository: AccountRepository
 ) {
     suspend operator fun invoke(): WalletDistributionSuggestion {
-        val accounts = accountRepository.getAllAccounts().first().filter { !it.isArchived }
+        val accounts = accountRepository.getAllAccounts().first().filter { it.isActive && !it.isArchived }
         val totalBalance = accounts.sumOf { it.balance }
         
         val items = accounts.map { acc ->
@@ -62,7 +62,7 @@ class EvaluateLowBalanceAlertsUseCase(
     private val preferencesManager: PreferencesManager
 ) {
     suspend operator fun invoke(customLimit: Double? = null): LowBalanceAlertState {
-        val accounts = accountRepository.getAllAccounts().first().filter { !it.isArchived }
+        val accounts = accountRepository.getAllAccounts().first().filter { it.isActive && !it.isArchived }
         val limitToUse = customLimit ?: preferencesManager.lowBalanceLimit
         
         val lowBalanceAccounts = accounts.filter { it.balance < limitToUse }.map { acc ->
@@ -107,7 +107,7 @@ class GetQuickImpactPreviewUseCase(
         
         if (type == TransactionType.EXPENSE && categoryId != null) {
             val budgets = budgetGoalRepository.getAllBudgetGoals().first()
-            val matchedBudget = budgets.firstOrNull { it.linkedCategoryId == categoryId }
+            val matchedBudget = budgets.firstOrNull { it.isActive && it.linkedCategoryId == categoryId }
             if (matchedBudget != null) {
                 budgetLimit = matchedBudget.amountLimit
                 budgetSpentBefore = matchedBudget.spentAmount
@@ -137,30 +137,17 @@ class GetQuickImpactPreviewUseCase(
                 goalSavedAfter = if (type == TransactionType.INCOME || type == TransactionType.TRANSFER) {
                     matchedGoal.currentAmount + amount
                 } else {
-                    matchedGoal.currentAmount - amount
+                    maxOf(0.0, matchedGoal.currentAmount - amount)
                 }
             }
         }
         
-        var debtName: String? = null
-        var debtTotal = 0.0
-        var debtRemainingBefore = 0.0
-        var debtRemainingAfter = 0.0
-        
-        val debts = debtRepository.getAllDebts().first().filter { !it.isClosed }
-        val matchedDebt = debts.firstOrNull()
-        if (matchedDebt != null) {
-            debtName = matchedDebt.title
-            debtTotal = matchedDebt.totalAmount
-            debtRemainingBefore = matchedDebt.remainingAmount
-            if (type == TransactionType.EXPENSE) {
-                debtRemainingAfter = matchedDebt.remainingAmount + amount
-            } else if (type == TransactionType.INCOME) {
-                debtRemainingAfter = maxOf(0.0, matchedDebt.remainingAmount - amount)
-            } else {
-                debtRemainingAfter = matchedDebt.remainingAmount
-            }
-        }
+        // Do not mutate arbitrary unrelated debts on generic expenses/incomes;
+        // debt balances only change through explicit debt-payment operations.
+        val debtName: String? = null
+        val debtTotal = 0.0
+        val debtRemainingBefore = 0.0
+        val debtRemainingAfter = 0.0
         
         return QuickImpactPreviewState(
             amount = amount,

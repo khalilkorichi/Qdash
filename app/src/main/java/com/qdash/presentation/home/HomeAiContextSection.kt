@@ -287,12 +287,12 @@ fun AiProactiveInsightsSection(
         ) {
             items(insights) { insight ->
                 Card(
-                    modifier = Modifier.width(280.dp),
+                    modifier = Modifier.width(284.dp),
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.08f)
+                        containerColor = MaterialTheme.colorScheme.surface
                     ),
-                    border = BorderStroke(1.dp, Secondary.copy(alpha = 0.15f))
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
                 ) {
                     Row(
                         modifier = Modifier

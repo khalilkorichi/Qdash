@@ -429,7 +429,7 @@ fun FallbackRecoveryFlow(
                 text = "يرفض نظام أندرويد تثبيت التحديث مباشرة فوق التطبيق الحالي. يحدث هذا عادة بسبب اختلاف مفتاح التوقيع الرقمي للمطور (Signature Mismatch). لحل المشكلة، يرجى اتباع الخطوات الإرشادية التالية لحماية بياناتك وتثبيت التحديث:",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Right
+                textAlign = TextAlign.Start
             )
 
             HorizontalDivider(color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.08f))

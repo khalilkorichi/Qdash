@@ -2,7 +2,6 @@ package com.qdash.data.ai
 
 import com.qdash.domain.model.AiChatMessage
 import com.qdash.domain.model.ChatSender
-import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.RequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import okhttp3.Response
@@ -14,36 +13,24 @@ fun buildOpenAiRequestBody(
     systemPrompt: String,
     history: List<AiChatMessage>,
     userMessage: String,
-    model: String
+    model: String,
+    maxTokens: Int = 2048
 ): RequestBody {
     val messagesArray = JSONArray()
-    messagesArray.put(
-        JSONObject().apply {
-            put("role", "system")
-            put("content", systemPrompt)
-        }
-    )
-    for (msg in history) {
-        val role = if (msg.sender == ChatSender.USER) "user" else "assistant"
-        messagesArray.put(
-            JSONObject().apply {
-                put("role", role)
-                put("content", msg.message)
-            }
-        )
+    if (systemPrompt.isNotBlank()) {
+        messagesArray.put(JSONObject().put("role", "system").put("content", systemPrompt))
     }
-    messagesArray.put(
-        JSONObject().apply {
-            put("role", "user")
-            put("content", userMessage)
-        }
-    )
+    for (msg in AiHttpClient.sanitizeHistory(history, userMessage)) {
+        val role = if (msg.sender == ChatSender.USER) "user" else "assistant"
+        messagesArray.put(JSONObject().put("role", role).put("content", msg.message))
+    }
+    messagesArray.put(JSONObject().put("role", "user").put("content", userMessage))
     val json = JSONObject().apply {
         put("model", model)
         put("messages", messagesArray)
-        put("max_tokens", 1024)
+        put("max_tokens", maxTokens)
     }
-    return json.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+    return json.toString().toRequestBody(AiHttpClient.JSON_MEDIA_TYPE)
 }
 
 fun parseOpenAiResponse(response: Response): String {
@@ -53,9 +40,10 @@ fun parseOpenAiResponse(response: Response): String {
         val json = JSONObject(body)
         val choices = json.optJSONArray("choices") ?: throw IOException("No choices generated in response")
         if (choices.length() == 0) throw IOException("Empty choices array")
-        choices
-            .getJSONObject(0)
-            .getJSONObject("message")
-            .getString("content")
+        val messageObj = choices.getJSONObject(0).optJSONObject("message")
+            ?: throw IOException("Missing message in response")
+        val content = OpenAiCompatibleClient.extractVisibleContent(messageObj)
+        if (content.isBlank()) throw IOException("Empty content in response")
+        content
     }
 }

@@ -1,37 +1,49 @@
 package com.qdash.presentation.ai
 
 import androidx.lifecycle.viewModelScope
-import com.qdash.domain.model.*
+import com.qdash.domain.model.Transaction
+import com.qdash.domain.model.TransactionKind
+import com.qdash.domain.model.TransactionType
+import com.qdash.domain.model.TransferRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
 /**
  * Extension methods for AiChatViewModel to handle draft edits, transfers, and balance limits.
- * Extracted to keep AiChatViewModel.kt under the SIZE-001 500-line threshold.
  */
-
 fun AiChatViewModel.confirmDraft(messageId: String) {
+    if (!pendingDraftIds.add(messageId)) return
     viewModelScope.launch {
-        val targetMsg = _uiState.value.messages.find { it.id == messageId && it.draftTransaction != null }
-        if (targetMsg != null && targetMsg.draftTransaction != null && !targetMsg.isConfirmed) {
-            val baseDraft = targetMsg.draftTransaction
-            val resolvedType = targetMsg.editedType ?: baseDraft.type
+        try {
+            val targetMsg = _uiState.value.messages.find { it.id == messageId && it.draftTransaction != null }
+            val baseDraft = targetMsg?.draftTransaction ?: return@launch
+            if (targetMsg.isConfirmed || targetMsg.isCancelled) return@launch
+
+            val finalAmount = targetMsg.editedAmount ?: baseDraft.amount
+            if (!finalAmount.isFinite() || finalAmount <= 0.0) {
+                _uiState.update {
+                    it.copy(error = AiErrorState(AiErrorType.AI_ERROR, "يرجى إدخال مبلغ صحيح أكبر من الصفر.", canRetry = false))
+                }
+                return@launch
+            }
+
+            val resolvedType = (targetMsg.editedType ?: baseDraft.type).let {
+                if (it == TransactionType.TRANSFER && baseDraft.toAccountId == null) TransactionType.EXPENSE else it
+            }
             val resolvedKind = if (resolvedType != baseDraft.type) {
                 when (resolvedType) {
                     TransactionType.INCOME -> TransactionKind.INCOME
                     TransactionType.EXPENSE -> TransactionKind.EXPENSE
                     TransactionType.TRANSFER -> TransactionKind.TRANSFER
                 }
-            } else {
-                baseDraft.kind
-            }
+            } else baseDraft.kind
             val resolvedIsDebit = if (resolvedType != baseDraft.type) {
                 resolvedType != TransactionType.INCOME
-            } else {
-                baseDraft.isDebit
-            }
+            } else baseDraft.isDebit
+
             val finalTransaction = baseDraft.copy(
-                amount = targetMsg.editedAmount ?: baseDraft.amount,
+                amount = finalAmount,
                 type = resolvedType,
                 kind = resolvedKind,
                 isDebit = resolvedIsDebit,
@@ -48,11 +60,22 @@ fun AiChatViewModel.confirmDraft(messageId: String) {
                 aiRepository.updateDraftStatus(dbId, "CONFIRMED")
             }
             _uiState.update { state ->
-                state.copy(messages = state.messages.map { msg ->
-                    if (msg.id == messageId) msg.copy(isConfirmed = true, isCancelled = false) else msg
-                })
+                state.copy(
+                    error = null,
+                    messages = state.messages.map { msg ->
+                        if (msg.id == messageId) msg.copy(isConfirmed = true, isCancelled = false) else msg
+                    }
+                )
             }
             generateProactiveInsights()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update {
+                it.copy(error = AiErrorState(AiErrorType.AI_ERROR, "تعذّر حفظ المعاملة: ${e.localizedMessage ?: "خطأ غير متوقع"}", canRetry = false))
+            }
+        } finally {
+            pendingDraftIds.remove(messageId)
         }
     }
 }
@@ -62,14 +85,11 @@ fun AiChatViewModel.cancelDraft(messageId: String) {
         messageId.toLongOrNull()?.let { dbId ->
             aiRepository.updateDraftStatus(dbId, "CANCELLED")
         }
-        val messages = _uiState.value.messages.map { msg ->
-            if (msg.id == messageId) {
-                msg.copy(isCancelled = true, isConfirmed = false)
-            } else {
-                msg
-            }
+        _uiState.update { state ->
+            state.copy(messages = state.messages.map { msg ->
+                if (msg.id == messageId) msg.copy(isCancelled = true, isConfirmed = false) else msg
+            })
         }
-        _uiState.update { it.copy(messages = messages) }
     }
 }
 
@@ -78,47 +98,63 @@ fun AiChatViewModel.updateDraftField(messageId: String, field: DraftField, value
         state.copy(messages = state.messages.map { msg ->
             if (msg.id != messageId) return@map msg
             when (field) {
-                DraftField.AMOUNT -> msg.copy(editedAmount = (value as? Double))
-                DraftField.TYPE -> msg.copy(editedType = (value as? TransactionType))
-                DraftField.NOTE -> msg.copy(editedNote = (value as? String))
+                DraftField.AMOUNT -> msg.copy(editedAmount = value as? Double)
+                DraftField.TYPE -> msg.copy(editedType = value as? TransactionType)
+                DraftField.NOTE -> msg.copy(editedNote = value as? String)
                 DraftField.CATEGORY_ID -> {
-                    val catId = (value as? Long)
-                    val catName = _uiState.value.categories.find { it.id == catId }?.name
+                    val catId = value as? Long
+                    val catName = state.categories.find { it.id == catId }?.name
                     msg.copy(editedCategoryId = catId, categoryName = catName ?: msg.categoryName)
                 }
                 DraftField.ACCOUNT_ID -> {
-                    val accId = (value as? Long)
-                    val accName = _uiState.value.accounts.find { it.id == accId }?.name
+                    val accId = value as? Long
+                    val accName = state.accounts.find { it.id == accId }?.name
                     msg.copy(editedAccountId = accId, accountName = accName ?: msg.accountName)
                 }
-                DraftField.TRANSFER_AMOUNT -> msg.copy(editedTransferAmount = (value as? Double))
+                DraftField.TRANSFER_AMOUNT -> msg.copy(editedTransferAmount = value as? Double)
                 DraftField.TRANSFER_FROM_ACCOUNT_ID -> {
-                    val accId = (value as? Long)
-                    val name = _uiState.value.accounts.find { it.id == accId }?.name
+                    val accId = value as? Long
+                    val name = state.accounts.find { it.id == accId }?.name
                     msg.copy(editedTransferFromAccountId = accId, transferFromAccountName = name ?: msg.transferFromAccountName)
                 }
                 DraftField.TRANSFER_TO_ACCOUNT_ID -> {
-                    val accId = (value as? Long)
-                    val name = _uiState.value.accounts.find { it.id == accId }?.name
+                    val accId = value as? Long
+                    val name = state.accounts.find { it.id == accId }?.name
                     msg.copy(editedTransferToAccountId = accId, transferToAccountName = name ?: msg.transferToAccountName)
                 }
-                DraftField.TRANSFER_NOTE -> msg.copy(editedTransferNote = (value as? String))
-                DraftField.LOW_BALANCE_LIMIT -> msg.copy(editedLowBalanceLimit = (value as? Double))
+                DraftField.TRANSFER_NOTE -> msg.copy(editedTransferNote = value as? String)
+                DraftField.LOW_BALANCE_LIMIT -> msg.copy(editedLowBalanceLimit = value as? Double)
             }
         })
     }
 }
 
 fun AiChatViewModel.confirmTransfer(messageId: String) {
+    if (!pendingDraftIds.add(messageId)) return
     viewModelScope.launch {
-        val targetMsg = _uiState.value.messages.find { it.id == messageId && it.transferDraftState != null }
-        if (targetMsg != null && targetMsg.transferDraftState != null) {
-            val draft = targetMsg.transferDraftState
+        try {
+            val targetMsg = _uiState.value.messages.find { it.id == messageId && it.transferDraftState != null }
+            val draft = targetMsg?.transferDraftState ?: return@launch
+            if (targetMsg.isTransferConfirmed || targetMsg.isTransferCancelled) return@launch
+
             val finalAmount = targetMsg.editedTransferAmount ?: draft.amount
             val finalFrom = targetMsg.editedTransferFromAccountId ?: draft.fromAccountId
             val finalTo = targetMsg.editedTransferToAccountId ?: draft.toAccountId
             val finalNote = targetMsg.editedTransferNote ?: draft.note
-            
+
+            if (!finalAmount.isFinite() || finalAmount <= 0.0) {
+                _uiState.update {
+                    it.copy(error = AiErrorState(AiErrorType.AI_ERROR, "يرجى إدخال مبلغ تحويل صحيح أكبر من الصفر.", canRetry = false))
+                }
+                return@launch
+            }
+            if (finalFrom == finalTo) {
+                _uiState.update {
+                    it.copy(error = AiErrorState(AiErrorType.AI_ERROR, "لا يمكن التحويل إلى نفس الحساب. اختر حسابين مختلفين.", canRetry = false))
+                }
+                return@launch
+            }
+
             val req = TransferRequest(
                 fromAccountId = finalFrom,
                 toAccountId = finalTo,
@@ -132,12 +168,27 @@ fun AiChatViewModel.confirmTransfer(messageId: String) {
                     aiRepository.updateDraftStatus(dbId, "CONFIRMED")
                 }
                 _uiState.update { state ->
-                    state.copy(messages = state.messages.map { msg ->
-                        if (msg.id == messageId) msg.copy(isTransferConfirmed = true, isTransferCancelled = false) else msg
-                    })
+                    state.copy(
+                        error = null,
+                        messages = state.messages.map { msg ->
+                            if (msg.id == messageId) msg.copy(isTransferConfirmed = true, isTransferCancelled = false) else msg
+                        }
+                    )
                 }
                 generateProactiveInsights()
+            } else {
+                _uiState.update {
+                    it.copy(error = AiErrorState(AiErrorType.AI_ERROR, "تعذّر تنفيذ التحويل. تحقق من رصيد الحساب المصدر والحسابات المختارة.", canRetry = false))
+                }
             }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _uiState.update {
+                it.copy(error = AiErrorState(AiErrorType.AI_ERROR, "تعذّر تنفيذ التحويل: ${e.localizedMessage ?: "خطأ غير متوقع"}", canRetry = false))
+            }
+        } finally {
+            pendingDraftIds.remove(messageId)
         }
     }
 }
@@ -156,16 +207,14 @@ fun AiChatViewModel.cancelTransfer(messageId: String) {
 }
 
 fun AiChatViewModel.saveLowBalanceLimit(messageId: String, limit: Double) {
+    if (!limit.isFinite() || limit < 0.0) return
     viewModelScope.launch {
         preferencesManager.lowBalanceLimit = limit
         val newState = evaluateLowBalanceAlertsUseCase(limit)
         _uiState.update { state ->
             state.copy(messages = state.messages.map { msg ->
                 if (msg.id == messageId) {
-                    msg.copy(
-                        lowBalanceAlertState = newState,
-                        editedLowBalanceLimit = null
-                    )
+                    msg.copy(lowBalanceAlertState = newState, editedLowBalanceLimit = null)
                 } else msg
             })
         }
@@ -175,16 +224,19 @@ fun AiChatViewModel.saveLowBalanceLimit(messageId: String, limit: Double) {
 fun AiChatViewModel.updateLowBalanceLimitField(messageId: String, limit: Double) {
     _uiState.update { state ->
         state.copy(messages = state.messages.map { msg ->
-            if (msg.id == messageId) {
-                msg.copy(editedLowBalanceLimit = limit)
-            } else msg
+            if (msg.id == messageId) msg.copy(editedLowBalanceLimit = limit) else msg
         })
     }
 }
 
 fun AiChatViewModel.duplicateTransaction(transaction: Transaction) {
     viewModelScope.launch {
-        val copy = transaction.copy(id = 0, date = System.currentTimeMillis())
+        val copy = transaction.copy(
+            id = 0,
+            transferId = null,
+            date = System.currentTimeMillis(),
+            occurredAt = System.currentTimeMillis()
+        )
         transactionRepository.insertTransaction(copy)
         generateProactiveInsights()
     }

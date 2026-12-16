@@ -58,8 +58,9 @@ fun WalletDistributionSuggestionCard(
                             modifier = Modifier.weight(1f)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
+                        val itemCurrency = item.currency.ifBlank { "DZD" }
                         Text(
-                            text = "${FormatterUtils.formatCurrency(item.currentBalance)} ← ${FormatterUtils.formatCurrency(item.suggestedBalance)}",
+                            text = "${FormatterUtils.formatCurrency(item.currentBalance, currencyCode = itemCurrency)} ← ${FormatterUtils.formatCurrency(item.suggestedBalance, currencyCode = itemCurrency)}",
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
                             color = TextGray,
                             maxLines = 1,

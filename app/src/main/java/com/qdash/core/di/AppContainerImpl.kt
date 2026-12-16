@@ -121,7 +121,9 @@ class AppContainerImpl(private val context: Context) : AppContainer {
             notificationRepository = notificationRepository,
             geminiApiKey = com.qdash.BuildConfig.GEMINI_API_KEY,
             openRouterApiKey = com.qdash.BuildConfig.OPENROUTER_API_KEY,
-            nvidiaApiKey = com.qdash.BuildConfig.NVIDIA_API_KEY
+            nvidiaApiKey = com.qdash.BuildConfig.NVIDIA_API_KEY,
+            preferencesManager = preferencesManager,
+            exchangeRateRepository = exchangeRateRepository
         )
     }
 

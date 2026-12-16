@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material3.*
@@ -13,6 +14,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -21,6 +23,9 @@ import com.qdash.domain.model.TransferDraftState
 import com.qdash.presentation.ai.AiChatMessage
 import com.qdash.presentation.ai.DraftField
 import com.qdash.core.utils.FormatterUtils
+import com.qdash.ui.designsystem.components.AppDropdownMenu
+import com.qdash.ui.designsystem.components.AppDropdownMenuItem
+import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.theme.TextGray
 
 @Composable
@@ -38,9 +43,20 @@ fun TransferDraftCard(
     val currentToId = message.editedTransferToAccountId ?: draft.toAccountId
     val currentNote = message.editedTransferNote ?: (draft.note ?: "")
     
-    var amountText by remember(message.id, currentAmount) {
-        mutableStateOf(if (currentAmount == currentAmount.toLong().toDouble()) currentAmount.toLong().toString() else currentAmount.toString())
+    val activeAccounts = remember(accounts) { accounts.filter { !it.isArchived } }
+    val fromCurrency = accounts.find { it.id == currentFromId }?.currency?.ifBlank { "DZD" } ?: "DZD"
+
+    var amountText by remember(message.id) { mutableStateOf(formatEditableAmount(currentAmount)) }
+    LaunchedEffect(currentAmount) {
+        if (amountText.isNotEmpty() && !amountText.endsWith('.') && amountText.toDoubleOrNull() != currentAmount) {
+            amountText = formatEditableAmount(currentAmount)
+        }
     }
+    val parsedAmount = amountText.toDoubleOrNull()
+    val hasValidFrom = activeAccounts.any { it.id == currentFromId }
+    val hasValidTo = activeAccounts.any { it.id == currentToId }
+    val isSameAccount = hasValidFrom && hasValidTo && currentFromId == currentToId
+    val canConfirm = (parsedAmount != null && parsedAmount > 0.0) && hasValidFrom && hasValidTo && !isSameAccount
     
     var showFromDropdown by remember { mutableStateOf(false) }
     var showToDropdown by remember { mutableStateOf(false) }
@@ -75,14 +91,15 @@ fun TransferDraftCard(
                 OutlinedTextField(
                     value = amountText,
                     onValueChange = { raw ->
-                        amountText = raw.filter { it.isDigit() || it == '.' }
-                        val parsed = amountText.toDoubleOrNull()
-                        if (parsed != null) onUpdateField(DraftField.TRANSFER_AMOUNT, parsed)
+                        val sanitized = sanitizeDecimalInput(raw)
+                        amountText = sanitized
+                        onUpdateField(DraftField.TRANSFER_AMOUNT, sanitized.toDoubleOrNull() ?: 0.0)
                     },
                     modifier = Modifier.fillMaxWidth(),
                     textStyle = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
-                    suffix = { Text("دج", fontSize = 11.sp, color = TextGray) },
+                    suffix = { Text(FormatterUtils.currencySymbol(fromCurrency), fontSize = 11.sp, color = TextGray) },
                     singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     shape = RoundedCornerShape(8.dp),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedBorderColor = MaterialTheme.colorScheme.secondary,
@@ -90,15 +107,15 @@ fun TransferDraftCard(
                     )
                 )
             } else {
-                Text(FormatterUtils.formatCurrency(currentAmount), fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                Text(FormatterUtils.formatCurrency(currentAmount, currencyCode = fromCurrency), fontWeight = FontWeight.Bold, fontSize = 12.sp)
             }
             
             Spacer(modifier = Modifier.height(6.dp))
             
             Text("من حساب", fontSize = 10.sp, color = TextGray)
             Spacer(modifier = Modifier.height(2.dp))
-            if (isInteractable && accounts.isNotEmpty()) {
-                val selectedName = accounts.find { it.id == currentFromId }?.name ?: "غير محدد"
+            if (isInteractable && activeAccounts.isNotEmpty()) {
+                val selectedName = activeAccounts.find { it.id == currentFromId }?.name ?: "غير محدد"
                 Box {
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable { showFromDropdown = true },
@@ -115,10 +132,11 @@ fun TransferDraftCard(
                             Icon(Icons.Default.ArrowDropDown, null, tint = TextGray, modifier = Modifier.size(16.dp))
                         }
                     }
-                    DropdownMenu(expanded = showFromDropdown, onDismissRequest = { showFromDropdown = false }) {
-                        accounts.forEach { acc ->
-                            DropdownMenuItem(
-                                text = { Text(acc.name, fontSize = 12.sp) },
+                    AppDropdownMenu(expanded = showFromDropdown, onDismissRequest = { showFromDropdown = false }) {
+                        activeAccounts.forEach { acc ->
+                            AppDropdownMenuItem(
+                                text = acc.name,
+                                isSelected = acc.id == currentFromId,
                                 onClick = {
                                     onUpdateField(DraftField.TRANSFER_FROM_ACCOUNT_ID, acc.id)
                                     showFromDropdown = false
@@ -135,8 +153,8 @@ fun TransferDraftCard(
             
             Text("إلى حساب", fontSize = 10.sp, color = TextGray)
             Spacer(modifier = Modifier.height(2.dp))
-            if (isInteractable && accounts.isNotEmpty()) {
-                val selectedName = accounts.find { it.id == currentToId }?.name ?: "غير محدد"
+            if (isInteractable && activeAccounts.isNotEmpty()) {
+                val selectedName = activeAccounts.find { it.id == currentToId }?.name ?: "غير محدد"
                 Box {
                     Surface(
                         modifier = Modifier.fillMaxWidth().clickable { showToDropdown = true },
@@ -153,10 +171,11 @@ fun TransferDraftCard(
                             Icon(Icons.Default.ArrowDropDown, null, tint = TextGray, modifier = Modifier.size(16.dp))
                         }
                     }
-                    DropdownMenu(expanded = showToDropdown, onDismissRequest = { showToDropdown = false }) {
-                        accounts.forEach { acc ->
-                            DropdownMenuItem(
-                                text = { Text(acc.name, fontSize = 12.sp) },
+                    AppDropdownMenu(expanded = showToDropdown, onDismissRequest = { showToDropdown = false }) {
+                        activeAccounts.forEach { acc ->
+                            AppDropdownMenuItem(
+                                text = acc.name,
+                                isSelected = acc.id == currentToId,
                                 onClick = {
                                     onUpdateField(DraftField.TRANSFER_TO_ACCOUNT_ID, acc.id)
                                     showToDropdown = false
@@ -173,7 +192,7 @@ fun TransferDraftCard(
                 Spacer(modifier = Modifier.height(6.dp))
                 Text("ملاحظة", fontSize = 10.sp, color = TextGray)
                 Spacer(modifier = Modifier.height(2.dp))
-                var noteText by remember(message.id, currentNote) { mutableStateOf(currentNote) }
+                var noteText by remember(message.id) { mutableStateOf(currentNote) }
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { raw ->
@@ -198,22 +217,31 @@ fun TransferDraftCard(
                 message.isTransferConfirmed -> {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Color(0xFF22C55E).copy(alpha = 0.1f),
+                        color = ColorTokens.Success.copy(alpha = 0.1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("تم التحويل بنجاح ✅", color = Color(0xFF22C55E), fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
+                        Text("تم التحويل بنجاح ✅", color = ColorTokens.Success, fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
                     }
                 }
                 message.isTransferCancelled -> {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
-                        color = Color(0xFFEF4444).copy(alpha = 0.1f),
+                        color = ColorTokens.Danger.copy(alpha = 0.1f),
                         shape = RoundedCornerShape(8.dp)
                     ) {
-                        Text("تم إلغاء التحويل ❌", color = Color(0xFFEF4444), fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
+                        Text("تم إلغاء التحويل ❌", color = ColorTokens.Danger, fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.padding(6.dp))
                     }
                 }
                 else -> {
+                    if (isSameAccount) {
+                        Text(
+                            text = "اختر حسابين مختلفين",
+                            color = ColorTokens.Danger,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(bottom = 6.dp)
+                        )
+                    }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -221,8 +249,8 @@ fun TransferDraftCard(
                         OutlinedButton(
                             onClick = onCancel,
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFFEF4444)),
-                            border = BorderStroke(1.dp, Color(0xFFEF4444)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = ColorTokens.Danger),
+                            border = BorderStroke(1.dp, ColorTokens.Danger),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {
@@ -230,8 +258,9 @@ fun TransferDraftCard(
                         }
                         Button(
                             onClick = onConfirm,
+                            enabled = canConfirm,
                             shape = RoundedCornerShape(8.dp),
-                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF22C55E)),
+                            colors = ButtonDefaults.buttonColors(containerColor = ColorTokens.Success),
                             modifier = Modifier.weight(1f),
                             contentPadding = PaddingValues(vertical = 4.dp)
                         ) {

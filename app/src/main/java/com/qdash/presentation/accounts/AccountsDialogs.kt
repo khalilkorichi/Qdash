@@ -100,7 +100,7 @@ fun AddAccountDialog(
                 "إضافة حساب مالي جديد",
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Right,
+                textAlign = TextAlign.Start,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
@@ -244,7 +244,7 @@ fun EditAccountBottomSheet(
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Right
+                textAlign = TextAlign.Start
             )
 
             AppInput(
@@ -351,7 +351,7 @@ fun EmptyAccountConfirmDialog(
                 "تفريغ رصيد الحساب",
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Right,
+                textAlign = TextAlign.Start,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },
@@ -363,7 +363,7 @@ fun EmptyAccountConfirmDialog(
                 Text(
                     "هل أنت متأكد من تفريغ رصيد الحساب \"${acc.name}\" بالكامل؟ سيتم تصفير الرصيد وتعيينه إلى 0 دج.",
                     color = MaterialTheme.colorScheme.onSurface,
-                    textAlign = TextAlign.Right,
+                    textAlign = TextAlign.Start,
                     modifier = Modifier.fillMaxWidth()
                 )
                 if (countdownSeconds > 0) {
@@ -371,7 +371,7 @@ fun EmptyAccountConfirmDialog(
                         "يرجى الانتظار ${countdownSeconds} ثوانٍ لتأكيد العملية...",
                         color = ExpenseRed,
                         fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Right,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier.fillMaxWidth()
                     )
                 } else {
@@ -379,7 +379,7 @@ fun EmptyAccountConfirmDialog(
                         "يمكنك الآن تأكيد العملية.",
                         color = IncomeGreen,
                         fontWeight = FontWeight.Bold,
-                        textAlign = TextAlign.Right,
+                        textAlign = TextAlign.Start,
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
@@ -432,7 +432,7 @@ fun TransferDialog(
                 "تحويل مالي بين الحسابات",
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.fillMaxWidth(),
-                textAlign = TextAlign.Right,
+                textAlign = TextAlign.Start,
                 color = MaterialTheme.colorScheme.onSurface
             )
         },

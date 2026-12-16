@@ -111,8 +111,9 @@ fun WalletAccountsBalanceCard(
             Spacer(modifier = Modifier.height(10.dp))
 
             // ── Total balance (hero number) ─────────────────────────────────
-            val balanceText = remember(snapshot.totalBalance) {
-                FormatterUtils.formatCurrency(snapshot.totalBalance)
+            val snapshotCurrency = snapshot.currency.ifBlank { "DZD" }
+            val balanceText = remember(snapshot.totalBalance, snapshotCurrency) {
+                FormatterUtils.formatCurrency(snapshot.totalBalance, currencyCode = snapshotCurrency)
             }
             val balanceFontSize = remember(balanceText) {
                 when {
@@ -224,7 +225,10 @@ private fun AccountBalanceRow(account: AccountBalanceItem) {
 
         // Right: balance
         Text(
-            text = FormatterUtils.formatCurrency(account.balance),
+            text = FormatterUtils.formatCurrency(
+                account.balance,
+                currencyCode = account.currency.ifBlank { "DZD" }
+            ),
             style = MaterialTheme.typography.bodySmall,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.onSurface,
