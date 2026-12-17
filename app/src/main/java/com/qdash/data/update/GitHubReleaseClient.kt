@@ -2,9 +2,11 @@ package com.qdash.data.update
 
 import com.squareup.moshi.Json
 import com.squareup.moshi.JsonClass
+import retrofit2.Response
 import retrofit2.http.GET
-import retrofit2.http.Url
+import retrofit2.http.Header
 import retrofit2.http.Headers
+import retrofit2.http.Url
 
 @JsonClass(generateAdapter = true)
 data class UpdateManifest(
@@ -37,14 +39,21 @@ data class GitHubAsset(
 )
 
 interface GitHubReleaseClient {
-    @Headers("Cache-Control: no-cache, no-store, must-revalidate")
+    @Headers(
+        "Cache-Control: no-cache, no-store, must-revalidate",
+        "Pragma: no-cache"
+    )
     @GET
     suspend fun fetchUpdateManifest(@Url url: String): UpdateManifest
 
     @Headers(
         "Cache-Control: no-cache, no-store, must-revalidate",
-        "Accept: application/vnd.github+json"
+        "Pragma: no-cache",
+        "Accept: application/vnd.github+json",
+        "X-GitHub-Api-Version: 2022-11-28"
     )
     @GET("repos/khalilkorichi/Qdash/releases/latest")
-    suspend fun fetchLatestRelease(): GitHubReleaseResponse
+    suspend fun fetchLatestRelease(
+        @Header("If-None-Match") ifNoneMatch: String? = null
+    ): Response<GitHubReleaseResponse>
 }

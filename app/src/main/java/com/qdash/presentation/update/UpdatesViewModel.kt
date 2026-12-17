@@ -265,7 +265,13 @@ class UpdatesViewModel(
                     }
                 }.onFailure { error ->
                     if (!isBackground) {
-                        _uiState.value = UpdateUiState.Error(error.localizedMessage ?: "حدث خطأ أثناء فحص التحديثات")
+                        val cached = checkForUpdateUseCase.getCachedPendingUpdate()
+                        if (cached != null) {
+                            lastUpdateInfo = cached
+                            _uiState.value = UpdateUiState.UpdateAvailable(cached)
+                        } else {
+                            _uiState.value = UpdateUiState.Error(error.localizedMessage ?: "حدث خطأ أثناء فحص التحديثات")
+                        }
                     }
                 }
             } finally {
@@ -277,7 +283,7 @@ class UpdatesViewModel(
     fun checkForUpdatesThrottled() {
         val current = _uiState.value
         if (isActiveTransferState(current)) return
-        if (current is UpdateUiState.Idle) {
+        if (current is UpdateUiState.Idle || current is UpdateUiState.NoUpdate || current is UpdateUiState.Error) {
             checkForUpdateUseCase.getCachedPendingUpdate()?.let { cached ->
                 lastUpdateInfo = cached
                 _uiState.value = UpdateUiState.UpdateAvailable(cached)

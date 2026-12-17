@@ -34,6 +34,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.logging.HttpLoggingInterceptor
+import retrofit2.HttpException
 import retrofit2.Retrofit
 import retrofit2.converter.moshi.MoshiConverterFactory
 import java.io.File
@@ -91,7 +92,7 @@ class UpdateRepositoryImpl(
         val cached = try {
             updateInfoAdapter.fromJson(json)
         } catch (e: Exception) {
-            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).apply()
+            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).remove(KEY_PENDING_UPDATE_CACHED_AT).apply()
             return null
         } ?: return null
 
@@ -107,23 +108,48 @@ class UpdateRepositoryImpl(
                 remoteIdentity = cached.updateIdentity
             )
         if (!isStillNewer) {
-            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).apply()
+            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).remove(KEY_PENDING_UPDATE_CACHED_AT).apply()
             return null
         }
         return cached.copy(apkSha256 = normalizedSha)
     }
 
+    private fun getCachedPendingUpdateAgeMs(nowMs: Long = System.currentTimeMillis()): Long? {
+        val savedAt = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_PENDING_UPDATE_CACHED_AT, 0L)
+        return if (savedAt in 1L..nowMs) nowMs - savedAt else null
+    }
+
     private fun saveCachedPendingUpdate(info: UpdateInfo?) {
         val prefs = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
         if (info == null || !info.hasUpdate) {
-            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).apply()
+            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).remove(KEY_PENDING_UPDATE_CACHED_AT).apply()
             return
         }
         try {
-            prefs.edit().putString(KEY_PENDING_UPDATE_INFO, updateInfoAdapter.toJson(info)).apply()
+            prefs.edit()
+                .putString(KEY_PENDING_UPDATE_INFO, updateInfoAdapter.toJson(info))
+                .putLong(KEY_PENDING_UPDATE_CACHED_AT, System.currentTimeMillis())
+                .remove(KEY_LATEST_RELEASE_ETAG)
+                .apply()
         } catch (e: Exception) {
             // ignore
         }
+    }
+
+    private fun getStoredNoUpdateEtag(localVersionCode: Int): String? {
+        val stored = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_LATEST_RELEASE_ETAG, null) ?: return null
+        val prefix = "$localVersionCode:"
+        return stored.takeIf { it.startsWith(prefix) }?.removePrefix(prefix)?.takeIf { it.isNotBlank() }
+    }
+
+    private fun saveNoUpdateEtag(localVersionCode: Int, etag: String?) {
+        val cleaned = etag?.trim()?.takeIf { it.isNotBlank() } ?: return
+        context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_LATEST_RELEASE_ETAG, "$localVersionCode:$cleaned")
+            .apply()
     }
 
     init {
@@ -274,6 +300,12 @@ class UpdateRepositoryImpl(
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
+        .addInterceptor { chain ->
+            val req = chain.request().newBuilder()
+                .header("User-Agent", "Qdash-Android/${BuildConfig.VERSION_NAME}")
+                .build()
+            chain.proceed(req)
+        }
         .addInterceptor(HttpLoggingInterceptor().apply {
             level = if (BuildConfig.DEBUG) {
                 HttpLoggingInterceptor.Level.BASIC
@@ -314,10 +346,11 @@ class UpdateRepositoryImpl(
             val format = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US).apply {
                 timeZone = java.util.TimeZone.getTimeZone("UTC")
             }
-            val localBuildTime = BuildConfig.BUILD_TIMESTAMP
             val localVersionName = BuildConfig.VERSION_NAME
             val localVersionCode = BuildConfig.VERSION_CODE
             val localIdentity = BuildConfig.UPDATE_IDENTITY
+            val cachedPending = getCachedPendingUpdate()
+            val cachedAgeMs = if (cachedPending != null) getCachedPendingUpdateAgeMs() else null
 
             val manifestSha = manifest?.let { UpdateIntegrityHelper.normalizeSha256(it.apkSha256) }
             if (manifest != null && manifestSha != null) {
@@ -345,22 +378,44 @@ class UpdateRepositoryImpl(
                     releaseNotes = manifest.releaseNotes
                 )
                 if (hasUpdate) {
-                    saveCachedPendingUpdate(updateInfo)
-                    onStep(CheckingStep.Success(updateInfo))
-                    return@withContext Result.success(updateInfo)
+                    val preferred = pickPreferredUpdate(updateInfo, cachedPending)
+                    if (preferred != cachedPending) saveCachedPendingUpdate(preferred)
+                    onStep(CheckingStep.Success(preferred))
+                    return@withContext Result.success(preferred)
                 }
 
                 // raw.githubusercontent.com caches up to 5 minutes (max-age=300) and ignores query
-                // params on Fastly edge nodes. Cross-check the instant GitHub Releases API before
-                // declaring "no update" so users see newly published releases right away.
-                val fresherRelease = runCatching {
-                    val latest = client.fetchLatestRelease()
-                    buildReleaseUpdateInfo(latest, format, localVersionCode, localVersionName, localIdentity)
-                }.getOrNull()
-                if (fresherRelease != null && fresherRelease.hasUpdate && fresherRelease.apkSha256.isNotBlank()) {
-                    saveCachedPendingUpdate(fresherRelease)
-                    onStep(CheckingStep.Success(fresherRelease))
-                    return@withContext Result.success(fresherRelease)
+                // params on Fastly edge nodes. Cross-check GitHub Releases API (with conditional
+                // ETag so 304 responses do not consume the 60 req/hr/IP unauthenticated quota)
+                // before declaring "no update", and never wipe a cached update on API failure.
+                val ifNoneMatch = if (cachedPending == null) getStoredNoUpdateEtag(localVersionCode) else null
+                var releaseConfirmedNoUpdate = false
+                val releaseResponse = runCatching { client.fetchLatestRelease(ifNoneMatch) }.getOrNull()
+                if (releaseResponse != null) {
+                    when {
+                        releaseResponse.code() == 304 -> releaseConfirmedNoUpdate = true
+                        releaseResponse.isSuccessful -> {
+                            val parsed = releaseResponse.body()?.let {
+                                buildReleaseUpdateInfo(it, format, localVersionCode, localVersionName, localIdentity)
+                            }
+                            if (parsed != null && parsed.hasUpdate && parsed.apkSha256.isNotBlank()) {
+                                val preferred = pickPreferredUpdate(parsed, cachedPending)
+                                if (preferred != cachedPending) saveCachedPendingUpdate(preferred)
+                                onStep(CheckingStep.Success(preferred))
+                                return@withContext Result.success(preferred)
+                            }
+                            if (parsed != null && !parsed.hasUpdate) {
+                                saveNoUpdateEtag(localVersionCode, releaseResponse.headers()["ETag"])
+                                releaseConfirmedNoUpdate = true
+                            }
+                        }
+                    }
+                }
+
+                if (shouldRetainCachedOnNoUpdate(cachedPending, cachedAgeMs, releaseConfirmedNoUpdate)) {
+                    val retained = cachedPending!!
+                    onStep(CheckingStep.Success(retained))
+                    return@withContext Result.success(retained)
                 }
 
                 saveCachedPendingUpdate(null)
@@ -372,7 +427,12 @@ class UpdateRepositoryImpl(
 
             // 2. Fallback to GitHub Releases API if update.json doesn't exist, fails, or lacks valid SHA-256
             onStep(CheckingStep.FetchingReleaseFallback)
-            val latestRelease = client.fetchLatestRelease()
+            val fallbackResponse = client.fetchLatestRelease(ifNoneMatch = null)
+            if (!fallbackResponse.isSuccessful) {
+                throw HttpException(fallbackResponse)
+            }
+            val latestRelease = fallbackResponse.body()
+                ?: throw Exception("استجابة فارغة من خادم إصدارات GitHub.")
             onStep(CheckingStep.ComparingVersions)
             delay(400)
 
@@ -390,7 +450,20 @@ class UpdateRepositoryImpl(
                 return@withContext Result.failure(Exception(errMsg))
             }
 
-            saveCachedPendingUpdate(if (updateInfo.hasUpdate) updateInfo else null)
+            if (updateInfo.hasUpdate) {
+                val preferred = pickPreferredUpdate(updateInfo, cachedPending)
+                if (preferred != cachedPending) saveCachedPendingUpdate(preferred)
+                onStep(CheckingStep.Success(preferred))
+                return@withContext Result.success(preferred)
+            }
+
+            saveNoUpdateEtag(localVersionCode, fallbackResponse.headers()["ETag"])
+            if (shouldRetainCachedOnNoUpdate(cachedPending, cachedAgeMs, releaseConfirmedNoUpdate = true)) {
+                val retained = cachedPending!!
+                onStep(CheckingStep.Success(retained))
+                return@withContext Result.success(retained)
+            }
+            saveCachedPendingUpdate(null)
             onStep(CheckingStep.Success(updateInfo))
             Result.success(updateInfo)
         } catch (e: Exception) {
@@ -590,5 +663,35 @@ class UpdateRepositoryImpl(
         internal const val UPDATE_PREFS_NAME = "update_download_prefs"
         private const val KEY_ACTIVE_UPDATE_INFO = "active_update_info"
         internal const val KEY_PENDING_UPDATE_INFO = "pending_update_info"
+        private const val KEY_PENDING_UPDATE_CACHED_AT = "pending_update_cached_at"
+        private const val KEY_LATEST_RELEASE_ETAG = "latest_release_etag"
+        internal const val CDN_PROPAGATION_GRACE_MS = 10 * 60 * 1000L
+
+        internal fun pickPreferredUpdate(candidate: UpdateInfo, cached: UpdateInfo?): UpdateInfo {
+            if (cached == null || !cached.hasUpdate) return candidate
+            val cachedStrictlyNewer = cached.versionCode > candidate.versionCode ||
+                UpdateIntegrityHelper.isVersionNewer(candidate.versionName, cached.versionName)
+            if (cachedStrictlyNewer) return cached
+            val candidateStrictlyNewer = candidate.versionCode > cached.versionCode ||
+                UpdateIntegrityHelper.isVersionNewer(cached.versionName, candidate.versionName)
+            if (candidateStrictlyNewer) return candidate
+            val cachedSeq = cached.updateIdentity in 1L..999_999_999L
+            val candidateSeq = candidate.updateIdentity in 1L..999_999_999L
+            return if (cachedSeq && (!candidateSeq || cached.updateIdentity > candidate.updateIdentity)) {
+                cached
+            } else {
+                candidate
+            }
+        }
+
+        internal fun shouldRetainCachedOnNoUpdate(
+            cached: UpdateInfo?,
+            cachedAgeMs: Long?,
+            releaseConfirmedNoUpdate: Boolean
+        ): Boolean {
+            if (cached == null || !cached.hasUpdate) return false
+            if (!releaseConfirmedNoUpdate) return true
+            return cachedAgeMs != null && cachedAgeMs < CDN_PROPAGATION_GRACE_MS
+        }
     }
 }

@@ -175,4 +175,28 @@ class UpdatesViewModelTest {
         advanceUntilIdle()
         assertEquals(2, repo.checkCount)
     }
+
+    @Test
+    fun throttledCheck_hydratesCachedUpdateFromNoUpdateAndError_andManualFailureKeepsCache() = runTest {
+        val repo = FakeUpdateRepository(nextResult = Result.success(newerUpdate().copy(hasUpdate = false)))
+        val vm = buildViewModel(repo)
+        advanceUntilIdle()
+
+        vm.checkForUpdates(isBackground = false)
+        advanceUntilIdle()
+        assertTrue(vm.uiState.value is UpdateUiState.NoUpdate)
+
+        val discovered = newerUpdate()
+        repo.cached = discovered
+        // Even within the 5-minute throttle window, resuming hydrates the cached worker discovery
+        vm.checkForUpdatesThrottled()
+        advanceUntilIdle()
+        assertEquals(UpdateUiState.UpdateAvailable(discovered), vm.uiState.value)
+
+        // Manual check failing offline keeps the cached UpdateAvailable instead of hiding it behind Error
+        repo.nextResult = Result.failure(RuntimeException("offline"))
+        vm.checkForUpdates(isBackground = false)
+        advanceUntilIdle()
+        assertEquals(UpdateUiState.UpdateAvailable(discovered), vm.uiState.value)
+    }
 }

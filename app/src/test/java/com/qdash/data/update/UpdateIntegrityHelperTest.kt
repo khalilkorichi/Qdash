@@ -1,5 +1,6 @@
 package com.qdash.data.update
 
+import com.qdash.domain.model.UpdateInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -118,5 +119,25 @@ class UpdateIntegrityHelperTest {
                 124, "1.0.0.124", 225L, 124, "1.0.0.124", 226L, allowSameVersionIdentity = false
             )
         )
+        assertTrue(UpdateIntegrityHelper.isUpdateNewer(125, "1.0.0.125", 226L, 126, "1.0.0.126", 227L))
+        assertFalse(UpdateIntegrityHelper.isUpdateNewer(126, "1.0.0.126", 227L, 126, "1.0.0.126", 227L))
+        assertFalse(UpdateIntegrityHelper.isUpdateNewer(126, "1.0.0.126", 227L, 126, "1.0.0.126", 1_797_480_000_000L))
+    }
+
+    @Test
+    fun repositoryCachePolicy_preventsDowngradeAndRetainsOnApiFailureOrGraceWindow() {
+        val v125 = UpdateInfo(true, 125, "1.0.0.125", 226L, "https://example.com/125.apk", 100L, validHashA, false, "125")
+        val v126Fallback = UpdateInfo(true, 126, "1.0.0.126", 1_797_480_000_000L, "https://example.com/126-gh.apk", 100L, validHashB, false, "raw")
+        val v126Manifest = UpdateInfo(true, 126, "1.0.0.126", 227L, "https://example.com/126.apk", 100L, validHashB, false, "arabic")
+
+        assertEquals(v126Manifest, UpdateRepositoryImpl.pickPreferredUpdate(v125, v126Manifest))
+        assertEquals(v126Manifest, UpdateRepositoryImpl.pickPreferredUpdate(v126Manifest, v125))
+        assertEquals(v126Manifest, UpdateRepositoryImpl.pickPreferredUpdate(v126Manifest, v126Fallback))
+        assertEquals(v126Manifest, UpdateRepositoryImpl.pickPreferredUpdate(v126Fallback, v126Manifest))
+
+        assertTrue(UpdateRepositoryImpl.shouldRetainCachedOnNoUpdate(v126Manifest, cachedAgeMs = 99_999_999L, releaseConfirmedNoUpdate = false))
+        assertTrue(UpdateRepositoryImpl.shouldRetainCachedOnNoUpdate(v126Manifest, cachedAgeMs = 60_000L, releaseConfirmedNoUpdate = true))
+        assertFalse(UpdateRepositoryImpl.shouldRetainCachedOnNoUpdate(v126Manifest, cachedAgeMs = UpdateRepositoryImpl.CDN_PROPAGATION_GRACE_MS, releaseConfirmedNoUpdate = true))
+        assertFalse(UpdateRepositoryImpl.shouldRetainCachedOnNoUpdate(null, cachedAgeMs = 1_000L, releaseConfirmedNoUpdate = false))
     }
 }
