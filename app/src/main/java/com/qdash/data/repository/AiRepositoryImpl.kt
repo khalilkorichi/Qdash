@@ -86,8 +86,7 @@ class AiRepositoryImpl(
             buildConfigGeminiKey = geminiApiKey,
             buildConfigOpenRouterKey = openRouterApiKey,
             buildConfigNvidiaKey = nvidiaApiKey,
-            preferencesManager = preferencesManager,
-            allowBuiltInFallback = !isTesting
+            preferencesManager = preferencesManager
         )
     }
 
