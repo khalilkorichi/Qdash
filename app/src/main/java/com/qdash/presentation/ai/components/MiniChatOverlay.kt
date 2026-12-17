@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.sp
 import com.qdash.domain.ai.AiKeySource
 import com.qdash.domain.ai.AiProviderStatus
 import com.qdash.domain.ai.AiProviderType
+import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.Transaction
@@ -149,6 +150,7 @@ fun MiniChatOverlay(
     voiceName: String = "Kore",
     voiceSpeed: Float = 1.0f,
     preferCloudHdTts: Boolean = true,
+    readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
     currentSessionTitle: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -167,7 +169,8 @@ fun MiniChatOverlay(
         speakingMessageId = speakingMessageId,
         onSpeakingIdChange = { speakingMessageId = it },
         onSynthesize = onSynthesizeSpeech,
-        onSynthesizeStream = onSynthesizeSpeechStream
+        onSynthesizeStream = onSynthesizeSpeechStream,
+        readingMode = readingMode
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { inputTextFlow.value },

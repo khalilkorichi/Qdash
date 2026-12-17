@@ -62,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.model.AiChatMessage
 import com.qdash.domain.model.ChatSender
 import com.qdash.presentation.ai.BotAvatar
@@ -134,7 +135,8 @@ fun CardAiChatSheet(
         speakingMessageId = speakingMessageId,
         onSpeakingIdChange = { speakingMessageId = it },
         onSynthesize = { spoken, voice -> viewModel.synthesizeSpeech(spoken, voice) },
-        onSynthesizeStream = viewModel::synthesizeSpeechStream
+        onSynthesizeStream = viewModel::synthesizeSpeechStream,
+        readingMode = if (viewModel.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { viewModel.inputText.value },

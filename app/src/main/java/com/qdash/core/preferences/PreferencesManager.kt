@@ -376,6 +376,10 @@ class PreferencesManager(context: Context) {
         get() = mainPrefs.getBoolean("voice_prefer_cloud_stt", false)
         set(value) = mainPrefs.edit().putBoolean("voice_prefer_cloud_stt", value).apply()
 
+    var voiceSmartReader: Boolean
+        get() = mainPrefs.getBoolean("voice_smart_reader", true)
+        set(value) = mainPrefs.edit().putBoolean("voice_smart_reader", value).apply()
+
     var notificationPermissionHandled: Boolean
         get() = mainPrefs.getBoolean("notification_permission_handled", false)
         set(value) = mainPrefs.edit().putBoolean("notification_permission_handled", value).apply()

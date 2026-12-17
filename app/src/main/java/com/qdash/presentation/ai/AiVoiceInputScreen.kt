@@ -331,11 +331,13 @@ fun AiVoiceInputScreen(
                 autoContinue = uiState.voiceAutoContinue,
                 preferCloudHd = uiState.voicePreferCloudHd,
                 preferCloudStt = uiState.voicePreferCloudStt,
+                smartReader = uiState.voiceSmartReader,
                 onSelectVoice = viewModel::setVoiceName,
                 onSelectSpeed = viewModel::setVoiceSpeed,
                 onToggleAutoContinue = viewModel::setVoiceAutoContinue,
                 onTogglePreferCloudHd = viewModel::setVoicePreferCloudHd,
                 onTogglePreferCloudStt = viewModel::setVoicePreferCloudStt,
+                onToggleSmartReader = viewModel::setVoiceSmartReader,
                 onDismiss = { showSettings = false }
             )
         }

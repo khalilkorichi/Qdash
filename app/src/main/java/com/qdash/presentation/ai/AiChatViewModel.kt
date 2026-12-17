@@ -135,7 +135,8 @@ class AiChatViewModel(
                 voiceName = preferencesManager.voiceName,
                 voiceSpeed = preferencesManager.voiceSpeed,
                 voicePreferCloudHd = preferencesManager.voicePreferCloudHd,
-                voicePreferCloudStt = preferencesManager.voicePreferCloudStt
+                voicePreferCloudStt = preferencesManager.voicePreferCloudStt,
+                voiceSmartReader = preferencesManager.voiceSmartReader
             )
         }
 

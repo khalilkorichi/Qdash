@@ -117,7 +117,7 @@ class AiRepositoryImpl(
      */
     private val failedAuthFingerprints = ConcurrentHashMap<AiProviderType, String>()
     private val degradedModelsUntil = ConcurrentHashMap<String, Long>()
-    private val ttsCache = TtsAudioLruCache(maxEntries = 16, maxTotalBytes = 4 * 1024 * 1024)
+    private val ttsCache = TtsAudioLruCache(maxEntries = 32, maxTotalBytes = 6 * 1024 * 1024)
     private val keywordMatcher = KeywordMatcher()
 
     override fun warmUp(modelId: String?) {
@@ -604,10 +604,11 @@ class AiRepositoryImpl(
             )
         }
         var lastErr: Exception? = null
-        for (modelId in TTS_MODEL_ORDER) {
+        for (modelId in orderedTtsModels()) {
             try {
                 val audio = geminiClient.synthesizeSpeech(apiKey, modelId, cleanText, voiceName)
                 failedAuthFingerprints.remove(AiProviderType.GEMINI)
+                degradedModelsUntil.remove("TTS:$modelId")
                 ttsCache.put(cacheKey, audio)
                 return Result.success(audio)
             } catch (e: CancellationException) {
@@ -615,6 +616,9 @@ class AiRepositoryImpl(
             } catch (e: AiFailureException.AuthFailure) {
                 failedAuthFingerprints[AiProviderType.GEMINI] = keyFingerprint(apiKey)
                 return Result.failure(e)
+            } catch (e: AiFailureException.RateLimitFailure) {
+                degradedModelsUntil["TTS:$modelId"] = System.currentTimeMillis() + DEGRADED_COOLDOWN_MS
+                lastErr = e
             } catch (e: Exception) {
                 lastErr = e
             }
@@ -645,7 +649,7 @@ class AiRepositoryImpl(
             )
         }
         var lastErr: Exception? = null
-        for (modelId in TTS_MODEL_ORDER) {
+        for (modelId in orderedTtsModels()) {
             var emittedAny = false
             val capture = ByteArrayOutputStream(32 * 1024)
             var canCache = true
@@ -671,6 +675,7 @@ class AiRepositoryImpl(
                     onAudioChunk(bytes, mime)
                 }
                 failedAuthFingerprints.remove(AiProviderType.GEMINI)
+                degradedModelsUntil.remove("TTS:$modelId")
                 if (canCache && capture.size() > 0) {
                     val raw = capture.toByteArray()
                     val cached = if (allPcm) {
@@ -686,6 +691,10 @@ class AiRepositoryImpl(
             } catch (e: AiFailureException.AuthFailure) {
                 failedAuthFingerprints[AiProviderType.GEMINI] = keyFingerprint(apiKey)
                 return Result.failure(e)
+            } catch (e: AiFailureException.RateLimitFailure) {
+                degradedModelsUntil["TTS:$modelId"] = System.currentTimeMillis() + DEGRADED_COOLDOWN_MS
+                if (emittedAny) return Result.success(Unit)
+                lastErr = e
             } catch (e: Exception) {
                 if (emittedAny) return Result.success(Unit)
                 lastErr = e
@@ -920,6 +929,15 @@ class AiRepositoryImpl(
     private fun keyFingerprint(key: String): String = "${key.length}:${key.hashCode()}"
 
     private fun degradedKey(model: AiModelInfo): String = "${model.provider.name}:${model.apiModelId}"
+
+    private fun orderedTtsModels(): List<String> {
+        val now = System.currentTimeMillis()
+        val (healthy, degraded) = TTS_MODEL_ORDER.partition { id ->
+            val until = degradedModelsUntil["TTS:$id"]
+            until == null || now >= until
+        }
+        return if (healthy.isNotEmpty()) healthy + degraded else TTS_MODEL_ORDER
+    }
 
     private fun providerOrigin(provider: AiProviderType): String? = when (provider) {
         AiProviderType.GEMINI -> GEMINI_ORIGIN

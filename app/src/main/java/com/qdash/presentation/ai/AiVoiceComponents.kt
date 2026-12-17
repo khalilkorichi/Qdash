@@ -796,11 +796,13 @@ internal fun VoiceSettingsSheet(
     autoContinue: Boolean,
     preferCloudHd: Boolean,
     preferCloudStt: Boolean,
+    smartReader: Boolean = true,
     onSelectVoice: (String) -> Unit,
     onSelectSpeed: (Float) -> Unit,
     onToggleAutoContinue: (Boolean) -> Unit,
     onTogglePreferCloudHd: (Boolean) -> Unit,
     onTogglePreferCloudStt: (Boolean) -> Unit,
+    onToggleSmartReader: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     AppBottomSheet(
@@ -924,6 +926,12 @@ internal fun VoiceSettingsSheet(
             HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                VoiceSettingToggleRow(
+                    title = "قراءة مركّزة بدون عناوين",
+                    subtitle = "يقرأ الإجابة المباشرة والنصائح فقط، دون العناوين والجداول والتفاصيل الجانبية",
+                    checked = smartReader,
+                    onCheckedChange = onToggleSmartReader
+                )
                 VoiceSettingToggleRow(
                     title = "الاستمرار التلقائي في المحادثة",
                     subtitle = "يستمع لك مجدداً تلقائياً بعد انتهاء الرد الصوتي",

@@ -12,6 +12,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.ai.AiSpeechTextFormatter
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
@@ -342,6 +343,7 @@ internal class AiVoiceSessionController(
         viewModel.stopGenerating()
         val gen = ++generation
         val prefs = viewModel.uiState.value
+        val readingMode = if (prefs.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL
         val shouldSpeak = !prefs.isVoiceMuted && prefs.voiceMode == AiVoiceMode.CONVERSATION
         val bufferLock = Any()
         var latestReplyText = ""
@@ -356,6 +358,7 @@ internal class AiVoiceSessionController(
                 voiceName = prefs.voiceName,
                 speed = prefs.voiceSpeed,
                 preferCloudHd = prefs.voicePreferCloudHd,
+                readingMode = readingMode,
                 synthesizeCloudStream = { spoken, voice, onChunk ->
                     viewModel.synthesizeVoiceReplyStream(spoken, voice, onChunk)
                 },
@@ -402,8 +405,11 @@ internal class AiVoiceSessionController(
                     if (ready.isNotEmpty()) isFirstSentence = false
                 }
                 if (toEnqueue.isNotEmpty()) {
-                    toEnqueue.forEach(streamSession::enqueue)
-                    if (!playbackStarted && viewModel.voiceState.value is AiVoiceState.Thinking) {
+                    var queuedAny = false
+                    for (sentence in toEnqueue) {
+                        if (streamSession.enqueue(sentence)) queuedAny = true
+                    }
+                    if (queuedAny && !playbackStarted && viewModel.voiceState.value is AiVoiceState.Thinking) {
                         viewModel.setVoiceSpeaking(latestReplyText, isSynthesizing = true)
                     }
                 }
@@ -430,8 +436,14 @@ internal class AiVoiceSessionController(
                 }
                 if (tailToFlush.isNotEmpty()) {
                     streamSession.enqueue(tailToFlush)
-                } else if (!streamSession.hasEnqueuedAny && reply.isNotBlank()) {
-                    streamSession.enqueue(reply)
+                }
+                if (!streamSession.hasEnqueuedAny && reply.isNotBlank()) {
+                    val fallbackSpoken = AiSpeechTextFormatter.toSpokenArabic(
+                        markdown = reply,
+                        mode = readingMode,
+                        fallbackToRawIfEmpty = true
+                    )
+                    streamSession.enqueuePreformatted(fallbackSpoken)
                 }
                 streamSession.finishInput()
                 viewModel.setVoiceSpeaking(reply, isSynthesizing = !playbackStarted)
@@ -460,6 +472,7 @@ internal class AiVoiceSessionController(
 
     private fun speakReply(reply: String, gen: Long, allowAutoContinue: Boolean) {
         val prefs = viewModel.uiState.value
+        val readingMode = if (prefs.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL
         viewModel.setVoiceSpeaking(replyText = reply, isSynthesizing = prefs.voicePreferCloudHd)
         speakJob?.cancel()
         speakJob = scope.launch {
@@ -469,6 +482,7 @@ internal class AiVoiceSessionController(
                     voiceName = prefs.voiceName,
                     speed = prefs.voiceSpeed,
                     preferCloudHd = prefs.voicePreferCloudHd,
+                    readingMode = readingMode,
                     synthesizeCloudStream = { spoken, voice, onChunk ->
                         viewModel.synthesizeVoiceReplyStream(spoken, voice, onChunk)
                     },

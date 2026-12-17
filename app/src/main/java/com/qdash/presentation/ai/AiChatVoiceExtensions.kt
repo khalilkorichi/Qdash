@@ -144,6 +144,11 @@ fun AiChatViewModel.setVoicePreferCloudStt(prefer: Boolean) {
     _uiState.update { it.copy(voicePreferCloudStt = prefer) }
 }
 
+fun AiChatViewModel.setVoiceSmartReader(enabled: Boolean) {
+    preferencesManager.voiceSmartReader = enabled
+    _uiState.update { it.copy(voiceSmartReader = enabled) }
+}
+
 fun AiChatViewModel.toggleVoiceMuted() {
     _uiState.update { it.copy(isVoiceMuted = !it.isVoiceMuted) }
 }

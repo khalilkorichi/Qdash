@@ -3,6 +3,7 @@ package com.qdash.presentation.ai
 import com.qdash.domain.ai.AiChatSessionSummary
 import com.qdash.domain.ai.AiSessionGrouper
 import com.qdash.domain.ai.AiSessionTimeGroup
+import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.ai.AiSpeechTextFormatter
 import com.qdash.domain.ai.AiVoiceOption
 import org.junit.Assert.assertEquals
@@ -109,5 +110,104 @@ class AiVoiceAndSessionTest {
         assertEquals(AiVoiceOption.CHARON, AiVoiceOption.fromApiName("Charon"))
         assertEquals(AiVoiceOption.KORE, AiVoiceOption.fromApiName("unknown"))
         assertEquals(AiVoiceOption.KORE, AiVoiceOption.fromApiName(null))
+    }
+
+    @Test
+    fun speechTextFormatter_focusedMode_stripsHeadingsDatesAndTipLabels() {
+        val reply = """
+            ### مصاريف هذا الشهر
+
+            لم تقم بأي مصاريف مسجلة خلال هذا الشهر (ديسمبر 2026). إجمالي المصاريف هو **0.0 دج**.
+
+            > **نصيحة:** يمكنك البدء بتسجيل مصاريفك اليومية (مثل القهوة أو النقل) لنساعدك بدقة!
+        """.trimIndent()
+        val spoken = AiSpeechTextFormatter.toSpokenArabic(reply)
+
+        assertFalse("Heading should be skipped: $spoken", spoken.contains("مصاريف هذا الشهر"))
+        assertFalse("Date-only paren should be skipped: $spoken", spoken.contains("ديسمبر 2026"))
+        assertFalse("Trailing .0 should be stripped: $spoken", spoken.contains("0.0"))
+        assertFalse("Robotic tip label should be stripped: $spoken", spoken.contains("نصيحة:"))
+        assertFalse("Double periods should be collapsed: $spoken", spoken.contains(".."))
+        assertTrue(spoken.contains("لم تقم بأي مصاريف مسجلة خلال هذا الشهر"))
+        assertTrue(spoken.contains("0 دينار جزائري"))
+        assertTrue(spoken.contains("يمكنك البدء بتسجيل مصاريفك اليومية"))
+    }
+
+    @Test
+    fun speechTextFormatter_focusedMode_deduplicatesCurrencyAndStripsCardMetaAndTables() {
+        val reply = """
+            ### 📊 تحليل بطاقة: توزيع المصاريف حسب الفئة
+            - عنوان البطاقة: توزيع المصاريف
+            - الفترة المغطاة: 2026-12-01 إلى 2026-12-17
+            - **المعرّف:** 42
+            - **النوع:** EXPENSE
+
+            يبلغ رصيدك الحالي **0 دج** (0.0 DZD)، ومعك **100 EUR** (24,500 DZD) في حسابك (ID: 5) [افتراضي].
+
+            | الفئة | المبلغ |
+            |---|---|
+            | طعام | 12,500 دج |
+            | نقل | 5,000 دج |
+
+            **3 نصائح عملية:**
+            1. **حدد سقفاً للبقالة:** خصص 3,000.00 دج أسبوعياً.
+            2. **راجع اشتراكاتك:** ألغِ أي خدمة غير مستخدمة.
+
+            > **تنبيه:** حافظ على رصيد احتياطي!
+        """.trimIndent()
+
+        val focused = AiSpeechTextFormatter.toSpokenArabic(reply, mode = AiSpeechReadingMode.FOCUSED)
+        assertFalse(focused.contains("تحليل بطاقة"))
+        assertFalse(focused.contains("عنوان البطاقة"))
+        assertFalse(focused.contains("الفترة المغطاة"))
+        assertFalse(focused.contains("42"))
+        assertFalse(focused.contains("EXPENSE"))
+        assertFalse(focused.contains("ID"))
+        assertFalse(focused.contains("افتراضي"))
+        assertFalse(focused.contains("12,500")) // table row skipped in focused mode
+        assertFalse(focused.contains("3 نصائح عملية"))
+        assertFalse(focused.contains("3,000.00"))
+        // Duplicate 0 DZD collapses to a single mention, while 100 EUR (24,500 DZD) stays both
+        assertEquals(1, Regex("(?<![\\d,])0 دينار جزائري").findAll(focused).count())
+        assertFalse(focused.contains("0 دينار جزائري، 0 دينار جزائري"))
+        assertTrue(focused.contains("100 يورو"))
+        assertTrue(focused.contains("24,500 دينار جزائري"))
+        assertTrue(focused.contains("حدد سقفاً للبقالة")) // Arabic tanween preserved (not split!)
+        assertTrue(focused.contains("3,000 دينار جزائري"))
+        assertTrue(focused.contains("راجع اشتراكاتك"))
+        assertTrue(focused.contains("تنبيه، حافظ على رصيد احتياطي!"))
+
+        // FULL mode retains heading & table cells
+        val full = AiSpeechTextFormatter.toSpokenArabic(reply, mode = AiSpeechReadingMode.FULL)
+        assertTrue(full.contains("تحليل بطاقة"))
+        assertTrue(full.contains("12,500 دينار جزائري"))
+    }
+
+    @Test
+    fun speechTextFormatter_preservesArabicDiacritics_longReplies_andHeadingOnlyFallback() {
+        val withDiacritics = "مرحباً بك في قداشّ، سجّل مصاريفك حالياً بمبلغ 12.50 دج."
+        val spoken = AiSpeechTextFormatter.toSpokenArabic(withDiacritics)
+        assertTrue(spoken.contains("مرحباً"))
+        assertTrue(spoken.contains("قداشّ"))
+        assertTrue(spoken.contains("سجّل"))
+        assertTrue(spoken.contains("حالياً"))
+        assertTrue(spoken.contains("12.50 دينار جزائري"))
+
+        // Long reply (> 1,200 chars) is NOT truncated at 850 chars so ending tips are still read
+        val body = (1..20).joinToString("\n") { i -> "التوصية رقم $i هي متابعة مصاريفك اليومية بدقة وتقليل النفقات غير الضرورية." }
+        val longReply = "### ملخص\n$body\n> **نصيحة:** لا تنسَ الادخار نهاية الشهر!"
+        val longSpoken = AiSpeechTextFormatter.toSpokenArabic(longReply)
+        assertTrue("Long reply should exceed 1200 chars: ${longSpoken.length}", longSpoken.length > 1_200)
+        assertTrue("Ending tip must be preserved", longSpoken.contains("لا تنسَ الادخار نهاية الشهر!"))
+
+        // Heading-only reply falls back when fallbackToRawIfEmpty=true, returns blank for incremental streaming chunks
+        assertEquals(
+            "تم تسجيل المعاملة بنجاح.",
+            AiSpeechTextFormatter.toSpokenArabic("### ✅ تم تسجيل المعاملة بنجاح", fallbackToRawIfEmpty = true)
+        )
+        assertEquals(
+            "",
+            AiSpeechTextFormatter.toSpokenArabic("### ✅ تم تسجيل المعاملة بنجاح", fallbackToRawIfEmpty = false)
+        )
     }
 }

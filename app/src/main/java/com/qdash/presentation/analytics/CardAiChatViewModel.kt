@@ -282,6 +282,7 @@ class CardAiChatViewModel(
     val voiceSpeed: Float get() = preferencesManager?.voiceSpeed ?: 1.0f
     val voicePreferCloudHd: Boolean get() = preferencesManager?.voicePreferCloudHd ?: true
     val voicePreferCloudStt: Boolean get() = preferencesManager?.voicePreferCloudStt ?: false
+    val voiceSmartReader: Boolean get() = preferencesManager?.voiceSmartReader ?: true
 
     suspend fun transcribeAudio(audioBase64: String): Result<String> =
         aiRepository.transcribeAudio(audioBase64, "audio/mp4")

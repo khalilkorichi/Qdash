@@ -89,6 +89,7 @@ data class AiChatUiState(
     val voiceSpeed: Float = 1.0f,
     val voicePreferCloudHd: Boolean = true,
     val voicePreferCloudStt: Boolean = false,
+    val voiceSmartReader: Boolean = true,
     val isVoiceMuted: Boolean = false,
     val speakingMessageId: String? = null,
     val lastVoiceReply: String = "",

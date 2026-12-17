@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.presentation.ai.components.AiChatDialogs
 import com.qdash.presentation.ai.components.AiModelPickerChip
@@ -141,7 +142,8 @@ fun AiChatScreen(
         speakingMessageId = uiState.speakingMessageId,
         onSpeakingIdChange = viewModel::setSpeakingMessageId,
         onSynthesize = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) },
-        onSynthesizeStream = viewModel::synthesizeVoiceReplyStream
+        onSynthesizeStream = viewModel::synthesizeVoiceReplyStream,
+        readingMode = if (uiState.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { viewModel.inputText.value },

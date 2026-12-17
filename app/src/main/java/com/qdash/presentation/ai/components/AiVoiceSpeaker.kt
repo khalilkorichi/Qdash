@@ -13,6 +13,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.ai.AiSpeechTextFormatter
 import com.qdash.domain.repository.AiSynthesizedAudio
 import kotlinx.coroutines.CancellationException
@@ -76,6 +77,7 @@ class AiVoiceSpeaker(private val context: Context) {
         voiceName: String = "Kore",
         speed: Float = 1.0f,
         preferCloudHd: Boolean = true,
+        readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
         synthesizeCloudStream: CloudTtsStreamer? = null,
         synthesizeCloud: (suspend (String, String) -> Result<AiSynthesizedAudio>)? = null,
         onSynthesizing: () -> Unit = {},
@@ -83,8 +85,15 @@ class AiVoiceSpeaker(private val context: Context) {
         onInfo: (String?) -> Unit = {}
     ): Boolean {
         stop()
-        val spoken = AiSpeechTextFormatter.toSpokenArabic(rawText)
+        val spoken = AiSpeechTextFormatter.toSpokenArabic(rawText, mode = readingMode, fallbackToRawIfEmpty = true)
         if (spoken.isBlank()) return false
+
+        val chunks = AiSpeechTextFormatter.splitForStreaming(
+            spokenText = spoken,
+            firstChunkMaxChars = FIRST_CLOUD_CHUNK_CHARS,
+            nextChunkMaxChars = NEXT_CLOUD_CHUNK_CHARS
+        )
+        if (chunks.isEmpty()) return false
 
         val token = playbackToken.incrementAndGet()
         val startedFlag = AtomicBoolean(false)
@@ -95,44 +104,51 @@ class AiVoiceSpeaker(private val context: Context) {
         }
         requestAudioFocus()
         try {
-            if (preferCloudHd && synthesizeCloudStream != null) {
-                postMain(onSynthesizing)
-                val streamed = streamSingleUtterance(
-                    spoken = spoken,
-                    voiceName = voiceName,
-                    speed = speed,
-                    token = token,
-                    synthesizeCloudStream = synthesizeCloudStream,
-                    onPlaybackStarted = notifyStarted
-                )
-                if (streamed) {
-                    drainAudioTrack(token)
-                    return true
-                }
-            }
+            var cloudDisabled = !preferCloudHd
+            var spokeAny = false
+            var fallbackNoticeShown = false
+            val hasCloudProvider = preferCloudHd && (synthesizeCloudStream != null || synthesizeCloud != null)
+            if (hasCloudProvider) postMain(onSynthesizing)
 
-            if (preferCloudHd && synthesizeCloud != null && !startedFlag.get()) {
-                postMain(onSynthesizing)
-                val audio = synthesizeCloud(spoken, voiceName).getOrNull()
-                if (audio != null && audio.bytes.isNotEmpty() && playbackToken.get() == token) {
-                    val played = playSingleAudio(audio, speed, token, notifyStarted)
-                    if (played) {
-                        drainAudioTrack(token)
-                        return true
+            for (chunk in chunks) {
+                if (playbackToken.get() != token) break
+                var playedChunk = false
+                if (!cloudDisabled && synthesizeCloudStream != null) {
+                    playedChunk = streamSingleUtterance(
+                        spoken = chunk,
+                        voiceName = voiceName,
+                        speed = speed,
+                        token = token,
+                        synthesizeCloudStream = synthesizeCloudStream,
+                        onPlaybackStarted = notifyStarted
+                    )
+                } else if (!cloudDisabled && synthesizeCloud != null && playbackToken.get() == token) {
+                    val audio = synthesizeCloud(chunk, voiceName).getOrNull()
+                    if (audio != null && audio.bytes.isNotEmpty() && playbackToken.get() == token) {
+                        playedChunk = playSingleAudio(audio, speed, token, notifyStarted)
                     }
                 }
+                if (!playedChunk && playbackToken.get() == token) {
+                    cloudDisabled = true
+                    drainAudioTrack(token)
+                    cleanupAudioTrack()
+                    playedChunk = speakWithDeviceTts(chunk, speed, notifyStarted)
+                    if (playedChunk && hasCloudProvider && !fallbackNoticeShown) {
+                        fallbackNoticeShown = true
+                        postMain { onInfo("تم استخدام صوت الجهاز تلقائياً.") }
+                    }
+                }
+                if (playedChunk) spokeAny = true
             }
 
-            if (playbackToken.get() != token) return false
-            val nativePlayed = speakWithDeviceTts(spoken, speed, notifyStarted)
-            if (nativePlayed) {
-                if (preferCloudHd && (synthesizeCloudStream != null || synthesizeCloud != null)) {
-                    postMain { onInfo("تم استخدام صوت الجهاز تلقائياً.") }
-                }
+            if (spokeAny) {
+                if (playbackToken.get() == token) drainAudioTrack(token)
                 return true
             }
 
-            postMain { onInfo("تعذّر تشغيل الصوت حالياً — تم عرض الرد نصياً.") }
+            if (playbackToken.get() == token) {
+                postMain { onInfo("تعذّر تشغيل الصوت حالياً — تم عرض الرد نصياً.") }
+            }
             return false
         } catch (e: CancellationException) {
             stop()
@@ -154,6 +170,7 @@ class AiVoiceSpeaker(private val context: Context) {
         voiceName: String = "Kore",
         speed: Float = 1.0f,
         preferCloudHd: Boolean = true,
+        readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
         synthesizeCloudStream: CloudTtsStreamer? = null,
         synthesizeCloud: (suspend (String, String) -> Result<AiSynthesizedAudio>)? = null,
         onPlaybackStarted: () -> Unit = {},
@@ -167,6 +184,7 @@ class AiVoiceSpeaker(private val context: Context) {
             voiceName = voiceName,
             speed = speed,
             preferCloudHd = preferCloudHd,
+            readingMode = readingMode,
             synthesizeCloudStream = synthesizeCloudStream,
             synthesizeCloud = synthesizeCloud,
             onPlaybackStarted = onPlaybackStarted,
@@ -182,6 +200,7 @@ class AiVoiceSpeaker(private val context: Context) {
         private val voiceName: String,
         private val speed: Float,
         private val preferCloudHd: Boolean,
+        private val readingMode: AiSpeechReadingMode,
         private val synthesizeCloudStream: CloudTtsStreamer?,
         private val synthesizeCloud: (suspend (String, String) -> Result<AiSynthesizedAudio>)?,
         private val onPlaybackStarted: () -> Unit,
@@ -209,9 +228,8 @@ class AiVoiceSpeaker(private val context: Context) {
                     }
                 }
                 try {
-                    for (rawSentence in queue) {
+                    for (spoken in queue) {
                         if (playbackToken.get() != token) break
-                        val spoken = AiSpeechTextFormatter.toSpokenArabic(rawSentence, maxChars = 420)
                         if (spoken.isBlank()) continue
                         if (!focusAcquired) {
                             requestAudioFocus()
@@ -267,13 +285,41 @@ class AiVoiceSpeaker(private val context: Context) {
             }
         }
 
-        fun enqueue(rawSentence: String) {
-            if (playbackToken.get() != token) return
+        /**
+         * Formats and queues a streamed chunk according to [readingMode]. Returns `false` if the
+         * chunk contained only skipped headings or metadata so callers avoid premature TTS state.
+         */
+        fun enqueue(rawSentence: String): Boolean {
+            if (playbackToken.get() != token) return false
             val trimmed = rawSentence.trim()
-            if (trimmed.isEmpty()) return
-            if (queue.trySend(trimmed).isSuccess) {
-                enqueuedFlag.set(true)
+            if (trimmed.isEmpty()) return false
+            val spoken = AiSpeechTextFormatter.toSpokenArabic(
+                markdown = trimmed,
+                maxChars = 1_600,
+                mode = readingMode,
+                fallbackToRawIfEmpty = false
+            )
+            if (spoken.isBlank()) return false
+            return enqueuePreformatted(spoken)
+        }
+
+        fun enqueuePreformatted(spoken: String): Boolean {
+            if (playbackToken.get() != token) return false
+            val clean = spoken.trim()
+            if (clean.isEmpty()) return false
+            val parts = AiSpeechTextFormatter.splitForStreaming(
+                spokenText = clean,
+                firstChunkMaxChars = FIRST_CLOUD_CHUNK_CHARS,
+                nextChunkMaxChars = NEXT_CLOUD_CHUNK_CHARS
+            )
+            var sentAny = false
+            for (part in parts) {
+                if (part.isNotBlank() && queue.trySend(part).isSuccess) {
+                    enqueuedFlag.set(true)
+                    sentAny = true
+                }
             }
+            return sentAny
         }
 
         fun finishInput() {
@@ -739,6 +785,8 @@ class AiVoiceSpeaker(private val context: Context) {
 
     companion object {
         private const val PCM_WRITE_SLICE_BYTES = 4_096
+        private const val FIRST_CLOUD_CHUNK_CHARS = 220
+        private const val NEXT_CLOUD_CHUNK_CHARS = 340
         private val EMPTY_BYTES = ByteArray(0)
         private val RATE_REGEX = Regex("rate=(\\d+)", RegexOption.IGNORE_CASE)
 
