@@ -32,6 +32,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.graphics.Color
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -65,7 +66,40 @@ import com.qdash.presentation.ai.DraftField
 import com.qdash.presentation.ai.TypingIndicator
 import com.qdash.ui.designsystem.components.AppCircleIconButton
 import com.qdash.ui.designsystem.tokens.ShapeTokens
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qdash.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.flow.StateFlow
+
+private val MiniChatCardShape = RoundedCornerShape(24.dp)
+
+@Composable
+private fun MiniChatComposerBar(
+    inputTextFlow: StateFlow<String>,
+    onInputTextChange: (String) -> Unit,
+    onSend: () -> Unit,
+    isLoading: Boolean,
+    onStop: () -> Unit,
+    dictation: InlineDictationState,
+    onVoiceAssistantClick: (() -> Unit)?,
+    containerColor: Color
+) {
+    val inputText by inputTextFlow.collectAsStateWithLifecycle()
+    ChatInputBar(
+        text = inputText,
+        onTextChange = onInputTextChange,
+        onSend = onSend,
+        onMicClick = dictation.toggle,
+        isLoading = isLoading,
+        onStop = onStop,
+        isDictating = dictation.isDictating,
+        isTranscribing = dictation.isTranscribing,
+        onCancelDictation = dictation.cancel,
+        onVoiceAssistantClick = onVoiceAssistantClick,
+        placeholder = "اكتب رسالتك هنا...",
+        showTopDivider = true,
+        containerColor = containerColor
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,7 +107,7 @@ fun MiniChatOverlay(
     messages: List<AiChatMessage>,
     suggestions: List<String>,
     isLoading: Boolean,
-    inputText: String,
+    inputTextFlow: StateFlow<String>,
     onInputTextChange: (String) -> Unit,
     onSendMessage: () -> Unit,
     onSuggestionClick: (String) -> Unit,
@@ -121,7 +155,7 @@ fun MiniChatOverlay(
 
     val isDark = LocalIsDarkTheme.current
     val cardSurface = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-    val cardShape = RoundedCornerShape(24.dp)
+    val cardShape = MiniChatCardShape
 
     val speaker = rememberAiMessageSpeaker(
         voiceName = voiceName,
@@ -132,7 +166,7 @@ fun MiniChatOverlay(
         onSynthesize = onSynthesizeSpeech
     )
     val dictation = rememberInlineDictationState(
-        currentText = inputText,
+        currentTextProvider = { inputTextFlow.value },
         preferCloudStt = preferCloudStt,
         onTranscribeAudio = onTranscribeAudio,
         onTextUpdated = onInputTextChange,
@@ -383,6 +417,7 @@ fun MiniChatOverlay(
             }
 
             if (suggestions.isNotEmpty() && !isLoading) {
+                val distinctSuggestions = remember(suggestions) { suggestions.distinct() }
                 LazyRow(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -391,7 +426,7 @@ fun MiniChatOverlay(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp)
                 ) {
-                    items(suggestions) { suggestion ->
+                    items(distinctSuggestions, key = { it }) { suggestion ->
                         Surface(
                             shape = ShapeTokens.Full,
                             color = MaterialTheme.colorScheme.surface,
@@ -417,20 +452,17 @@ fun MiniChatOverlay(
                 )
             }
 
-            ChatInputBar(
-                text = inputText,
-                onTextChange = onInputTextChange,
+            MiniChatComposerBar(
+                inputTextFlow = inputTextFlow,
+                onInputTextChange = onInputTextChange,
                 onSend = {
                     dictation.cancel()
                     speaker.stop()
                     onSendMessage()
                 },
-                onMicClick = dictation.toggle,
                 isLoading = isLoading,
                 onStop = { onStopGenerating?.invoke() },
-                isDictating = dictation.isDictating,
-                isTranscribing = dictation.isTranscribing,
-                onCancelDictation = dictation.cancel,
+                dictation = dictation,
                 onVoiceAssistantClick = onVoiceAssistantClick?.let { open ->
                     {
                         dictation.cancel()
@@ -438,8 +470,6 @@ fun MiniChatOverlay(
                         open()
                     }
                 },
-                placeholder = "اكتب رسالتك هنا...",
-                showTopDivider = true,
                 containerColor = cardSurface
             )
         }

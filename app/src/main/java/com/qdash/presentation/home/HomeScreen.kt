@@ -58,10 +58,18 @@ fun HomeScreen(
     var showBalanceDetails by remember { mutableStateOf(false) }
     var showCustomizeDialog by remember { mutableStateOf(false) }
     val showBalances = uiState.showBalances
-    val shouldShowReminder = uiState.showWalletReminder && uiState.accounts.none { it.balance > 0.0 }
+    val shouldShowReminder = remember(uiState.showWalletReminder, uiState.accounts) {
+        uiState.showWalletReminder && uiState.accounts.none { it.balance > 0.0 }
+    }
+    val accountsById = remember(uiState.accounts) { uiState.accounts.associateBy { it.id } }
+    val categoriesById = remember(uiState.categories) { uiState.categories.associateBy { it.id } }
+    val distinctSections = remember(uiState.visibleSections) { uiState.visibleSections.distinct() }
+    val primaryBudgetCat = remember(uiState.categories) {
+        uiState.categories.firstOrNull { it.type == CategoryType.EXPENSE && it.budgetLimit != null }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        val blurRadius by androidx.compose.animation.core.animateDpAsState(
+        val blurRadiusState = androidx.compose.animation.core.animateDpAsState(
             targetValue = if (showBalanceDetails) 15.dp else 0.dp,
             animationSpec = androidx.compose.animation.core.tween(durationMillis = 300),
             label = "blur"
@@ -78,8 +86,8 @@ fun HomeScreen(
         Scaffold(
             modifier = modifier
                 .fillMaxSize()
-                // conditionalBlur: RenderThread on API 31+, no-op on API 24-30
-                .conditionalBlur(blurRadius)
+                // conditionalBlur: draw-phase RenderEffect on API 31+, no-op on API 24-30
+                .conditionalBlur(blurRadiusState)
                 .testTag("home_screen"),
             floatingActionButton = {} // Radial FAB is overlaid manually by the shell container
         ) { innerPadding ->
@@ -95,8 +103,6 @@ fun HomeScreen(
                         modifier = Modifier.padding(bottom = innerPadding.calculateBottomPadding())
                     )
                 } else {
-                    val sections = uiState.visibleSections
-
                 LazyColumn(
                     modifier = Modifier
                         .fillMaxSize()
@@ -107,7 +113,7 @@ fun HomeScreen(
                 ) {
 
                     // ── Premium Top Card ──
-                    item {
+                    item(key = "home_top_balance", contentType = "top_balance") {
                         PremiumTopBalanceCard(
                             totalBalance = uiState.totalBalance,
                             monthlyIncome = uiState.monthlyIncome,
@@ -127,7 +133,7 @@ fun HomeScreen(
 
                     // ── Setup Reminder (if needed) ──
                     if (shouldShowReminder) {
-                        item {
+                        item(key = "home_wallet_reminder", contentType = "wallet_reminder") {
                             WalletSetupReminderCard(
                                 onDismiss = onDismissReminder,
                                 onSetupClick = { navController?.navigate(Screen.Accounts.route) }
@@ -136,10 +142,10 @@ fun HomeScreen(
                     }
 
                     // ── Customizable Dashboard Sections ──
-                    sections.forEach { section ->
+                    distinctSections.forEach { section ->
                         when (section) {
                             "split_cards" -> {
-                                item {
+                                item(key = "home_split_cards", contentType = "split_cards") {
                                     IncomeExpenseSplitCards(
                                         monthlyIncome = uiState.monthlyIncome,
                                         monthlyExpense = uiState.monthlyExpense,
@@ -157,7 +163,7 @@ fun HomeScreen(
                                 }
                             }
                             "context_templates" -> {
-                                item {
+                                item(key = "home_context_templates", contentType = "context_templates") {
                                     ContextAwareTemplateCard(
                                         categories = uiState.categories,
                                         aiTimeSuggestion = uiState.aiTimeSuggestion,
@@ -167,14 +173,14 @@ fun HomeScreen(
                                     )
                                 }
                                 if (uiState.proactiveInsights.isNotEmpty()) {
-                                    item {
+                                    item(key = "home_ai_insights", contentType = "ai_insights") {
                                         AiProactiveInsightsSection(insights = uiState.proactiveInsights)
                                     }
                                 }
                             }
                             "templates" -> {
                                 if (uiState.pinnedTemplates.isNotEmpty()) {
-                                    item {
+                                    item(key = "home_pinned_templates", contentType = "pinned_templates") {
                                         PinnedTemplatesSection(
                                             pinnedTemplates = uiState.pinnedTemplates,
                                             onManageTemplatesClick = { navController?.navigate(Screen.Templates.route) },
@@ -187,7 +193,7 @@ fun HomeScreen(
                                 }
                             }
                             "quick_actions" -> {
-                                item {
+                                item(key = "home_quick_actions", contentType = "quick_actions") {
                                     QuickActionsSection(
                                         onAddTransactionClick = onAddTransactionClick,
                                         onViewAllTransactionsClick = onViewAllTransactionsClick,
@@ -200,7 +206,7 @@ fun HomeScreen(
                                 }
                             }
                             "accounts" -> {
-                                item {
+                                item(key = "home_accounts", contentType = "accounts") {
                                     HomeAccountsSection(
                                         accounts = uiState.accounts,
                                         accountBalancesVisibility = uiState.accountBalancesVisibility,
@@ -211,7 +217,7 @@ fun HomeScreen(
                                 }
                             }
                             "chart" -> {
-                                item {
+                                item(key = "home_chart", contentType = "chart") {
                                     ExpenseAnalysisChartCard(
                                         expenseTrendData = uiState.expenseTrendData,
                                         chartPeriod = uiState.chartPeriod,
@@ -221,16 +227,13 @@ fun HomeScreen(
                                 }
                             }
                             "budget" -> {
-                                item {
-                                    val budgetCat = uiState.categories.firstOrNull {
-                                        it.type == CategoryType.EXPENSE && it.budgetLimit != null
-                                    }
-                                    val matchingSpent = if (budgetCat != null) {
-                                        uiState.monthlyCategorySpending[budgetCat.id] ?: 0.0
+                                item(key = "home_budget", contentType = "budget") {
+                                    val matchingSpent = if (primaryBudgetCat != null) {
+                                        uiState.monthlyCategorySpending[primaryBudgetCat.id] ?: 0.0
                                     } else 0.0
 
                                     BudgetProgressSection(
-                                        budgetCategory = budgetCat,
+                                        budgetCategory = primaryBudgetCat,
                                         spentAmount = matchingSpent,
                                         onBudgetGoalsClick = onBudgetGoalsClick
                                     )
@@ -238,7 +241,7 @@ fun HomeScreen(
                             }
                             "subscriptions" -> {
                                 if (uiState.upcomingSubscriptions.isNotEmpty()) {
-                                    item {
+                                    item(key = "home_subscriptions", contentType = "subscriptions") {
                                         Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                                             Row(verticalAlignment = Alignment.CenterVertically) {
                                                 Text(
@@ -258,8 +261,7 @@ fun HomeScreen(
                                             Spacer(modifier = Modifier.height(10.dp))
                                             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                                 uiState.upcomingSubscriptions.take(2).forEach { sub ->
-                                                    val linkedAcc = uiState.accounts
-                                                        .firstOrNull { it.id == sub.accountId }?.name ?: "غير محدد"
+                                                    val linkedAcc = accountsById[sub.accountId]?.name ?: "غير محدد"
                                                     SubscriptionItem(
                                                         subscription = sub,
                                                         onToggleActive = { active ->
@@ -278,6 +280,8 @@ fun HomeScreen(
                                     recentTransactions = uiState.recentTransactions,
                                     categories = uiState.categories,
                                     accounts = uiState.accounts,
+                                    categoriesById = categoriesById,
+                                    accountsById = accountsById,
                                     isLoading = uiState.isLoading,
                                     onViewAllTransactionsClick = onViewAllTransactionsClick,
                                     primaryColor = primary,
@@ -290,7 +294,7 @@ fun HomeScreen(
                     }
 
                     // ── Customize Dashboard Sections Button ──
-                    item {
+                    item(key = "home_customize_button", contentType = "customize_button") {
                         OutlinedButton(
                             onClick = { showCustomizeDialog = true },
                             modifier = Modifier

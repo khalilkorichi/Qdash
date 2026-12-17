@@ -1,5 +1,6 @@
 package com.qdash.data.local.seeder
 
+import androidx.room.withTransaction
 import com.qdash.data.local.AppDatabase
 import com.qdash.data.local.entities.CategoryEntity
 import kotlinx.coroutines.Dispatchers
@@ -23,62 +24,90 @@ object AlgerianCategoriesSeeder {
         val sortOrder: Int
     )
 
+    private val incomeParentCategories = listOf(
+        CategoryEntity(id = 11, name = "راتب", type = "INCOME", icon = "work", color = "#22C55E", isSystem = true, sortOrder = 1),
+        CategoryEntity(id = 12, name = "مكافآت وهدايا", type = "INCOME", icon = "redeem", color = "#EC4899", isSystem = true, sortOrder = 2),
+        CategoryEntity(id = 13, name = "مبيعات", type = "INCOME", icon = "storefront", color = "#F59E0B", isSystem = true, sortOrder = 3),
+        CategoryEntity(id = 14, name = "عمل إضافي", type = "INCOME", icon = "schedule", color = "#3B82F6", isSystem = true, sortOrder = 4),
+        CategoryEntity(name = "منح وتعويضات", type = "INCOME", icon = "account_balance_wallet", color = "#10B981", isSystem = true, sortOrder = 5),
+        CategoryEntity(name = "إيجار واستثمار", type = "INCOME", icon = "trending_up", color = "#8B5CF6", isSystem = true, sortOrder = 6),
+        CategoryEntity(name = "استرداد سلف وأمانات", type = "INCOME", icon = "sync_alt", color = "#06B6D4", isSystem = true, sortOrder = 7),
+        CategoryEntity(id = 15, name = "أخرى", type = "INCOME", icon = "monetization_on", color = "#14B8A6", isSystem = true, sortOrder = 8)
+    )
+
+    private val expenseParentCategories = listOf(
+        CategoryEntity(id = 1, name = "شخصي", type = "EXPENSE", icon = "person", color = "#6C63FF", isSystem = true, sortOrder = 1),
+        CategoryEntity(id = 2, name = "عائلي وكفالة", type = "EXPENSE", icon = "ic_cat_family", color = "#22C55E", isSystem = true, sortOrder = 2),
+        CategoryEntity(id = 3, name = "منزلي وبناء", type = "EXPENSE", icon = "home", color = "#EF4444", isSystem = true, sortOrder = 3),
+        CategoryEntity(id = 4, name = "طعام ومأكولات", type = "EXPENSE", icon = "restaurant", color = "#F59E0B", isSystem = true, sortOrder = 4),
+        CategoryEntity(id = 5, name = "مواصلات وتاكسي", type = "EXPENSE", icon = "ic_cat_transport", color = "#3B82F6", isSystem = true, sortOrder = 5),
+        CategoryEntity(id = 6, name = "فواتير وشحن", type = "EXPENSE", icon = "ic_cat_flexy", color = "#EE5F5B", isSystem = true, sortOrder = 6),
+        CategoryEntity(id = 7, name = "تسوق وملابس", type = "EXPENSE", icon = "shopping_bag", color = "#A770EF", isSystem = true, sortOrder = 7),
+        CategoryEntity(id = 8, name = "صحة وصيدلية", type = "EXPENSE", icon = "ic_cat_health", color = "#06B6D4", isSystem = true, sortOrder = 8),
+        CategoryEntity(id = 9, name = "تعليم ودروس", type = "EXPENSE", icon = "ic_cat_education", color = "#4FACFE", isSystem = true, sortOrder = 9),
+        CategoryEntity(id = 10, name = "ترفيه وألعاب", type = "EXPENSE", icon = "sports_esports", color = "#F35588", isSystem = true, sortOrder = 10),
+        CategoryEntity(id = 16, name = "مناسبات وأعياد", type = "EXPENSE", icon = "celebration", color = "#FF5722", isSystem = true, sortOrder = 11),
+        CategoryEntity(id = 17, name = "الخدمات البريدية (CCP)", type = "EXPENSE", icon = "account_balance", color = "#EAB308", isSystem = true, sortOrder = 12),
+        CategoryEntity(name = "صدقة وزكاة وخير", type = "EXPENSE", icon = "volunteer_activism", color = "#14B8A6", isSystem = true, sortOrder = 13),
+        CategoryEntity(name = "مشاريع وتجارة ومهنة", type = "EXPENSE", icon = "storefront", color = "#6366F1", isSystem = true, sortOrder = 14)
+    )
+
+    private val allParentCategories = incomeParentCategories + expenseParentCategories
+
     suspend fun seedCategories(database: AppDatabase) = withContext(Dispatchers.IO) {
         try {
             val categoryDao = database.categoryDao()
 
-            val incomeParentCategories = listOf(
-                CategoryEntity(id = 11, name = "راتب", type = "INCOME", icon = "work", color = "#22C55E", isSystem = true, sortOrder = 1),
-                CategoryEntity(id = 12, name = "مكافآت وهدايا", type = "INCOME", icon = "redeem", color = "#EC4899", isSystem = true, sortOrder = 2),
-                CategoryEntity(id = 13, name = "مبيعات", type = "INCOME", icon = "storefront", color = "#F59E0B", isSystem = true, sortOrder = 3),
-                CategoryEntity(id = 14, name = "عمل إضافي", type = "INCOME", icon = "schedule", color = "#3B82F6", isSystem = true, sortOrder = 4),
-                CategoryEntity(name = "منح وتعويضات", type = "INCOME", icon = "account_balance_wallet", color = "#10B981", isSystem = true, sortOrder = 5),
-                CategoryEntity(name = "إيجار واستثمار", type = "INCOME", icon = "trending_up", color = "#8B5CF6", isSystem = true, sortOrder = 6),
-                CategoryEntity(name = "استرداد سلف وأمانات", type = "INCOME", icon = "sync_alt", color = "#06B6D4", isSystem = true, sortOrder = 7),
-                CategoryEntity(id = 15, name = "أخرى", type = "INCOME", icon = "monetization_on", color = "#14B8A6", isSystem = true, sortOrder = 8)
-            )
-
-            val expenseParentCategories = listOf(
-                CategoryEntity(id = 1, name = "شخصي", type = "EXPENSE", icon = "person", color = "#6C63FF", isSystem = true, sortOrder = 1),
-                CategoryEntity(id = 2, name = "عائلي وكفالة", type = "EXPENSE", icon = "ic_cat_family", color = "#22C55E", isSystem = true, sortOrder = 2),
-                CategoryEntity(id = 3, name = "منزلي وبناء", type = "EXPENSE", icon = "home", color = "#EF4444", isSystem = true, sortOrder = 3),
-                CategoryEntity(id = 4, name = "طعام ومأكولات", type = "EXPENSE", icon = "restaurant", color = "#F59E0B", isSystem = true, sortOrder = 4),
-                CategoryEntity(id = 5, name = "مواصلات وتاكسي", type = "EXPENSE", icon = "ic_cat_transport", color = "#3B82F6", isSystem = true, sortOrder = 5),
-                CategoryEntity(id = 6, name = "فواتير وشحن", type = "EXPENSE", icon = "ic_cat_flexy", color = "#EE5F5B", isSystem = true, sortOrder = 6),
-                CategoryEntity(id = 7, name = "تسوق وملابس", type = "EXPENSE", icon = "shopping_bag", color = "#A770EF", isSystem = true, sortOrder = 7),
-                CategoryEntity(id = 8, name = "صحة وصيدلية", type = "EXPENSE", icon = "ic_cat_health", color = "#06B6D4", isSystem = true, sortOrder = 8),
-                CategoryEntity(id = 9, name = "تعليم ودروس", type = "EXPENSE", icon = "ic_cat_education", color = "#4FACFE", isSystem = true, sortOrder = 9),
-                CategoryEntity(id = 10, name = "ترفيه وألعاب", type = "EXPENSE", icon = "sports_esports", color = "#F35588", isSystem = true, sortOrder = 10),
-                CategoryEntity(id = 16, name = "مناسبات وأعياد", type = "EXPENSE", icon = "celebration", color = "#FF5722", isSystem = true, sortOrder = 11),
-                CategoryEntity(id = 17, name = "الخدمات البريدية (CCP)", type = "EXPENSE", icon = "account_balance", color = "#EAB308", isSystem = true, sortOrder = 12),
-                CategoryEntity(name = "صدقة وزكاة وخير", type = "EXPENSE", icon = "volunteer_activism", color = "#14B8A6", isSystem = true, sortOrder = 13),
-                CategoryEntity(name = "مشاريع وتجارة ومهنة", type = "EXPENSE", icon = "storefront", color = "#6366F1", isSystem = true, sortOrder = 14)
-            )
-
             // Phase 1: Insert any missing parent categories safely
             val initialCategories = categoryDao.getAllCategories().first()
-            val existingParentKeys = initialCategories
-                .filter { it.parentId == null }
-                .map { it.name.trim() to it.type }
-                .toSet()
-            val usedIds = initialCategories.map { it.id }.toMutableSet()
+            val existingParentKeys = HashSet<Pair<String, String>>(initialCategories.size)
+            val usedIds = HashSet<Long>(initialCategories.size)
+            for (cat in initialCategories) {
+                usedIds.add(cat.id)
+                if (cat.parentId == null) {
+                    existingParentKeys.add(cat.name.trim() to cat.type)
+                }
+            }
 
-            for (parent in incomeParentCategories + expenseParentCategories) {
+            val missingParents = ArrayList<CategoryEntity>()
+            for (parent in allParentCategories) {
                 if ((parent.name.trim() to parent.type) in existingParentKeys) continue
                 val entityToInsert = if (parent.id > 0 && parent.id in usedIds) {
                     parent.copy(id = 0)
                 } else {
                     parent
                 }
-                val insertedId = categoryDao.insertCategoryIgnoreConflict(entityToInsert)
-                if (insertedId > 0) usedIds.add(insertedId)
+                missingParents.add(entityToInsert)
             }
 
-            // Phase 2: Resolve actual parent IDs dynamically by (name, type)
-            val refreshedCategories = categoryDao.getAllCategories().first()
-            val parentLookup = refreshedCategories
-                .filter { it.parentId == null }
-                .associateBy { it.name.trim() to it.type }
+            val insertedAnyParent = if (missingParents.isNotEmpty()) {
+                database.withTransaction {
+                    var count = 0
+                    for (parent in missingParents) {
+                        val insertedId = categoryDao.insertCategoryIgnoreConflict(parent)
+                        if (insertedId > 0) count++
+                    }
+                    count > 0
+                }
+            } else {
+                false
+            }
+
+            // Phase 2: Resolve actual parent IDs dynamically by (name, type); skip redundant query if unchanged
+            val refreshedCategories = if (insertedAnyParent) {
+                categoryDao.getAllCategories().first()
+            } else {
+                initialCategories
+            }
+            val parentLookup = HashMap<Pair<String, String>, CategoryEntity>()
+            val existingSubKeys = HashSet<Triple<String, String, Long?>>()
+            for (cat in refreshedCategories) {
+                if (cat.parentId == null) {
+                    parentLookup[cat.name.trim() to cat.type] = cat
+                } else {
+                    existingSubKeys.add(Triple(cat.name.trim(), cat.type, cat.parentId))
+                }
+            }
 
             fun resolveParentId(parentName: String, type: String): Long? {
                 parentLookup[parentName.trim() to type]?.let { return it.id }
@@ -88,7 +117,36 @@ object AlgerianCategoriesSeeder {
                 }?.id
             }
 
-            val subcategorySeeds = listOf(
+            val missingSubs = ArrayList<CategoryEntity>()
+            for (sub in subcategorySeeds) {
+                val parentId = resolveParentId(sub.parentName, sub.type) ?: continue
+                if (Triple(sub.name.trim(), sub.type, parentId) in existingSubKeys) continue
+                missingSubs.add(
+                    CategoryEntity(
+                        name = sub.name,
+                        type = sub.type,
+                        icon = sub.icon,
+                        color = sub.color,
+                        isSystem = true,
+                        parentId = parentId,
+                        sortOrder = sub.sortOrder
+                    )
+                )
+            }
+
+            if (missingSubs.isNotEmpty()) {
+                database.withTransaction {
+                    for (sub in missingSubs) {
+                        categoryDao.insertCategoryIgnoreConflict(sub)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    private val subcategorySeeds = listOf(
                 // ── INCOME Subcategories ──
                 // راتب
                 SubcategorySeed("راتب", "INCOME", "راتب شهري (شهرية)", "work", "#22C55E", 1),
@@ -202,29 +260,4 @@ object AlgerianCategoriesSeeder {
                 SubcategorySeed("مشاريع وتجارة ومهنة", "EXPENSE", "شحن وتوصيل طلبيات (Yalidine / ZR)", "local_shipping", "#8B5CF6", 2),
                 SubcategorySeed("مشاريع وتجارة ومهنة", "EXPENSE", "إعلانات ممولة وتسويق (Sponsoring)", "campaign", "#EC4899", 3)
             )
-
-            val existingSubKeys = refreshedCategories
-                .filter { it.parentId != null }
-                .map { Triple(it.name.trim(), it.type, it.parentId) }
-                .toSet()
-
-            for (sub in subcategorySeeds) {
-                val parentId = resolveParentId(sub.parentName, sub.type) ?: continue
-                if (Triple(sub.name.trim(), sub.type, parentId) in existingSubKeys) continue
-                categoryDao.insertCategoryIgnoreConflict(
-                    CategoryEntity(
-                        name = sub.name,
-                        type = sub.type,
-                        icon = sub.icon,
-                        color = sub.color,
-                        isSystem = true,
-                        parentId = parentId,
-                        sortOrder = sub.sortOrder
-                    )
-                )
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-    }
 }

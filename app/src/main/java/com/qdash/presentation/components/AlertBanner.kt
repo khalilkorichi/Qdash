@@ -19,6 +19,10 @@ import com.qdash.ui.theme.ExpenseRed
 import com.qdash.ui.theme.IncomeGreen
 import com.qdash.ui.theme.SavingsAmber
 
+private val AlertAlphaSpec = tween<Float>(durationMillis = 150, easing = LinearOutSlowInEasing)
+private val AlertTranslateSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+private val AlertBannerShape = RoundedCornerShape(12.dp)
+
 @Composable
 fun AlertBanner(
     message: String,
@@ -34,14 +38,14 @@ fun AlertBanner(
 
     val transitionState = remember { MutableTransitionState(false).apply { targetState = true } }
     val transition = rememberTransition(transitionState, label = "alert_entrance")
-    val alpha by transition.animateFloat(
-        transitionSpec = { tween(durationMillis = 150, easing = LinearOutSlowInEasing) },
+    val alphaState = transition.animateFloat(
+        transitionSpec = { AlertAlphaSpec },
         label = "alert_alpha"
     ) { state ->
         if (state) 1f else 0f
     }
-    val translateY by transition.animateFloat(
-        transitionSpec = { tween(durationMillis = 150, easing = FastOutSlowInEasing) },
+    val translateYState = transition.animateFloat(
+        transitionSpec = { AlertTranslateSpec },
         label = "alert_translateY"
     ) { state ->
         if (state) 0f else 10f
@@ -50,14 +54,14 @@ fun AlertBanner(
     Card(
         modifier = modifier
             .fillMaxWidth()
-            .graphicsLayer(
-                alpha = alpha,
-                translationY = translateY
-            ),
+            .graphicsLayer {
+                alpha = alphaState.value
+                translationY = translateYState.value
+            },
         colors = CardDefaults.cardColors(
             containerColor = color.copy(alpha = 0.08f)
         ),
-        shape = RoundedCornerShape(12.dp)
+        shape = AlertBannerShape
     ) {
         Row(
             modifier = Modifier.padding(12.dp),

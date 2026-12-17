@@ -300,6 +300,7 @@ class AiChatReplyParser(
         private val TRANSFER_INTENT_REGEX = Regex("""(?:^|\s)(?:حوّل|حول|تحويل|انقل|نقل\s+مبلغ|مسودة\s+تحويل|transfer)(?:\s|$)""", RegexOption.IGNORE_CASE)
         private val LEADING_AMOUNT_REGEX = Regex("""^(?:مصروف(?:اً|ا)?|دخل(?:اً|ا)?|مبلغ|بـ|ب\s+)?\s*\d+(?:\.\d+)?\s*(?:دج|د\.ج|دينار|da|dzd|ألف|الف|آلاف|الاف|مليون|ملايين|فرنك|دورو)?\s*""", RegexOption.IGNORE_CASE)
         private val NOTE_STOP_REGEX = Regex("""[.\n,،؛!]|(?:\s+(?:بـ|بمبلغ|بقيمة|من\s+حساب|في\s+حساب))|(?:\s+\d)""")
+        private val LIST_BULLET_PREFIX_REGEX = Regex("""^\s*\d+[.):]\s+""", RegexOption.MULTILINE)
 
         private val ACTIVITY_MARKERS = listOf(
             "آخر المعاملات", "آخر معاملات", "آخر حركة", "آخر الحركات", "النشاط الأخير",
@@ -395,7 +396,7 @@ class AiChatReplyParser(
             DORO_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 0.05 }
 
             // Strip markdown numbered list prefixes & years before generic fallback
-            val withoutListBullets = clean.replace(Regex("""^\s*\d+[.):]\s+""", RegexOption.MULTILINE), "")
+            val withoutListBullets = clean.replace(LIST_BULLET_PREFIX_REGEX, "")
             val generic = GENERIC_NUMBER_REGEX.findAll(withoutListBullets)
                 .mapNotNull { it.groupValues[1].toDoubleOrNull() }
                 .firstOrNull { it > 0.0 && it !in 2020.0..2035.0 }

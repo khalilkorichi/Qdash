@@ -14,13 +14,18 @@ import java.util.concurrent.TimeUnit
 import com.qdash.core.di.AppContainer
 import com.qdash.core.di.AppContainerImpl
 import com.qdash.core.utils.SystemNotificationHelper
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class FinTrackApp : Application() {
     lateinit var container: AppContainer
+    private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun attachBaseContext(base: Context) {
-        val prefs = com.qdash.core.preferences.PreferencesManager(base)
-        val locale = java.util.Locale.forLanguageTag(prefs.appLanguage.ifBlank { "ar" })
+        val lang = com.qdash.core.preferences.PreferencesManager.readAppLanguage(base)
+        val locale = java.util.Locale.forLanguageTag(lang)
         java.util.Locale.setDefault(locale)
         val config = android.content.res.Configuration(base.resources.configuration)
         config.setLocale(locale)
@@ -32,17 +37,18 @@ class FinTrackApp : Application() {
         super.onCreate()
         container = AppContainerImpl(this)
         val pm = container.preferencesManager
-        pm.loadInitialThemeSync()
         com.qdash.core.utils.FormatterUtils.hideDecimals = pm.hideDecimalsEnabled
         com.qdash.core.utils.FormatterUtils.useWesternNumerals = pm.useWesternNumerals
         com.qdash.core.utils.FormatterUtils.useAlgerianMonths = pm.useAlgerianMonths
         SystemNotificationHelper.createNotificationChannel(this)
-        schedulePeriodicUpdateChecks()
-        schedulePeriodicFinancialAlerts()
-        schedulePeriodicSmartReminders()
-        schedulePeriodicDriveSync()
-        scheduleOfficialRatesRefresh()
-        scheduleParallelRatesRefresh()
+        appScope.launch {
+            schedulePeriodicUpdateChecks()
+            schedulePeriodicFinancialAlerts()
+            schedulePeriodicSmartReminders()
+            schedulePeriodicDriveSync()
+            scheduleOfficialRatesRefresh()
+            scheduleParallelRatesRefresh()
+        }
     }
 
     private fun scheduleParallelRatesRefresh() {

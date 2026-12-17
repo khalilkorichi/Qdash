@@ -1,5 +1,6 @@
 package com.qdash.presentation.home
 
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.CategoryType
 import com.qdash.domain.model.ContextAwareSuggestion
 import com.qdash.domain.model.Transaction
@@ -9,7 +10,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 
 /**
  * Pure stateless helper for dashboard metric calculations.
@@ -18,6 +21,28 @@ import java.util.Locale
  */
 object HomeDashboardCalculator {
 
+    private val arabicLocale = Locale("ar")
+    private val weekFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("EEE", arabicLocale)
+    }
+    private val monthFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd", arabicLocale)
+    }
+    private val yearFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("MMM", arabicLocale)
+    }
+    private val dayFmt = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("HH:mm", arabicLocale)
+    }
+
+    private fun formatLocal(tl: ThreadLocal<SimpleDateFormat>, millis: Long): String {
+        val fmt = tl.get()!!
+        val tz = TimeZone.getDefault()
+        if (fmt.timeZone.id != tz.id) fmt.timeZone = tz
+        return fmt.format(Date(millis))
+    }
+
+    @androidx.compose.runtime.Immutable
     data class MonthlyStats(
         val monthlyIncome: Double,
         val monthlyExpense: Double,
@@ -42,23 +67,16 @@ object HomeDashboardCalculator {
         transactions: List<Transaction>,
         accounts: List<com.qdash.domain.model.Account>
     ): List<Transaction> {
-        val currentMonthStart = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val currentMonthEnd = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
-        }.timeInMillis
-
-        val savingsAccountIds = accounts
-            .filter { it.isActive && !it.isArchived && it.type == com.qdash.domain.model.AccountType.SAVINGS }
-            .map { it.id }
-            .toSet()
-
+        val savingsAccountIds = HashSet<Long>()
+        for (acc in accounts) {
+            if (acc.isActive && !acc.isArchived && acc.type == com.qdash.domain.model.AccountType.SAVINGS) {
+                savingsAccountIds.add(acc.id)
+            }
+        }
         if (savingsAccountIds.isEmpty()) return emptyList()
+
+        val (currentYear, currentMonth) = FormatterUtils.currentYearMonth()
+        val (currentMonthStart, currentMonthEnd) = FormatterUtils.monthBounds(currentYear, currentMonth)
 
         return transactions
             .filter { tx ->
@@ -82,16 +100,16 @@ object HomeDashboardCalculator {
     ): SafeToSpendInfo? {
         if (monthlyIncome <= 0.0 && netAvailableBalance <= 0.0) return null
 
-        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val cal = FormatterUtils.borrowCalendar()
+        cal.timeInMillis = nowMillis
         val today = cal.get(Calendar.DAY_OF_MONTH)
         val totalDaysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
         val daysLeft = (totalDaysInMonth - today + 1).coerceAtLeast(1)
 
-        val monthEnd = (cal.clone() as Calendar).apply {
-            set(Calendar.DAY_OF_MONTH, totalDaysInMonth)
-            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
-        }.timeInMillis
+        cal.set(Calendar.DAY_OF_MONTH, totalDaysInMonth)
+        cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59)
+        cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
+        val monthEnd = cal.timeInMillis
 
         val upcomingBills = subscriptions
             .filter { it.isActive && it.nextBillingDate in nowMillis..monthEnd }
@@ -120,35 +138,46 @@ object HomeDashboardCalculator {
         transactions: List<Transaction>,
         categories: List<com.qdash.domain.model.Category>
     ): MonthlyStats {
-        val currentMonthStart = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val currentMonthEnd = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
-        }.timeInMillis
-        val prevMonthStart = Calendar.getInstance().apply {
-            add(Calendar.MONTH, -1); set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-        }.timeInMillis
-        val prevMonthEnd = Calendar.getInstance().apply {
-            add(Calendar.MONTH, -1)
-            set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-            set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
-            set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
-        }.timeInMillis
+        val cal = FormatterUtils.borrowCalendar()
+        cal.timeInMillis = System.currentTimeMillis()
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+        val currentMonthStart = cal.timeInMillis
+        cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+        cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59)
+        cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
+        val currentMonthEnd = cal.timeInMillis
 
-        val catById = categories.associateBy { it.id }
-        val categorySpent = mutableMapOf<Long, Double>()
+        cal.add(Calendar.MONTH, -1)
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+        val prevMonthStart = cal.timeInMillis
+        cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+        cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59)
+        cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
+        val prevMonthEnd = cal.timeInMillis
+
+        val catById = HashMap<Long, com.qdash.domain.model.Category>(categories.size)
+        val limitIds = HashSet<Long>()
+        var totalLimit = 0.0
+        for (cat in categories) {
+            catById[cat.id] = cat
+            val limit = cat.budgetLimit
+            if (cat.type == CategoryType.EXPENSE && limit != null) {
+                limitIds.add(cat.id)
+                totalLimit += limit
+            }
+        }
+        val hasLimits = limitIds.isNotEmpty()
+        val categorySpent = HashMap<Long, Double>()
 
         var monthlyIn = 0.0; var monthlyOut = 0.0
         var prevIn = 0.0;    var prevOut = 0.0
+        var totalSpent = 0.0
 
-        transactions.forEach { tx ->
+        for (tx in transactions) {
             val d = tx.date
             when {
                 d in currentMonthStart..currentMonthEnd -> {
@@ -165,6 +194,9 @@ object HomeDashboardCalculator {
                             if (parentId != null && parentId != catId) {
                                 categorySpent[parentId] = (categorySpent[parentId] ?: 0.0) + tx.amount
                             }
+                            if (hasLimits && (catId in limitIds || parentId in limitIds)) {
+                                totalSpent += tx.amount
+                            }
                         }
                     }
                 }
@@ -177,20 +209,6 @@ object HomeDashboardCalculator {
 
         val incomeChange = if (prevIn > 0.0) ((monthlyIn - prevIn) / prevIn) * 100.0 else if (monthlyIn > 0.0) 100.0 else 0.0
         val expenseChange = if (prevOut > 0.0) ((monthlyOut - prevOut) / prevOut) * 100.0 else if (monthlyOut > 0.0) 100.0 else 0.0
-
-        val expenseCatsWithLimits = categories.filter { it.type == CategoryType.EXPENSE && it.budgetLimit != null }
-        var totalLimit = 0.0; var totalSpent = 0.0
-        if (expenseCatsWithLimits.isNotEmpty()) {
-            val ids = expenseCatsWithLimits.map { it.id }.toSet()
-            totalLimit = expenseCatsWithLimits.sumOf { it.budgetLimit ?: 0.0 }
-            transactions.forEach { tx ->
-                val catId = tx.categoryId
-                val parentId = if (catId != null) catById[catId]?.parentId else null
-                if (tx.type == TransactionType.EXPENSE && (catId in ids || parentId in ids) && tx.date in currentMonthStart..currentMonthEnd) {
-                    totalSpent += tx.amount
-                }
-            }
-        }
 
         return MonthlyStats(
             monthlyIncome = monthlyIn,
@@ -209,62 +227,100 @@ object HomeDashboardCalculator {
         transactions: List<Transaction>,
         period: String
     ): List<ExpenseTrendPoint> {
-        val expenses = transactions.filter { it.type == TransactionType.EXPENSE }
-        val points = mutableListOf<ExpenseTrendPoint>()
+        val nowMs = System.currentTimeMillis()
+        val oneDayMs = 24L * 60 * 60 * 1000L
 
-        when (period) {
+        return when (period) {
             "WEEK" -> {
-                val fmt = SimpleDateFormat("EEE", Locale("ar"))
-                val todayStart = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0)
-                    set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-                }.timeInMillis
-                val oneDayMs = 24 * 60 * 60 * 1000L
-                for (i in 6 downTo 0) {
-                    val s = todayStart - i * oneDayMs; val e = s + oneDayMs - 1
-                    points.add(ExpenseTrendPoint(fmt.format(java.util.Date(s)), expenses.filter { it.date in s..e }.sumOf { it.amount }))
+                val todayStart = FormatterUtils.startOfDay(nowMs)
+                val firstStart = todayStart - 6L * oneDayMs
+                val lastEnd = todayStart + oneDayMs - 1L
+                val buckets = DoubleArray(7)
+                for (tx in transactions) {
+                    val d = tx.date
+                    if (tx.type == TransactionType.EXPENSE && d in firstStart..lastEnd) {
+                        val idx = ((d - firstStart) / oneDayMs).toInt()
+                        if (idx in 0..6) buckets[idx] += tx.amount
+                    }
+                }
+                List(7) { idx ->
+                    ExpenseTrendPoint(formatLocal(weekFmt, firstStart + idx * oneDayMs), buckets[idx])
                 }
             }
             "MONTH" -> {
-                val fmt = SimpleDateFormat("dd", Locale("ar"))
-                val todayEnd = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59)
-                    set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
-                }.timeInMillis
-                val oneDayMs = 24 * 60 * 60 * 1000L
+                val todayEnd = FormatterUtils.startOfDay(nowMs) + oneDayMs - 1L
                 val bucketSpanMs = 5L * oneDayMs
-                for (bucket in 5 downTo 0) {
-                    val bucketEnd = todayEnd - bucket * bucketSpanMs
-                    val bucketStart = bucketEnd - bucketSpanMs + 1L
-                    points.add(
-                        ExpenseTrendPoint(
-                            fmt.format(java.util.Date(bucketEnd)),
-                            expenses.filter { it.date in bucketStart..bucketEnd }.sumOf { it.amount }
-                        )
-                    )
+                val firstStart = todayEnd - 6L * bucketSpanMs + 1L
+                val buckets = DoubleArray(6)
+                for (tx in transactions) {
+                    val d = tx.date
+                    if (tx.type == TransactionType.EXPENSE && d in firstStart..todayEnd) {
+                        val idx = ((d - firstStart) / bucketSpanMs).toInt()
+                        if (idx in 0..5) buckets[idx] += tx.amount
+                    }
+                }
+                List(6) { idx ->
+                    val bucketEnd = firstStart + (idx + 1) * bucketSpanMs - 1L
+                    ExpenseTrendPoint(formatLocal(monthFmt, bucketEnd), buckets[idx])
                 }
             }
             "YEAR" -> {
-                val fmt = SimpleDateFormat("MMM", Locale("ar"))
-                val baseCal = Calendar.getInstance()
-                for (i in 11 downTo 0) {
-                    val c = Calendar.getInstance().apply { timeInMillis = baseCal.timeInMillis; add(Calendar.MONTH, -i) }
-                    val s = (c.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1); set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0) }.timeInMillis
-                    val e = (c.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH)); set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999) }.timeInMillis
-                    points.add(ExpenseTrendPoint(fmt.format(c.time), expenses.filter { it.date in s..e }.sumOf { it.amount }))
+                val cal = FormatterUtils.borrowCalendar()
+                val starts = LongArray(12)
+                val ends = LongArray(12)
+                val labels = Array(12) { "" }
+                for (idx in 0 until 12) {
+                    val monthsBack = 11 - idx
+                    cal.timeInMillis = nowMs
+                    cal.add(Calendar.MONTH, -monthsBack)
+                    cal.set(Calendar.DAY_OF_MONTH, 1)
+                    cal.set(Calendar.HOUR_OF_DAY, 0); cal.set(Calendar.MINUTE, 0)
+                    cal.set(Calendar.SECOND, 0); cal.set(Calendar.MILLISECOND, 0)
+                    starts[idx] = cal.timeInMillis
+                    labels[idx] = formatLocal(yearFmt, starts[idx])
+                    cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+                    cal.set(Calendar.HOUR_OF_DAY, 23); cal.set(Calendar.MINUTE, 59)
+                    cal.set(Calendar.SECOND, 59); cal.set(Calendar.MILLISECOND, 999)
+                    ends[idx] = cal.timeInMillis
                 }
+                val buckets = DoubleArray(12)
+                val minStart = starts[0]
+                val maxEnd = ends[11]
+                for (tx in transactions) {
+                    val d = tx.date
+                    if (tx.type == TransactionType.EXPENSE && d in minStart..maxEnd) {
+                        for (idx in 0 until 12) {
+                            if (d <= ends[idx]) {
+                                if (d >= starts[idx]) buckets[idx] += tx.amount
+                                break
+                            }
+                        }
+                    }
+                }
+                List(12) { idx -> ExpenseTrendPoint(labels[idx], buckets[idx]) }
             }
             else -> { // DAY
-                val fmt = SimpleDateFormat("HH:mm", Locale("ar"))
-                val nowMs = System.currentTimeMillis()
                 val fourHoursMs = 4L * 60 * 60 * 1000L
-                for (i in 5 downTo 0) {
-                    val blockEnd = nowMs - i * fourHoursMs; val blockStart = blockEnd - fourHoursMs
-                    points.add(ExpenseTrendPoint(fmt.format(java.util.Date(blockEnd)), expenses.filter { it.date in blockStart..blockEnd }.sumOf { it.amount }))
+                val starts = LongArray(6)
+                val ends = LongArray(6)
+                for (idx in 0 until 6) {
+                    val i = 5 - idx
+                    ends[idx] = nowMs - i * fourHoursMs
+                    starts[idx] = ends[idx] - fourHoursMs
                 }
+                val buckets = DoubleArray(6)
+                val minStart = starts[0]
+                for (tx in transactions) {
+                    val d = tx.date
+                    if (tx.type == TransactionType.EXPENSE && d in minStart..nowMs) {
+                        for (idx in 0 until 6) {
+                            if (d in starts[idx]..ends[idx]) buckets[idx] += tx.amount
+                        }
+                    }
+                }
+                List(6) { idx -> ExpenseTrendPoint(formatLocal(dayFmt, ends[idx]), buckets[idx]) }
             }
         }
-        return points
     }
 
     fun parseCachedAiPayload(rawJson: String?): Pair<ContextAwareSuggestion?, List<String>> {

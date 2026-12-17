@@ -88,14 +88,17 @@ fun TransactionsScreen(
         }
     }
 
-    // Compute summary values
-    val totalExpenses = remember(uiState.filteredTransactions, uiState.selectedType) {
-        if (uiState.selectedType != null && uiState.selectedType != TransactionType.EXPENSE) 0.0
-        else uiState.filteredTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
-    }
-    val totalIncome = remember(uiState.filteredTransactions, uiState.selectedType) {
-        if (uiState.selectedType != null && uiState.selectedType != TransactionType.INCOME) 0.0
-        else uiState.filteredTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
+    // Compute summary values in a single pass
+    val (totalExpenses, totalIncome) = remember(uiState.filteredTransactions, uiState.selectedType) {
+        val countExp = uiState.selectedType == null || uiState.selectedType == TransactionType.EXPENSE
+        val countInc = uiState.selectedType == null || uiState.selectedType == TransactionType.INCOME
+        var exp = 0.0
+        var inc = 0.0
+        for (tx in uiState.filteredTransactions) {
+            if (countExp && tx.type == TransactionType.EXPENSE) exp += tx.amount
+            else if (countInc && tx.type == TransactionType.INCOME) inc += tx.amount
+        }
+        exp to inc
     }
     val netBalance = totalIncome - totalExpenses
     val netColor by animateColorAsState(
@@ -105,8 +108,11 @@ fun TransactionsScreen(
     )
 
     val selectedTransactions = remember(uiState.transactions, uiState.selectedTransactionIds) {
-        uiState.transactions.filter { it.id in uiState.selectedTransactionIds }
+        if (uiState.selectedTransactionIds.isEmpty()) emptyList()
+        else uiState.transactions.filter { it.id in uiState.selectedTransactionIds }
     }
+    val categoriesById = remember(uiState.categories) { uiState.categories.associateBy { it.id } }
+    val accountsById = remember(uiState.accounts) { uiState.accounts.associateBy { it.id } }
 
     Scaffold(
         modifier = modifier
@@ -164,11 +170,12 @@ fun TransactionsScreen(
                     )
                 }
 
-                // ── Search box under Title ───────────────────────────────────
+                // ── Search box under Title (isolated collection avoids recomposing calendar on keystroke) ──
                 item(key = "search_box") {
+                    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
                     val hasActiveFilters = uiState.filterMinAmount != null || uiState.filterStartDate != null || uiState.filterEndDate != null
                     TransactionsSearchBar(
-                        searchQuery = uiState.searchQuery,
+                        searchQuery = searchQuery,
                         onSearchQueryChange = { viewModel.onSearchQueryChanged(it) },
                         hasActiveFilters = hasActiveFilters,
                         onFilterClick = { showFilterSheet = true }
@@ -308,7 +315,9 @@ fun TransactionsScreen(
                         viewModel.toggleTransactionSelection(tx.id)
                     },
                     onLoadMore = { visibleRecentCount += 25 },
-                    selectedAccountId = uiState.selectedAccountId
+                    selectedAccountId = uiState.selectedAccountId,
+                    categoriesById = categoriesById,
+                    accountsById = accountsById
                 )
             }
 

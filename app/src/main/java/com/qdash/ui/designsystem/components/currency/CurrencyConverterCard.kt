@@ -14,6 +14,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.CURRENCY_ARABIC_NAMES
 import com.qdash.domain.model.ExchangeRate
 import com.qdash.ui.designsystem.components.AppCard
@@ -21,7 +22,6 @@ import com.qdash.ui.designsystem.components.CardVariant
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.SpacingTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
-import java.text.DecimalFormat
 
 /**
  * Dual-field converter card:
@@ -44,15 +44,21 @@ fun CurrencyConverterCard(
     useWesternNumerals: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val formatter = DecimalFormat("#,##0.##", java.text.DecimalFormatSymbols(java.util.Locale.US))
-    val allCodes = (listOf("DZD") + availableCurrencies.map { it.currencyCode }).distinct()
-    val flagMap = buildMap {
-        put("DZD", "🇩🇿")
-        availableCurrencies.forEach { put(it.currencyCode, it.countryFlagEmoji) }
+    val allCodes = remember(availableCurrencies) {
+        (listOf("DZD") + availableCurrencies.map { it.currencyCode }).distinct()
+    }
+    val flagMap = remember(availableCurrencies) {
+        buildMap(availableCurrencies.size + 1) {
+            put("DZD", "🇩🇿")
+            availableCurrencies.forEach { put(it.currencyCode, it.countryFlagEmoji) }
+        }
     }
 
-    val rawResult = if (result > 0.0) formatter.format(result) else ""
-    val displayResult = com.qdash.core.utils.FormatterUtils.convertNumerals(rawResult, useWesternNumerals)
+    val displayResult = remember(result, useWesternNumerals) {
+        if (result > 0.0) {
+            FormatterUtils.convertNumerals(FormatterUtils.formatDecimalUpToTwo(result), useWesternNumerals)
+        } else ""
+    }
 
     AppCard(
         modifier = modifier.fillMaxWidth(),

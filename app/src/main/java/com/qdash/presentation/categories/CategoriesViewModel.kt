@@ -9,6 +9,8 @@ import com.qdash.domain.model.Category
 import com.qdash.domain.model.CategoryType
 import com.qdash.domain.repository.CategorizationRepository
 import com.qdash.domain.repository.CategoryRepository
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -111,7 +113,7 @@ class CategoriesViewModel(
                         emptyList()
                     }
                     Triple(Pair(allCats, roots), Pair(counts, selectedParent), subs)
-                }.collect { (catsPair, metaPair, subs) ->
+                }.flowOn(Dispatchers.Default).collect { (catsPair, metaPair, subs) ->
                     val (allCats, roots) = catsPair
                     val (counts, selectedParent) = metaPair
                     _uiState.update {
@@ -125,6 +127,8 @@ class CategoriesViewModel(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) }
             }
@@ -133,14 +137,6 @@ class CategoriesViewModel(
 
     fun selectParent(category: Category?) {
         _selectedParentId.value = category?.id
-        if (category == null) {
-            _uiState.update { it.copy(selectedParent = null, subcategories = emptyList()) }
-        } else {
-            val subs = _uiState.value.allCategories
-                .filter { it.parentId == category.id }
-                .sortedBy { it.sortOrder }
-            _uiState.update { it.copy(selectedParent = category, subcategories = subs) }
-        }
     }
 
     fun addCategory(

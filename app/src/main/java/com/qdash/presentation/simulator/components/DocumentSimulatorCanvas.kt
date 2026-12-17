@@ -1,6 +1,7 @@
 package com.qdash.presentation.simulator.components
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -164,10 +165,8 @@ fun ChequeVisualView(
         ) {
             // ======= CREAM SECURITY PAPER BODY =======
             Box(modifier = Modifier.fillMaxWidth()) {
-                // Security background: cream paper, guilloché frieze, wave threads & Grande Poste watermark
-                Canvas(modifier = Modifier.matchParentSize()) {
-                    drawPostalCheckSecurityBackground()
-                }
+                // Security background: cream paper, guilloché frieze, wave threads & Grande Poste watermark (cached per size)
+                Box(modifier = Modifier.matchParentSize().drawPostalCheckSecurityBackground())
 
                 Column(
                     modifier = Modifier
@@ -1048,266 +1047,243 @@ private fun Modifier.focusHighlightModifier(
  * 3. Top ornamental yellow-gold guilloché border & side margins (#EFE08B / #E8D575)
  * 4. Subtle arched Algiers Grande Poste building watermark on the right half (#F3E8A6)
  */
-private fun DrawScope.drawPostalCheckSecurityBackground() {
-    val w = size.width
-    val h = size.height
+private val CheckSideArchOffsets = floatArrayOf(0.06f, 0.21f, 0.67f, 0.82f)
+private val CheckPaperColors = listOf(CheckCreamTop, CheckCreamMid, CheckCreamTop)
 
-    // 1. Base cream-yellow paper gradient
-    drawRect(
-        brush = Brush.verticalGradient(
-            colors = listOf(CheckCreamTop, CheckCreamMid, CheckCreamTop)
-        )
-    )
+private fun Modifier.drawPostalCheckSecurityBackground(): Modifier =
+    drawWithCache {
+        val w = size.width
+        val h = size.height
+        if (w <= 0f || h <= 0f) return@drawWithCache onDrawBehind {}
 
-    // 2. Subtle wavy micro-guilloché security threads across the cream body
-    val waveSpacing = 4.2.dp.toPx()
-    val waveAmplitude = 1.1.dp.toPx()
-    val waveCycles = 18f
-    var y = 14.dp.toPx()
-    var rowIdx = 0
-    while (y < h - 4.dp.toPx()) {
-        val wavePath = Path()
-        val steps = 48
-        val phase = (rowIdx % 3) * (PI.toFloat() / 3f)
-        for (i in 0..steps) {
-            val x = (i / steps.toFloat()) * w
-            val wy = y + sin((i / steps.toFloat()) * 2f * PI.toFloat() * waveCycles + phase) * waveAmplitude
-            if (i == 0) wavePath.moveTo(x, wy) else wavePath.lineTo(x, wy)
+        val twoPi = 2f * PI.toFloat()
+        val paperBrush = Brush.verticalGradient(colors = CheckPaperColors)
+
+        // 2. Wavy micro-guilloché security threads merged into a single cached Path
+        val waveSpacing = 4.2.dp.toPx()
+        val waveAmplitude = 1.1.dp.toPx()
+        val waveCycles = 18f
+        val wavesPath = Path()
+        val waveSteps = 48
+        val waveBottom = h - 4.dp.toPx()
+        var y = 14.dp.toPx()
+        var rowIdx = 0
+        while (y < waveBottom) {
+            val phase = (rowIdx % 3) * (PI.toFloat() / 3f)
+            for (i in 0..waveSteps) {
+                val t = i / waveSteps.toFloat()
+                val x = t * w
+                val wy = y + sin(t * twoPi * waveCycles + phase) * waveAmplitude
+                if (i == 0) wavesPath.moveTo(x, wy) else wavesPath.lineTo(x, wy)
+            }
+            y += waveSpacing
+            rowIdx++
         }
-        drawPath(
-            path = wavePath,
-            color = CheckGuillocheLight.copy(alpha = 0.24f),
-            style = Stroke(width = 0.55.dp.toPx())
-        )
-        y += waveSpacing
-        rowIdx++
-    }
+        val waveColor = CheckGuillocheLight.copy(alpha = 0.24f)
+        val waveStroke = Stroke(width = 0.55.dp.toPx())
 
-    // 3. Subtle arched Grande Poste building watermark on the right half (#F3E8A6, alpha ~0.55f)
-    drawGrandePosteWatermark(w, h)
+        // 3. Grande Poste watermark cached Paths
+        val left = w * 0.48f
+        val right = w * 0.96f
+        val bw = right - left
+        val top = h * 0.23f
+        val bottom = h * 0.94f
+        val bh = bottom - top
+        val wmFillCol = CheckBuildingWatermark.copy(alpha = 0.55f)
+        val wmLineCol = CheckGuillocheGold.copy(alpha = 0.48f)
+        val wmStroke = Stroke(width = 0.8.dp.toPx())
 
-    // 4. Top ornamental yellow-gold guilloché border (#EFE08B / #E8D575)
-    drawTopGuillocheBorder(w, h)
-}
+        val towerLeft = left + bw * 0.02f
+        val towerW = bw * 0.17f
+        val towerTop = top + bh * 0.12f
+        val towerBody = Path().apply {
+            moveTo(towerLeft, bottom)
+            lineTo(towerLeft, towerTop + bh * 0.14f)
+            lineTo(towerLeft + towerW * 0.22f, towerTop + bh * 0.14f)
+            lineTo(towerLeft + towerW * 0.22f, towerTop)
+            lineTo(towerLeft + towerW * 0.78f, towerTop)
+            lineTo(towerLeft + towerW * 0.78f, towerTop + bh * 0.14f)
+            lineTo(towerLeft + towerW, towerTop + bh * 0.14f)
+            lineTo(towerLeft + towerW, bottom)
+            close()
+        }
 
-private fun DrawScope.drawTopGuillocheBorder(w: Float, h: Float) {
-    val bandHeight = 13.dp.toPx()
+        val facadeLeft = towerLeft + towerW * 0.92f
+        val facadeW = right - facadeLeft
+        val roofY = top + bh * 0.28f
+        val domeCx = facadeLeft + facadeW * 0.50f
+        val domeR = facadeW * 0.095f
+        val domePath = Path().apply {
+            arcTo(
+                rect = Rect(domeCx - domeR, roofY - domeR * 1.4f, domeCx + domeR, roofY + domeR * 0.4f),
+                startAngleDegrees = 180f,
+                sweepAngleDegrees = 180f,
+                forceMoveTo = false
+            )
+            close()
+        }
 
-    // Soft top gold wash
-    drawRect(
-        brush = Brush.verticalGradient(
+        val facadePath = Path().apply {
+            moveTo(facadeLeft, bottom)
+            lineTo(facadeLeft, roofY)
+            val merlons = 14
+            val step = facadeW / merlons
+            for (i in 0 until merlons) {
+                val mx = facadeLeft + i * step
+                val dip = if (i % 2 == 1) bh * 0.03f else 0f
+                lineTo(mx, roofY + dip)
+                lineTo(mx + step, roofY + dip)
+            }
+            lineTo(right, bottom)
+            close()
+        }
+
+        val centerArchW = facadeW * 0.24f
+        val centerArchLeft = domeCx - centerArchW / 2f
+        val centerArchTop = roofY + bh * 0.18f
+        val centerArchPath = Path().apply {
+            moveTo(centerArchLeft, bottom)
+            lineTo(centerArchLeft, centerArchTop + centerArchW * 0.55f)
+            quadraticTo(
+                domeCx, centerArchTop - centerArchW * 0.15f,
+                centerArchLeft + centerArchW, centerArchTop + centerArchW * 0.55f
+            )
+            lineTo(centerArchLeft + centerArchW, bottom)
+            close()
+        }
+        val centerArchFill = CheckCreamMid.copy(alpha = 0.55f)
+
+        val sideArchesPath = Path()
+        val sideArchW = facadeW * 0.11f
+        val sideArchTop = roofY + bh * 0.27f
+        for (frac in CheckSideArchOffsets) {
+            val ax = facadeLeft + facadeW * frac
+            sideArchesPath.moveTo(ax, bottom)
+            sideArchesPath.lineTo(ax, sideArchTop + sideArchW * 0.55f)
+            sideArchesPath.quadraticTo(
+                ax + sideArchW / 2f, sideArchTop,
+                ax + sideArchW, sideArchTop + sideArchW * 0.55f
+            )
+            sideArchesPath.lineTo(ax + sideArchW, bottom)
+            sideArchesPath.close()
+        }
+        val sideArchFill = CheckCreamMid.copy(alpha = 0.50f)
+
+        val windowY = roofY + bh * 0.08f
+        val windowSize = Size(facadeW * 0.045f, bh * 0.08f)
+
+        // 4. Top ornamental guilloché border & side margins cached
+        val bandHeight = 13.dp.toPx()
+        val bandSize = Size(w, bandHeight)
+        val topWashBrush = Brush.verticalGradient(
             colors = listOf(
                 CheckGuillocheLight.copy(alpha = 0.50f),
                 CheckGuillocheLight.copy(alpha = 0.10f)
             ),
             startY = 0f,
             endY = bandHeight
-        ),
-        size = Size(w, bandHeight)
-    )
-
-    // Repeating diamond/rosette guilloché medallions across the top edge
-    val medallionW = 14.dp.toPx()
-    val count = (w / medallionW).toInt() + 1
-    val strokeThin = 0.85.dp.toPx()
-    val cy = bandHeight * 0.45f
-    val rx = medallionW * 0.48f
-    val ry = bandHeight * 0.36f
-
-    for (i in 0..count) {
-        val cx = i * medallionW
-        val diamond = Path().apply {
-            moveTo(cx, cy - ry)
-            quadraticTo(cx + rx * 0.55f, cy - ry * 0.45f, cx + rx, cy)
-            quadraticTo(cx + rx * 0.55f, cy + ry * 0.45f, cx, cy + ry)
-            quadraticTo(cx - rx * 0.55f, cy + ry * 0.45f, cx - rx, cy)
-            quadraticTo(cx - rx * 0.55f, cy - ry * 0.45f, cx, cy - ry)
-            close()
+        )
+        val medallionW = 14.dp.toPx()
+        val medallionCount = (w / medallionW).toInt() + 1
+        val cy = bandHeight * 0.45f
+        val rx = medallionW * 0.48f
+        val ry = bandHeight * 0.36f
+        val diamondsPath = Path()
+        for (i in 0..medallionCount) {
+            val cx = i * medallionW
+            diamondsPath.moveTo(cx, cy - ry)
+            diamondsPath.quadraticTo(cx + rx * 0.55f, cy - ry * 0.45f, cx + rx, cy)
+            diamondsPath.quadraticTo(cx + rx * 0.55f, cy + ry * 0.45f, cx, cy + ry)
+            diamondsPath.quadraticTo(cx - rx * 0.55f, cy + ry * 0.45f, cx - rx, cy)
+            diamondsPath.quadraticTo(cx - rx * 0.55f, cy - ry * 0.45f, cx, cy - ry)
+            diamondsPath.close()
         }
-        drawPath(
-            path = diamond,
-            color = CheckGuillocheLight.copy(alpha = 0.45f)
-        )
-        drawPath(
-            path = diamond,
-            color = CheckGuillocheGold.copy(alpha = 0.85f),
-            style = Stroke(width = strokeThin)
-        )
-        drawCircle(
-            color = CheckGuillocheGold.copy(alpha = 0.70f),
-            radius = 1.6.dp.toPx(),
-            center = Offset(cx, cy),
-            style = Stroke(width = 0.7.dp.toPx())
-        )
-    }
+        val diamondFill = CheckGuillocheLight.copy(alpha = 0.45f)
+        val diamondStrokeColor = CheckGuillocheGold.copy(alpha = 0.85f)
+        val diamondStroke = Stroke(width = 0.85.dp.toPx())
+        val dotColor = CheckGuillocheGold.copy(alpha = 0.70f)
+        val dotRadius = 1.6.dp.toPx()
+        val dotStroke = Stroke(width = 0.7.dp.toPx())
 
-    // Interlocking sine braid along bottom of the top ornamental frieze
-    val braidPathA = Path()
-    val braidPathB = Path()
-    val braidSteps = 96
-    val braidY = bandHeight * 0.82f
-    val braidAmp = 2.0.dp.toPx()
-    for (i in 0..braidSteps) {
-        val t = i / braidSteps.toFloat()
-        val x = t * w
-        val angle = t * 2f * PI.toFloat() * (w / medallionW)
-        val ya = braidY + sin(angle) * braidAmp
-        val yb = braidY - sin(angle) * braidAmp
-        if (i == 0) {
-            braidPathA.moveTo(x, ya)
-            braidPathB.moveTo(x, yb)
-        } else {
-            braidPathA.lineTo(x, ya)
-            braidPathB.lineTo(x, yb)
+        val braidPathA = Path()
+        val braidPathB = Path()
+        val braidSteps = 96
+        val braidY = bandHeight * 0.82f
+        val braidAmp = 2.0.dp.toPx()
+        val braidFreq = twoPi * (w / medallionW)
+        for (i in 0..braidSteps) {
+            val t = i / braidSteps.toFloat()
+            val x = t * w
+            val s = sin(t * braidFreq) * braidAmp
+            if (i == 0) {
+                braidPathA.moveTo(x, braidY + s)
+                braidPathB.moveTo(x, braidY - s)
+            } else {
+                braidPathA.lineTo(x, braidY + s)
+                braidPathB.lineTo(x, braidY - s)
+            }
+        }
+        val braidColorA = CheckGuillocheGold.copy(alpha = 0.75f)
+        val braidColorB = CheckGuillocheLight.copy(alpha = 0.85f)
+        val braidStroke = Stroke(width = 0.65.dp.toPx())
+
+        val sideW = 5.dp.toPx()
+        val sideStep = 10.dp.toPx()
+        val sideLeftX = 1.dp.toPx()
+        val sideRightX = w - sideW
+        val sideOvalSize = Size(sideW - sideLeftX, sideStep * 0.85f)
+        val sideOvalColor = CheckGuillocheGold.copy(alpha = 0.35f)
+        val sideOvalStroke = Stroke(width = 0.6.dp.toPx())
+
+        onDrawBehind {
+            drawRect(brush = paperBrush)
+            drawPath(path = wavesPath, color = waveColor, style = waveStroke)
+
+            drawPath(towerBody, wmFillCol)
+            drawPath(towerBody, wmLineCol, style = wmStroke)
+            drawPath(domePath, wmFillCol)
+            drawPath(domePath, wmLineCol, style = wmStroke)
+            drawPath(facadePath, wmFillCol)
+            drawPath(facadePath, wmLineCol, style = wmStroke)
+            drawPath(centerArchPath, centerArchFill)
+            drawPath(centerArchPath, wmLineCol, style = wmStroke)
+            drawPath(sideArchesPath, sideArchFill)
+            drawPath(sideArchesPath, wmLineCol, style = wmStroke)
+            for (i in 0..7) {
+                val wx = facadeLeft + facadeW * (0.07f + i * 0.12f)
+                drawArc(
+                    color = wmLineCol,
+                    startAngle = 180f,
+                    sweepAngle = 180f,
+                    useCenter = false,
+                    topLeft = Offset(wx, windowY),
+                    size = windowSize,
+                    style = wmStroke
+                )
+            }
+
+            drawRect(brush = topWashBrush, size = bandSize)
+            drawPath(path = diamondsPath, color = diamondFill)
+            drawPath(path = diamondsPath, color = diamondStrokeColor, style = diamondStroke)
+            for (i in 0..medallionCount) {
+                drawCircle(
+                    color = dotColor,
+                    radius = dotRadius,
+                    center = Offset(i * medallionW, cy),
+                    style = dotStroke
+                )
+            }
+            drawPath(braidPathA, braidColorA, style = braidStroke)
+            drawPath(braidPathB, braidColorB, style = braidStroke)
+
+            var sy = bandHeight
+            while (sy < waveBottom) {
+                drawOval(color = sideOvalColor, topLeft = Offset(sideLeftX, sy), size = sideOvalSize, style = sideOvalStroke)
+                drawOval(color = sideOvalColor, topLeft = Offset(sideRightX, sy), size = sideOvalSize, style = sideOvalStroke)
+                sy += sideStep
+            }
         }
     }
-    drawPath(braidPathA, CheckGuillocheGold.copy(alpha = 0.75f), style = Stroke(width = 0.65.dp.toPx()))
-    drawPath(braidPathB, CheckGuillocheLight.copy(alpha = 0.85f), style = Stroke(width = 0.65.dp.toPx()))
-
-    // Subtle vertical guilloché side borders on left and right edges
-    val sideW = 5.dp.toPx()
-    val sideStep = 10.dp.toPx()
-    var sy = bandHeight
-    while (sy < h - 4.dp.toPx()) {
-        drawOval(
-            color = CheckGuillocheGold.copy(alpha = 0.35f),
-            topLeft = Offset(1.dp.toPx(), sy),
-            size = Size(sideW - 1.dp.toPx(), sideStep * 0.85f),
-            style = Stroke(width = 0.6.dp.toPx())
-        )
-        drawOval(
-            color = CheckGuillocheGold.copy(alpha = 0.35f),
-            topLeft = Offset(w - sideW, sy),
-            size = Size(sideW - 1.dp.toPx(), sideStep * 0.85f),
-            style = Stroke(width = 0.6.dp.toPx())
-        )
-        sy += sideStep
-    }
-}
-
-private fun DrawScope.drawGrandePosteWatermark(w: Float, h: Float) {
-    // Positioned on the right half of the check (x: 48%..97%, y: 24%..95%)
-    val left = w * 0.48f
-    val right = w * 0.96f
-    val bw = right - left
-    val top = h * 0.23f
-    val bottom = h * 0.94f
-    val bh = bottom - top
-
-    val fillCol = CheckBuildingWatermark.copy(alpha = 0.55f)
-    val lineCol = CheckGuillocheGold.copy(alpha = 0.48f)
-    val stroke = Stroke(width = 0.8.dp.toPx())
-
-    // Left stepped Moorish tower / minaret silhouette
-    val towerLeft = left + bw * 0.02f
-    val towerW = bw * 0.17f
-    val towerTop = top + bh * 0.12f
-    val towerBody = Path().apply {
-        moveTo(towerLeft, bottom)
-        lineTo(towerLeft, towerTop + bh * 0.14f)
-        lineTo(towerLeft + towerW * 0.22f, towerTop + bh * 0.14f)
-        lineTo(towerLeft + towerW * 0.22f, towerTop)
-        lineTo(towerLeft + towerW * 0.78f, towerTop)
-        lineTo(towerLeft + towerW * 0.78f, towerTop + bh * 0.14f)
-        lineTo(towerLeft + towerW, towerTop + bh * 0.14f)
-        lineTo(towerLeft + towerW, bottom)
-        close()
-    }
-    drawPath(towerBody, fillCol)
-    drawPath(towerBody, lineCol, style = stroke)
-
-    // Main arched palace facade
-    val facadeLeft = towerLeft + towerW * 0.92f
-    val facadeW = right - facadeLeft
-    val roofY = top + bh * 0.28f
-    val domeCx = facadeLeft + facadeW * 0.50f
-
-    // Rooftop cupola/dome
-    val domePath = Path().apply {
-        val domeR = facadeW * 0.095f
-        arcTo(
-            rect = Rect(domeCx - domeR, roofY - domeR * 1.4f, domeCx + domeR, roofY + domeR * 0.4f),
-            startAngleDegrees = 180f,
-            sweepAngleDegrees = 180f,
-            forceMoveTo = false
-        )
-        close()
-    }
-    drawPath(domePath, fillCol)
-    drawPath(domePath, lineCol, style = stroke)
-
-    // Facade body with crenellated parapet
-    val facadePath = Path().apply {
-        moveTo(facadeLeft, bottom)
-        lineTo(facadeLeft, roofY)
-        val merlons = 14
-        val step = facadeW / merlons
-        for (i in 0 until merlons) {
-            val mx = facadeLeft + i * step
-            val dip = if (i % 2 == 1) bh * 0.03f else 0f
-            lineTo(mx, roofY + dip)
-            lineTo(mx + step, roofY + dip)
-        }
-        lineTo(right, bottom)
-        close()
-    }
-    drawPath(facadePath, fillCol)
-    drawPath(facadePath, lineCol, style = stroke)
-
-    // Central grand Moorish horseshoe arch
-    val centerArchW = facadeW * 0.24f
-    val centerArchLeft = domeCx - centerArchW / 2f
-    val centerArchTop = roofY + bh * 0.18f
-    val centerArchPath = Path().apply {
-        moveTo(centerArchLeft, bottom)
-        lineTo(centerArchLeft, centerArchTop + centerArchW * 0.55f)
-        quadraticTo(
-            domeCx, centerArchTop - centerArchW * 0.15f,
-            centerArchLeft + centerArchW, centerArchTop + centerArchW * 0.55f
-        )
-        lineTo(centerArchLeft + centerArchW, bottom)
-        close()
-    }
-    drawPath(centerArchPath, CheckCreamMid.copy(alpha = 0.55f))
-    drawPath(centerArchPath, lineCol, style = stroke)
-
-    // Flanking symmetrical Moorish arcade arches (2 left, 2 right)
-    val sideOffsets = listOf(0.06f, 0.21f, 0.67f, 0.82f)
-    val sideArchW = facadeW * 0.11f
-    val sideArchTop = roofY + bh * 0.27f
-    for (frac in sideOffsets) {
-        val ax = facadeLeft + facadeW * frac
-        val arch = Path().apply {
-            moveTo(ax, bottom)
-            lineTo(ax, sideArchTop + sideArchW * 0.55f)
-            quadraticTo(
-                ax + sideArchW / 2f, sideArchTop,
-                ax + sideArchW, sideArchTop + sideArchW * 0.55f
-            )
-            lineTo(ax + sideArchW, bottom)
-            close()
-        }
-        drawPath(arch, CheckCreamMid.copy(alpha = 0.50f))
-        drawPath(arch, lineCol, style = stroke)
-    }
-
-    // Upper gallery small arched windows
-    val windowY = roofY + bh * 0.08f
-    val windowH = bh * 0.08f
-    val windowW = facadeW * 0.045f
-    for (i in 0..7) {
-        val wx = facadeLeft + facadeW * (0.07f + i * 0.12f)
-        drawArc(
-            color = lineCol,
-            startAngle = 180f,
-            sweepAngle = 180f,
-            useCenter = false,
-            topLeft = Offset(wx, windowY),
-            size = Size(windowW, windowH),
-            style = stroke
-        )
-    }
-}
 
 /**
  * Splits amount-in-words at clean word boundaries so Line 1 fits between the French & Arabic

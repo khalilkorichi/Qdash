@@ -9,6 +9,8 @@ import com.qdash.domain.repository.AccountRepository
 import com.qdash.domain.repository.CategoryRepository
 import com.qdash.domain.repository.TransactionRepository
 import com.qdash.domain.usecase.budget.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -31,6 +33,15 @@ class BudgetGoalsViewModel(
     private var accountsJob: Job? = null
     private var budgetGoalsJob: Job? = null
     private var detailsJob: Job? = null
+    private var activeDetailsKey: DetailsKey? = null
+
+    private data class DetailsKey(
+        val id: Long,
+        val startDate: Long,
+        val endDate: Long,
+        val linkedCategoryId: Long?,
+        val budgetType: BudgetType
+    )
 
     init {
         loadData()
@@ -58,6 +69,8 @@ class BudgetGoalsViewModel(
                 categoryRepository.getAllCategories().collectLatest { categories ->
                     _uiState.update { it.copy(categories = categories) }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (_: Exception) {
             }
         }
@@ -68,6 +81,8 @@ class BudgetGoalsViewModel(
                     accountRepository.getAllAccounts().collectLatest { accounts ->
                         _uiState.update { it.copy(accounts = accounts) }
                     }
+                } catch (e: CancellationException) {
+                    throw e
                 } catch (_: Exception) {
                 }
             }
@@ -89,10 +104,23 @@ class BudgetGoalsViewModel(
                     if (currentSelected != null) {
                         val refreshedSelected = budgets.find { it.id == currentSelected.id }
                         if (refreshedSelected != null) {
-                            loadBudgetDetails(refreshedSelected)
+                            val nextKey = DetailsKey(
+                                refreshedSelected.id,
+                                refreshedSelected.startDate,
+                                refreshedSelected.endDate,
+                                refreshedSelected.linkedCategoryId,
+                                refreshedSelected.budgetType
+                            )
+                            if (nextKey != activeDetailsKey) {
+                                loadBudgetDetails(refreshedSelected)
+                            } else if (refreshedSelected != currentSelected) {
+                                _uiState.update { it.copy(selectedBudget = refreshedSelected) }
+                            }
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, errorMessage = e.localizedMessage) }
             }
@@ -153,6 +181,8 @@ class BudgetGoalsViewModel(
         viewModelScope.launch {
             deleteBudgetGoalUseCase(budgetGoal)
             if (_uiState.value.selectedBudget?.id == budgetGoal.id) {
+                detailsJob?.cancel()
+                activeDetailsKey = null
                 _uiState.update { it.copy(selectedBudget = null, selectedBudgetTransactions = emptyList()) }
             }
         }
@@ -164,31 +194,41 @@ class BudgetGoalsViewModel(
     }
 
     fun loadBudgetDetails(budgetGoal: BudgetGoal) {
+        activeDetailsKey = DetailsKey(
+            budgetGoal.id,
+            budgetGoal.startDate,
+            budgetGoal.endDate,
+            budgetGoal.linkedCategoryId,
+            budgetGoal.budgetType
+        )
         detailsJob?.cancel()
         detailsJob = viewModelScope.launch {
-            transactionRepository.getAllTransactions().collectLatest { allTransactions ->
-                val targetCatIds: Set<Long> = if (budgetGoal.budgetType == BudgetType.CATEGORY && budgetGoal.linkedCategoryId != null) {
-                    val subIds = _uiState.value.categories
-                        .filter { it.parentId == budgetGoal.linkedCategoryId }
-                        .map { it.id }
-                    setOf(budgetGoal.linkedCategoryId) + subIds
-                } else emptySet()
+            transactionRepository.getTransactionsByDateRange(budgetGoal.startDate, budgetGoal.endDate)
+                .map { rangeTransactions ->
+                    val targetCatIds: Set<Long> = if (budgetGoal.budgetType == BudgetType.CATEGORY && budgetGoal.linkedCategoryId != null) {
+                        val subIds = _uiState.value.categories
+                            .filter { it.parentId == budgetGoal.linkedCategoryId }
+                            .map { it.id }
+                        setOf(budgetGoal.linkedCategoryId) + subIds
+                    } else emptySet()
 
-                val filtered = allTransactions.filter { tx ->
-                    tx.type == TransactionType.EXPENSE &&
-                            tx.date in budgetGoal.startDate..budgetGoal.endDate &&
-                            (budgetGoal.budgetType != BudgetType.CATEGORY ||
-                                    budgetGoal.linkedCategoryId == null ||
-                                    tx.categoryId in targetCatIds)
-                }.sortedByDescending { it.date }
-
-                _uiState.update {
-                    it.copy(
-                        selectedBudget = budgetGoal,
-                        selectedBudgetTransactions = filtered
-                    )
+                    rangeTransactions.filter { tx ->
+                        tx.type == TransactionType.EXPENSE &&
+                                tx.date in budgetGoal.startDate..budgetGoal.endDate &&
+                                (budgetGoal.budgetType != BudgetType.CATEGORY ||
+                                        budgetGoal.linkedCategoryId == null ||
+                                        tx.categoryId in targetCatIds)
+                    }.sortedByDescending { it.date }
                 }
-            }
+                .flowOn(Dispatchers.Default)
+                .collectLatest { filtered ->
+                    _uiState.update {
+                        it.copy(
+                            selectedBudget = it.selectedBudget?.takeIf { sel -> sel.id == budgetGoal.id } ?: budgetGoal,
+                            selectedBudgetTransactions = filtered
+                        )
+                    }
+                }
         }
     }
 }

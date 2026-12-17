@@ -12,6 +12,7 @@ import com.qdash.domain.repository.AccountRepository
 import com.qdash.domain.repository.AmanaRepository
 import com.qdash.domain.repository.TransactionRepository
 import com.qdash.domain.repository.CategoryRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -77,7 +78,8 @@ class AccountDetailsViewModel(
                         accounts = flowArray[4] as List<Account>
                     )
                 }.collect { data ->
-                    val account = accountRepository.getAccountById(accountId)
+                    val account = data.accounts.firstOrNull { it.id == accountId }
+                        ?: accountRepository.getAccountById(accountId)
                     _uiState.update {
                         it.copy(
                             account = account,
@@ -90,6 +92,8 @@ class AccountDetailsViewModel(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, error = e.localizedMessage) }
             }

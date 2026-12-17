@@ -22,7 +22,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
@@ -37,8 +36,15 @@ import com.qdash.core.utils.FormatterUtils
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.MotionTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+private val Hours24List = List(24) { it.toString().padStart(2, '0') }
+private val Hours12List = List(12) { (it + 1).toString() }
+private val MinutesList = List(60) { it.toString().padStart(2, '0') }
+private val AmPmRtlList = listOf("ص", "م")
+private val AmPmLtrList = listOf("am", "pm")
 
 private data class PresetTime(
     val hour: Int,
@@ -146,13 +152,9 @@ fun AppTimePickerDialog(
                         horizontalArrangement = Arrangement.Center,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        val hoursList = if (is24Hour) {
-                            (0..23).map { "%02d".format(it) }
-                        } else {
-                            (1..12).map { "%d".format(it) }
-                        }
-                        val minutesList = (0..59).map { "%02d".format(it) }
-                        val amPmList = if (isRtl) listOf("ص", "م") else listOf("am", "pm")
+                        val hoursList = if (is24Hour) Hours24List else Hours12List
+                        val minutesList = MinutesList
+                        val amPmList = if (isRtl) AmPmRtlList else AmPmLtrList
 
                         val initialHourIndex = if (is24Hour) {
                             selectedHour
@@ -318,14 +320,16 @@ private fun WheelColumn(
     val lazyListState = rememberLazyListState(initialFirstVisibleItemIndex = virtualIndex)
     val snapFlingBehavior = rememberSnapFlingBehavior(lazyListState = lazyListState)
 
-    // Sync scroll state with external selection
-    LaunchedEffect(lazyListState.firstVisibleItemIndex) {
-        val realIndex = if (isInfinite) {
-            lazyListState.firstVisibleItemIndex % items.size
-        } else {
-            lazyListState.firstVisibleItemIndex
-        }
-        onIndexSelected(realIndex.coerceIn(0, items.lastIndex))
+    val latestOnIndexSelected by rememberUpdatedState(onIndexSelected)
+
+    // Sync scroll state with external selection via snapshotFlow (no recomposition on scroll)
+    LaunchedEffect(lazyListState, items.size, isInfinite) {
+        snapshotFlow { lazyListState.firstVisibleItemIndex }
+            .distinctUntilChanged()
+            .collect { visibleIndex ->
+                val realIndex = if (isInfinite) visibleIndex % items.size else visibleIndex
+                latestOnIndexSelected(realIndex.coerceIn(0, items.lastIndex))
+            }
     }
 
     // Scroll programmatically when initialIndex changes from presets
@@ -357,9 +361,11 @@ private fun WheelColumn(
             modifier = Modifier.fillMaxWidth()
         ) {
             val totalItems = if (isInfinite) items.size * 1000 else items.size
-            items(totalItems) { index ->
+            items(totalItems, key = { it }) { index ->
                 val realIndex = if (isInfinite) index % items.size else index
-                val isSelected = index == lazyListState.firstVisibleItemIndex
+                val isSelected by remember(index, lazyListState) {
+                    derivedStateOf { index == lazyListState.firstVisibleItemIndex }
+                }
 
                 Box(
                     modifier = Modifier
@@ -414,19 +420,24 @@ private fun TimePickerConfirmButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.97f else 1f,
         animationSpec = MotionTokens.springBouncy(),
         label = "time_confirm_scale"
     )
+    val onBgColor = remember(backgroundColor) { com.qdash.ui.theme.bestOnColor(backgroundColor) }
     Surface(
         onClick = onClick,
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .height(50.dp),
         shape = ShapeTokens.Md,
         color = backgroundColor,
-        contentColor = com.qdash.ui.theme.bestOnColor(backgroundColor),
+        contentColor = onBgColor,
         interactionSource = interactionSource
     ) {
         Row(

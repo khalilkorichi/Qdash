@@ -252,7 +252,7 @@ internal fun NotificationItemCard(
 
     val cardInteractionSource = remember { MutableInteractionSource() }
     val isCardPressed by cardInteractionSource.collectIsPressedAsState()
-    val cardScale by animateFloatAsState(
+    val cardScaleState = animateFloatAsState(
         targetValue = if (isCardPressed) 0.985f else 1f,
         animationSpec = MotionTokens.springResponsive(),
         label = "notif_card_scale"
@@ -261,11 +261,15 @@ internal fun NotificationItemCard(
     Surface(
         modifier = Modifier
             .fillMaxWidth()
-            .scale(cardScale)
+            .graphicsLayer {
+                val s = cardScaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .clip(ShapeTokens.Xl)
             .clickable(
                 interactionSource = cardInteractionSource,
-                indication = ripple(bounded = true),
+                indication = NotifCardBoundedRipple,
                 onClick = { onActionClick(notification, actionSpec.route) }
             )
             .testTag("notification_item_${notification.id}"),
@@ -443,6 +447,8 @@ internal fun NotificationItemCard(
     }
 }
 
+private val NotifCardBoundedRipple = ripple(bounded = true)
+
 @Composable
 private fun NotificationPrimaryActionButton(
     actionSpec: NotificationActionSpec,
@@ -453,7 +459,7 @@ private fun NotificationPrimaryActionButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.95f else 1f,
         animationSpec = MotionTokens.springResponsive(),
         label = "action_pill_scale"
@@ -477,14 +483,18 @@ private fun NotificationPrimaryActionButton(
 
     Row(
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .heightIn(min = 34.dp)
             .clip(ShapeTokens.Full)
             .background(containerColor)
             .border(1.dp, borderColor, ShapeTokens.Full)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true),
+                indication = NotifCardBoundedRipple,
                 onClick = onClick
             )
             .padding(horizontal = 13.dp, vertical = 7.dp)

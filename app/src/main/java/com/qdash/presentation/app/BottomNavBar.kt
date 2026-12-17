@@ -43,6 +43,9 @@ import androidx.navigation.NavHostController
 import com.qdash.presentation.navigation.Screen
 import com.qdash.ui.theme.TextGray
 
+private val NavBarShape = RoundedCornerShape(24.dp)
+private val NavPillShape = RoundedCornerShape(16.dp)
+
 /**
  * Animated bottom navigation bar with notched design.
  * Shown only on main bottom-nav screens (Home, Analytics, Accounts, Settings).
@@ -79,20 +82,20 @@ internal fun FinTrackBottomNavBar(
                     .height(68.dp)
                     .shadow(
                         elevation = 12.dp,
-                        shape = RoundedCornerShape(24.dp),
+                        shape = NavBarShape,
                         ambientColor = Color.Black.copy(alpha = 0.08f),
                         spotColor = Color.Black.copy(alpha = 0.12f)
                     )
                     .background(
                         color = MaterialTheme.colorScheme.surface,
-                        shape = RoundedCornerShape(24.dp)
+                        shape = NavBarShape
                     )
                     .border(
                         width = 1.dp,
                         color = MaterialTheme.colorScheme.outline,
-                        shape = RoundedCornerShape(24.dp)
+                        shape = NavBarShape
                     )
-                    .clip(RoundedCornerShape(24.dp))
+                    .clip(NavBarShape)
             ) {
                 Row(
                     modifier = Modifier.fillMaxSize(),
@@ -232,7 +235,7 @@ internal fun BottomNavItem(
         ) {
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(16.dp))
+                    .clip(NavPillShape)
                     .background(pillBgColor)
                     .padding(horizontal = 14.dp, vertical = 5.dp),
                 contentAlignment = Alignment.Center

@@ -224,7 +224,7 @@ fun ExportScreen(
                                     androidx.compose.foundation.lazy.LazyRow(
                                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        items(uiState.categories.size) { idx ->
+                                        items(uiState.categories.size, key = { uiState.categories[it].id }) { idx ->
                                             val cat = uiState.categories[idx]
                                             val isSelected = selectedCategories.contains(cat.id)
                                             FilterChip(

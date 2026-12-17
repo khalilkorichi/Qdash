@@ -592,8 +592,9 @@ fun DownloadedUpdatesSection(
                 com.qdash.core.utils.FormatterUtils.convertNumerals(String.format("%.2f MB", file.length().toDouble() / (1024 * 1024)))
             }
             val downloadDate = remember(file) {
-                val sdf = java.text.SimpleDateFormat("yyyy-MM-dd HH:mm", java.util.Locale.getDefault())
-                com.qdash.core.utils.FormatterUtils.convertNumerals(sdf.format(java.util.Date(file.lastModified())))
+                com.qdash.core.utils.FormatterUtils.convertNumerals(
+                    com.qdash.core.utils.FormatterUtils.formatIsoDateTime(file.lastModified(), '-')
+                )
             }
 
             Card(

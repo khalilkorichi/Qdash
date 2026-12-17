@@ -16,8 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
@@ -31,6 +31,11 @@ import com.qdash.domain.model.RestorePreview
 import com.qdash.ui.designsystem.components.*
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
+
+private val SyncSpinSpec = infiniteRepeatable<Float>(
+    animation = tween(durationMillis = 1500, easing = LinearEasing),
+    repeatMode = RepeatMode.Restart
+)
 
 @Composable
 fun ProcessingOverlayDialog(isLoading: Boolean) {
@@ -66,13 +71,10 @@ fun ProcessingOverlayDialog(isLoading: Boolean) {
                         verticalArrangement = Arrangement.spacedBy(20.dp)
                     ) {
                         val infiniteTransition = rememberInfiniteTransition(label = "rotation")
-                        val rotation by infiniteTransition.animateFloat(
+                        val rotationState = infiniteTransition.animateFloat(
                             initialValue = 0f,
                             targetValue = 360f,
-                            animationSpec = infiniteRepeatable(
-                                animation = tween(durationMillis = 1500, easing = LinearEasing),
-                                repeatMode = RepeatMode.Restart
-                            ),
+                            animationSpec = SyncSpinSpec,
                             label = "rotation"
                         )
 
@@ -91,7 +93,7 @@ fun ProcessingOverlayDialog(isLoading: Boolean) {
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier
                                     .size(28.dp)
-                                    .rotate(rotation)
+                                    .graphicsLayer { rotationZ = rotationState.value }
                             )
                         }
 

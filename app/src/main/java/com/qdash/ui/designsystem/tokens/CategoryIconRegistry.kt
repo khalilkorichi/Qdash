@@ -45,12 +45,20 @@ object CategoryIconRegistry {
 
     val DEFAULT_ICON_KEY = "ic_cat_default"
 
+    private val iconsByLowerKey: Map<String, IconResourceToken> =
+        registeredIcons.associateBy { it.key.lowercase(java.util.Locale.US) }
+
+    fun getCustomVectorResId(key: String): Int? {
+        val token = iconsByLowerKey[key.lowercase(java.util.Locale.US)] ?: return null
+        return if (token.isVectorDrawable) token.drawableResId else null
+    }
+
     fun getDrawableResId(key: String): Int? {
-        val token = registeredIcons.find { it.key.equals(key, ignoreCase = true) }
+        val token = iconsByLowerKey[key.lowercase(java.util.Locale.US)]
         return token?.drawableResId ?: R.drawable.ic_cat_default
     }
 
     fun isCustomVector(key: String): Boolean {
-        return registeredIcons.any { it.key.equals(key, ignoreCase = true) && it.isVectorDrawable }
+        return iconsByLowerKey[key.lowercase(java.util.Locale.US)]?.isVectorDrawable == true
     }
 }

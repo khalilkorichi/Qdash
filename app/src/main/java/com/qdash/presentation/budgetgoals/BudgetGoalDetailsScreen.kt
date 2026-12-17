@@ -447,7 +447,7 @@ private fun EditBudgetGoalBottomSheet(
 
                 Text("اللون:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(colors) { hex ->
+                    items(colors, key = { it }) { hex ->
                         val c = safeParseColor(hex, primary)
                         val isSelected = selectedColor.equals(hex, ignoreCase = true)
                         Box(
@@ -472,7 +472,7 @@ private fun EditBudgetGoalBottomSheet(
 
                 Text("الرمز:", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(icons) { iconName ->
+                    items(icons, key = { it }) { iconName ->
                         val isSelected = selectedIcon == iconName
                         Box(
                             modifier = Modifier

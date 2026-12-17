@@ -228,7 +228,7 @@ class ViewModelFactory(
                 com.qdash.presentation.update.UpdatesViewModel(
                     checkForUpdateUseCase = container.checkForUpdateUseCase,
                     downloadUpdateUseCase = container.downloadUpdateUseCase,
-                    backupRepository = container.backupRepository,
+                    backupRepositoryProvider = { container.backupRepository },
                     notificationRepository = container.notificationRepository,
                     preferencesManager = container.preferencesManager,
                     context = context

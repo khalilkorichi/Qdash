@@ -26,6 +26,9 @@ object AiSessionGrouper {
     private val CODE_FENCE_REGEX = Regex("```[\\s\\S]*?```")
     private val MD_SYMBOLS_REGEX = Regex("[#*_`>~|]+")
     private val WHITESPACE_REGEX = Regex("\\s+")
+    private val dayMonthFormat = object : ThreadLocal<SimpleDateFormat>() {
+        override fun initialValue(): SimpleDateFormat = SimpleDateFormat("d MMM", Locale.forLanguageTag("ar-DZ"))
+    }
 
     fun group(
         sessions: List<AiChatSessionSummary>,
@@ -72,7 +75,7 @@ object AiSessionGrouper {
             minutes < 60L -> "منذ $minutes د"
             timestamp >= todayStart -> "منذ $hours س"
             timestamp >= yesterdayStart -> "أمس"
-            else -> SimpleDateFormat("d MMM", Locale.forLanguageTag("ar-DZ")).format(Date(timestamp))
+            else -> dayMonthFormat.get()!!.format(Date(timestamp))
         }
     }
 

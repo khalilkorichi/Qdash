@@ -53,6 +53,7 @@ data class SearchUiState(
 }
 
 private data class RawSearchBundle(
+    val appliedQuery: String = "",
     val transactions: List<Transaction> = emptyList(),
     val categories: List<Category> = emptyList(),
     val accounts: List<Account> = emptyList(),
@@ -60,6 +61,20 @@ private data class RawSearchBundle(
     val subscriptions: List<Subscription> = emptyList(),
     val savingGoals: List<SavingGoal> = emptyList(),
     val templates: List<TransactionTemplate> = emptyList()
+)
+
+private data class FilteredSearchBundle(
+    val appliedQuery: String = "",
+    val selectedFilters: Set<String> = emptySet(),
+    val transactions: List<Transaction> = emptyList(),
+    val categories: List<Category> = emptyList(),
+    val accounts: List<Account> = emptyList(),
+    val debts: List<Debt> = emptyList(),
+    val subscriptions: List<Subscription> = emptyList(),
+    val savingGoals: List<SavingGoal> = emptyList(),
+    val templates: List<TransactionTemplate> = emptyList(),
+    val matchedIncomeTotal: Double = 0.0,
+    val matchedExpenseTotal: Double = 0.0
 )
 
 private const val MAX_RECENT_SEARCHES = 8
@@ -79,6 +94,7 @@ class SearchViewModel(
 ) : ViewModel() {
 
     private val _query = MutableStateFlow("")
+    val query: StateFlow<String> = _query.asStateFlow()
     private val _selectedFilters = MutableStateFlow<Set<String>>(emptySet())
     private val _isSearching = MutableStateFlow(false)
     private val _recentSearches = MutableStateFlow<List<String>>(emptyList())
@@ -90,10 +106,11 @@ class SearchViewModel(
     @Suppress("UNCHECKED_CAST")
     private val _searchResults = _query
         .debounce(SEARCH_DEBOUNCE_MS)
+        .distinctUntilChanged()
         .flatMapLatest { q ->
             if (q.isBlank()) {
                 _isSearching.value = false
-                flowOf(RawSearchBundle())
+                flowOf(RawSearchBundle(appliedQuery = ""))
             } else {
                 _isSearching.value = true
                 val debtsFlow = debtRepo?.getAllDebts()?.map { list ->
@@ -138,6 +155,7 @@ class SearchViewModel(
                 ) { arr ->
                     _isSearching.value = false
                     RawSearchBundle(
+                        appliedQuery = q,
                         transactions = arr[0] as List<Transaction>,
                         categories = arr[1] as List<Category>,
                         accounts = arr[2] as List<Account>,
@@ -150,22 +168,7 @@ class SearchViewModel(
             }
         }.flowOn(kotlinx.coroutines.Dispatchers.Default)
 
-    @Suppress("UNCHECKED_CAST")
-    val uiState: StateFlow<SearchUiState> = combine(
-        _query,
-        _searchResults,
-        _isSearching,
-        _recentSearches,
-        _suggestedCategories,
-        _selectedFilters
-    ) { array ->
-        val query = array[0] as String
-        val bundle = array[1] as RawSearchBundle
-        val searching = array[2] as Boolean
-        val recents = array[3] as List<String>
-        val suggestedCats = array[4] as List<Category>
-        val filters = array[5] as Set<String>
-
+    private val _filteredBundle = combine(_searchResults, _selectedFilters) { bundle, filters ->
         val hasEntityFilter = filters.any { it in ENTITY_FILTERS }
         val wantExpenses = "المصاريف" in filters
         val wantIncomes = "المداخيل" in filters
@@ -227,15 +230,18 @@ class SearchViewModel(
             emptyList()
         }
 
-        val matchedIncomeTotal = filteredTransactions
-            .filter { it.type == TransactionType.INCOME }
-            .sumOf { it.amount }
-        val matchedExpenseTotal = filteredTransactions
-            .filter { it.type == TransactionType.EXPENSE }
-            .sumOf { it.amount }
+        var matchedIncomeTotal = 0.0
+        var matchedExpenseTotal = 0.0
+        for (tx in filteredTransactions) {
+            when (tx.type) {
+                TransactionType.INCOME -> matchedIncomeTotal += tx.amount
+                TransactionType.EXPENSE -> matchedExpenseTotal += tx.amount
+                else -> Unit
+            }
+        }
 
-        SearchUiState(
-            query = query,
+        FilteredSearchBundle(
+            appliedQuery = bundle.appliedQuery,
             selectedFilters = filters,
             transactions = filteredTransactions,
             categories = filteredCategories,
@@ -245,7 +251,28 @@ class SearchViewModel(
             savingGoals = filteredGoals,
             templates = filteredTemplates,
             matchedIncomeTotal = matchedIncomeTotal,
-            matchedExpenseTotal = matchedExpenseTotal,
+            matchedExpenseTotal = matchedExpenseTotal
+        )
+    }.flowOn(kotlinx.coroutines.Dispatchers.Default)
+
+    val uiState: StateFlow<SearchUiState> = combine(
+        _filteredBundle,
+        _isSearching,
+        _recentSearches,
+        _suggestedCategories
+    ) { filtered, searching, recents, suggestedCats ->
+        SearchUiState(
+            query = filtered.appliedQuery,
+            selectedFilters = filtered.selectedFilters,
+            transactions = filtered.transactions,
+            categories = filtered.categories,
+            accounts = filtered.accounts,
+            debts = filtered.debts,
+            subscriptions = filtered.subscriptions,
+            savingGoals = filtered.savingGoals,
+            templates = filtered.templates,
+            matchedIncomeTotal = filtered.matchedIncomeTotal,
+            matchedExpenseTotal = filtered.matchedExpenseTotal,
             isSearching = searching,
             recentSearches = recents,
             suggestedCategories = suggestedCats

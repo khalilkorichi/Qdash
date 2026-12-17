@@ -20,46 +20,43 @@ object AnalyticsCalculator {
         hasSalary: Boolean,
         salaryDay: Int
     ): List<Transaction> = when (state.selectedPeriod) {
-        "YEAR" -> transactions.filter {
-            val txCal = Calendar.getInstance().apply { timeInMillis = it.date }
-            txCal.get(Calendar.YEAR) == state.selectedYear
+        "YEAR" -> {
+            val (startOfYear, endOfYear) = FormatterUtils.yearBounds(state.selectedYear)
+            transactions.filter { it.date in startOfYear..endOfYear }
         }
         "WEEK" -> {
-            val targetCal = Calendar.getInstance().apply {
-                add(Calendar.WEEK_OF_YEAR, -state.selectedWeekOffset)
-                set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
+            val targetCal = FormatterUtils.borrowCalendar()
+            targetCal.timeInMillis = System.currentTimeMillis()
+            targetCal.add(Calendar.WEEK_OF_YEAR, -state.selectedWeekOffset)
+            targetCal.set(Calendar.DAY_OF_WEEK, targetCal.firstDayOfWeek)
+            targetCal.set(Calendar.HOUR_OF_DAY, 0)
+            targetCal.set(Calendar.MINUTE, 0)
+            targetCal.set(Calendar.SECOND, 0)
+            targetCal.set(Calendar.MILLISECOND, 0)
             val startOfWeek = targetCal.timeInMillis
             val endOfWeek = startOfWeek + (7L * 24 * 60 * 60 * 1000)
             transactions.filter { it.date in startOfWeek until endOfWeek }
         }
         "DAY" -> {
-            val targetCal = Calendar.getInstance().apply {
-                add(Calendar.DAY_OF_YEAR, -state.selectedDayOffset)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
+            val targetCal = FormatterUtils.borrowCalendar()
+            targetCal.timeInMillis = System.currentTimeMillis()
+            targetCal.add(Calendar.DAY_OF_YEAR, -state.selectedDayOffset)
+            targetCal.set(Calendar.HOUR_OF_DAY, 0)
+            targetCal.set(Calendar.MINUTE, 0)
+            targetCal.set(Calendar.SECOND, 0)
+            targetCal.set(Calendar.MILLISECOND, 0)
             val startOfDay = targetCal.timeInMillis
             val endOfDay = startOfDay + (24L * 60 * 60 * 1000)
             transactions.filter { it.date in startOfDay until endOfDay }
         }
         "MONTH" -> {
-            if (hasSalary) {
+            val (startMillis, endMillis) = if (hasSalary) {
                 val range = getSalaryCycleRangeForAnchor(salaryDay, state.selectedMonth, state.selectedYear)
-                transactions.filter { it.date in range.first.timeInMillis..range.second.timeInMillis }
+                range.first.timeInMillis to range.second.timeInMillis
             } else {
-                transactions.filter {
-                    val txCal = Calendar.getInstance().apply { timeInMillis = it.date }
-                    txCal.get(Calendar.MONTH) == state.selectedMonth &&
-                            txCal.get(Calendar.YEAR) == state.selectedYear
-                }
+                FormatterUtils.monthBounds(state.selectedYear, state.selectedMonth)
             }
+            transactions.filter { it.date in startMillis..endMillis }
         }
         else -> transactions
     }
@@ -69,53 +66,82 @@ object AnalyticsCalculator {
         expensesOnly: List<Transaction>,
         categories: List<Category>,
         totalExpensesSum: Double
-    ): List<CategoryShare> = expensesOnly
-        .groupBy { it.categoryId }
-        .map { (catId, txList) ->
-            val cat = categories.firstOrNull { it.id == catId }
-            val sum = txList.sumOf { it.amount }
+    ): List<CategoryShare> {
+        if (expensesOnly.isEmpty()) return emptyList()
+        val categoriesById = categories.associateBy { it.id }
+        val sums = HashMap<Long?, Double>()
+        val counts = HashMap<Long?, Int>()
+        for (tx in expensesOnly) {
+            val id = tx.categoryId
+            sums[id] = (sums[id] ?: 0.0) + tx.amount
+            counts[id] = (counts[id] ?: 0) + 1
+        }
+        return sums.map { (catId, sum) ->
+            val cat = catId?.let { categoriesById[it] }
             CategoryShare(
                 categoryId = catId ?: 0L,
                 categoryName = cat?.name ?: "أخرى",
                 amount = sum,
                 percentage = if (totalExpensesSum > 0) (sum / totalExpensesSum).toFloat() else 0f,
                 color = cat?.color ?: "#6C63FF",
-                transactionCount = txList.size
+                transactionCount = counts[catId] ?: 0
             )
-        }
-        .sortedByDescending { it.amount }
+        }.sortedByDescending { it.amount }
+    }
 
-    /** Build last-5-months cash-flow trend data. */
+    /** Build last-5-months cash-flow trend data in a single pass. */
     fun buildCashFlowTrend(transactions: List<Transaction>): List<CashFlowTrend> {
-        val realTrend = mutableListOf<CashFlowTrend>()
-        val todayCal = Calendar.getInstance().apply {
-            set(Calendar.DAY_OF_MONTH, 1)
-            set(Calendar.HOUR_OF_DAY, 0)
-            set(Calendar.MINUTE, 0)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
+        val months = arabicMonths
+        val cal = FormatterUtils.borrowCalendar()
+        cal.timeInMillis = System.currentTimeMillis()
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        cal.set(Calendar.HOUR_OF_DAY, 0)
+        cal.set(Calendar.MINUTE, 0)
+        cal.set(Calendar.SECOND, 0)
+        cal.set(Calendar.MILLISECOND, 0)
+        val anchorMs = cal.timeInMillis
+
+        val starts = LongArray(5)
+        val ends = LongArray(5)
+        val labels = Array(5) { "" }
+        for (idx in 0 until 5) {
+            val monthOffset = 4 - idx
+            cal.timeInMillis = anchorMs
+            cal.add(Calendar.MONTH, -monthOffset)
+            val yr = cal.get(Calendar.YEAR)
+            val mth = cal.get(Calendar.MONTH)
+            labels[idx] = "${months[mth]} ${yr % 100}"
+            starts[idx] = cal.timeInMillis
+            cal.set(Calendar.DAY_OF_MONTH, cal.getActualMaximum(Calendar.DAY_OF_MONTH))
+            cal.set(Calendar.HOUR_OF_DAY, 23)
+            cal.set(Calendar.MINUTE, 59)
+            cal.set(Calendar.SECOND, 59)
+            cal.set(Calendar.MILLISECOND, 999)
+            ends[idx] = cal.timeInMillis
         }
-        for (monthOffset in 4 downTo 0) {
-            val targetCal = (todayCal.clone() as Calendar).apply {
-                add(Calendar.MONTH, -monthOffset)
+
+        val incomes = DoubleArray(5)
+        val expenses = DoubleArray(5)
+        val minStart = starts[0]
+        val maxEnd = ends[4]
+        for (tx in transactions) {
+            val d = tx.date
+            if (d in minStart..maxEnd) {
+                for (idx in 0 until 5) {
+                    if (d <= ends[idx]) {
+                        if (d >= starts[idx]) {
+                            when (tx.type) {
+                                TransactionType.INCOME -> incomes[idx] += tx.amount
+                                TransactionType.EXPENSE -> expenses[idx] += tx.amount
+                                else -> Unit
+                            }
+                        }
+                        break
+                    }
+                }
             }
-            val yr = targetCal.get(Calendar.YEAR)
-            val mth = targetCal.get(Calendar.MONTH)
-            val monthLabel = "${arabicMonths[mth]} ${yr % 100}"
-            val monthStart = targetCal.timeInMillis
-            val monthEnd = (targetCal.clone() as Calendar).apply {
-                set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-                set(Calendar.HOUR_OF_DAY, 23)
-                set(Calendar.MINUTE, 59)
-                set(Calendar.SECOND, 59)
-                set(Calendar.MILLISECOND, 999)
-            }.timeInMillis
-            val monthTxs = transactions.filter { it.date in monthStart..monthEnd }
-            val incomeSum = monthTxs.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-            val expenseSum = monthTxs.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
-            realTrend.add(CashFlowTrend(monthLabel, incomeSum, expenseSum))
         }
-        return realTrend
+        return List(5) { idx -> CashFlowTrend(labels[idx], incomes[idx], expenses[idx]) }
     }
 
     data class SpendProjection(
@@ -219,7 +245,7 @@ object AnalyticsCalculator {
     ): WeekendWeekdayStats {
         if (state.selectedPeriod == "DAY" || expensesOnly.isEmpty()) return WeekendWeekdayStats()
 
-        val cal = Calendar.getInstance()
+        val cal = FormatterUtils.borrowCalendar()
         var weekendSum = 0.0
         var weekdaySum = 0.0
         expensesOnly.forEach { tx ->
@@ -258,12 +284,26 @@ object AnalyticsCalculator {
         val savingsGoalsSum = savingGoals.sumOf { it.currentAmount }
         val totalSavings = savingsAccsBalance + savingsGoalsSum
 
-        val threeMonthsAgoMillis = Calendar.getInstance().apply { add(Calendar.MONTH, -3); set(Calendar.DAY_OF_MONTH, 1) }.timeInMillis
-        val historicalExpenses = transactions.filter { it.type == TransactionType.EXPENSE && it.date >= threeMonthsAgoMillis }
-        val earliestTx = transactions.filter { it.type == TransactionType.EXPENSE }.minOfOrNull { it.date } ?: System.currentTimeMillis()
-        val spanMillis = System.currentTimeMillis() - earliestTx
+        val nowMs = System.currentTimeMillis()
+        val cal = FormatterUtils.borrowCalendar()
+        cal.timeInMillis = nowMs
+        cal.add(Calendar.MONTH, -3)
+        cal.set(Calendar.DAY_OF_MONTH, 1)
+        val threeMonthsAgoMillis = cal.timeInMillis
+
+        var historicalExpenseSum = 0.0
+        var earliestTx = Long.MAX_VALUE
+        for (tx in transactions) {
+            if (tx.type == TransactionType.EXPENSE) {
+                val d = tx.date
+                if (d >= threeMonthsAgoMillis) historicalExpenseSum += tx.amount
+                if (d < earliestTx) earliestTx = d
+            }
+        }
+        val effectiveEarliest = if (earliestTx == Long.MAX_VALUE) nowMs else earliestTx
+        val spanMillis = nowMs - effectiveEarliest
         val spanMonths = (spanMillis.toDouble() / (30.0 * 24 * 60 * 60 * 1000)).coerceIn(1.0, 3.0)
-        val avgMonthlyExpense = historicalExpenses.sumOf { it.amount } / spanMonths
+        val avgMonthlyExpense = historicalExpenseSum / spanMonths
 
         val runway = if (avgMonthlyExpense > 0) (totalSavings / avgMonthlyExpense).toFloat() else 0f
         val runwayStatus = when {
@@ -333,7 +373,7 @@ object AnalyticsCalculator {
     private fun countWeekendDaysInRange(startMillis: Long, endMillis: Long): Pair<Int, Int> {
         var weekendCount = 0
         var weekdayCount = 0
-        val cal = Calendar.getInstance()
+        val cal = FormatterUtils.borrowCalendar()
         cal.timeInMillis = startMillis
         val maxEnd = endMillis.coerceAtMost(startMillis + 366L * 24 * 60 * 60 * 1000)
         while (cal.timeInMillis <= maxEnd) {

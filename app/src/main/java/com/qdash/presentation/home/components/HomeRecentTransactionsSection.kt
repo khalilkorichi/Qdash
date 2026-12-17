@@ -37,9 +37,11 @@ fun LazyListScope.homeRecentTransactionsSection(
     isLoading: Boolean,
     onViewAllTransactionsClick: () -> Unit,
     primaryColor: Color,
-    onTransactionClick: ((Transaction) -> Unit)? = null
+    onTransactionClick: ((Transaction) -> Unit)? = null,
+    categoriesById: Map<Long, Category>? = null,
+    accountsById: Map<Long, Account>? = null
 ) {
-    item {
+    item(key = "home_recent_tx_header", contentType = "section_header") {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -66,11 +68,11 @@ fun LazyListScope.homeRecentTransactionsSection(
     }
 
     if (isLoading) {
-        item {
+        item(key = "home_recent_tx_skeleton", contentType = "tx_skeleton") {
             TransactionListSkeleton(modifier = Modifier.padding(horizontal = 16.dp))
         }
     } else if (recentTransactions.isEmpty()) {
-        item {
+        item(key = "home_recent_tx_empty", contentType = "tx_empty") {
             EmptyStateView(
                 title = "لا توجد معاملات مضافة!",
                 description = "اضغط على زر الإضافة العائم لإدراج أول مصروف لك اليوم.",
@@ -78,12 +80,18 @@ fun LazyListScope.homeRecentTransactionsSection(
             )
         }
     } else {
+        val catMap = categoriesById ?: categories.associateBy { it.id }
+        val accMap = accountsById ?: accounts.associateBy { it.id }
         val displayedTxs = recentTransactions.take(4)
-        itemsIndexed(displayedTxs, key = { _, tx -> tx.id }) { index, tx ->
+        itemsIndexed(
+            items = displayedTxs,
+            key = { _, tx -> tx.id },
+            contentType = { _, _ -> "recent_tx_item" }
+        ) { index, tx ->
             val navController = LocalNavController.current
-            val cat = categories.firstOrNull { it.id == tx.categoryId }
-            val accName = accounts.firstOrNull { it.id == tx.accountId }?.name ?: "غير معروف"
-            val toAccName = accounts.firstOrNull { it.id == tx.toAccountId }?.name
+            val cat = tx.categoryId?.let { catMap[it] }
+            val accName = accMap[tx.accountId]?.name ?: "غير معروف"
+            val toAccName = tx.toAccountId?.let { accMap[it]?.name }
             val isLast = index == displayedTxs.lastIndex
             val handleTxClick = {
                 if (onTransactionClick != null) {
@@ -127,7 +135,7 @@ fun LazyListScope.homeRecentTransactionsSection(
             }
         }
 
-        item {
+        item(key = "home_recent_tx_view_all", contentType = "tx_view_all") {
             Spacer(modifier = Modifier.height(4.dp))
             OutlinedButton(
                 onClick = onViewAllTransactionsClick,

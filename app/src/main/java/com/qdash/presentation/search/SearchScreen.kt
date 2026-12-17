@@ -10,6 +10,29 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import com.qdash.presentation.search.components.*
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+@Composable
+private fun IsolatedSearchTopBar(
+    queryFlow: StateFlow<String>,
+    onQueryChange: (String) -> Unit,
+    onClear: () -> Unit,
+    onBack: () -> Unit,
+    focusRequester: FocusRequester,
+    onSearch: (String) -> Unit
+) {
+    val query by queryFlow.collectAsStateWithLifecycle()
+    SearchTopBar(
+        query = query,
+        onQueryChange = onQueryChange,
+        onClear = onClear,
+        onBack = onBack,
+        focusRequester = focusRequester,
+        onSearch = { onSearch(query) }
+    )
+}
 
 @Composable
 fun SearchScreen(
@@ -24,6 +47,10 @@ fun SearchScreen(
     onBack: () -> Unit
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val isQueryBlankFlow = remember(viewModel) {
+        viewModel.query.map { it.isBlank() }.distinctUntilChanged()
+    }
+    val isQueryBlank by isQueryBlankFlow.collectAsStateWithLifecycle(initialValue = viewModel.query.value.isBlank())
     val focusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
 
@@ -34,15 +61,15 @@ fun SearchScreen(
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            SearchTopBar(
-                query = uiState.query,
-                onQueryChange = { viewModel.onQueryChange(it) },
-                onClear = { viewModel.clearQuery() },
+            IsolatedSearchTopBar(
+                queryFlow = viewModel.query,
+                onQueryChange = viewModel::onQueryChange,
+                onClear = viewModel::clearQuery,
                 onBack = onBack,
                 focusRequester = focusRequester,
-                onSearch = {
-                    if (uiState.query.isNotBlank()) {
-                        viewModel.saveRecentSearch(uiState.query)
+                onSearch = { currentQuery ->
+                    if (currentQuery.isNotBlank()) {
+                        viewModel.saveRecentSearch(currentQuery)
                         keyboardController?.hide()
                     }
                 }
@@ -56,7 +83,7 @@ fun SearchScreen(
         ) {
             AdvancedFiltersRow(
                 selectedFilters = uiState.selectedFilters,
-                onToggle = { filter -> viewModel.toggleFilter(filter) }
+                onToggle = viewModel::toggleFilter
             )
 
             when {
@@ -67,22 +94,22 @@ fun SearchScreen(
                         verticalArrangement = Arrangement.spacedBy(0.dp),
                         userScrollEnabled = false
                     ) {
-                        item {
+                        item(key = "search_loading_header") {
                             SearchSectionHeader(title = "البحث عن نتائج...", count = 0)
                         }
-                        items(5) {
+                        items(5, key = { "search_skeleton_$it" }) {
                             SearchResultItemSkeleton()
                         }
                     }
                 }
 
-                uiState.query.isBlank() -> {
+                isQueryBlank -> {
                     EmptyQueryState(
                         recentSearches = uiState.recentSearches,
                         suggestedCategories = uiState.suggestedCategories,
-                        onSearchClick = { viewModel.onQueryChange(it) },
-                        onRemove = { viewModel.removeRecentSearch(it) },
-                        onClearAll = { viewModel.clearRecentSearches() }
+                        onSearchClick = viewModel::onQueryChange,
+                        onRemove = viewModel::removeRecentSearch,
+                        onClearAll = viewModel::clearRecentSearches
                     )
                 }
 
@@ -91,34 +118,35 @@ fun SearchScreen(
                 }
 
                 else -> {
+                    val saveCurrent: () -> Unit = { viewModel.saveRecentSearch(viewModel.query.value) }
                     SearchResultsList(
                         uiState = uiState,
                         onTransactionClick = { t ->
-                            viewModel.saveRecentSearch(uiState.query)
+                            saveCurrent()
                             onTransactionClick(t.id)
                         },
                         onAccountClick = { acc ->
-                            viewModel.saveRecentSearch(uiState.query)
+                            saveCurrent()
                             onAccountClick(acc.id)
                         },
                         onCategoryClick = { cat ->
-                            viewModel.saveRecentSearch(uiState.query)
+                            saveCurrent()
                             onCategoryClick(cat.id)
                         },
                         onDebtClick = {
-                            viewModel.saveRecentSearch(uiState.query)
+                            saveCurrent()
                             onDebtClick()
                         },
                         onSubscriptionClick = {
-                            viewModel.saveRecentSearch(uiState.query)
+                            saveCurrent()
                             onSubscriptionClick()
                         },
                         onSavingGoalClick = {
-                            viewModel.saveRecentSearch(uiState.query)
+                            saveCurrent()
                             onSavingGoalClick()
                         },
                         onTemplateClick = {
-                            viewModel.saveRecentSearch(uiState.query)
+                            saveCurrent()
                             onTemplateClick()
                         }
                     )

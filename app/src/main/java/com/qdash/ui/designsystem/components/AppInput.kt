@@ -38,17 +38,47 @@ fun AppInput(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isError = error != null
-    val containerFill = MaterialTheme.colorScheme.surfaceContainer
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val containerFill = colorScheme.surfaceContainer
+
+    val labelStyle = remember(typography.labelMedium) {
+        typography.labelMedium.copy(
+            fontWeight = FontWeight.Bold,
+            fontSize = 13.sp
+        )
+    }
+    val textStyle = remember(typography.bodyMedium) {
+        typography.bodyMedium.copy(
+            textAlign = TextAlign.Start,
+            textDirection = TextDirection.ContentOrRtl
+        )
+    }
+    val supportingStyle = remember(typography.labelSmall) {
+        typography.labelSmall.copy(fontSize = 11.sp)
+    }
+    val placeholderColor = remember(colorScheme.onSurfaceVariant) {
+        colorScheme.onSurfaceVariant.copy(alpha = 0.65f)
+    }
+    val placeholderContent: (@Composable () -> Unit)? = remember(placeholder, placeholderColor) {
+        placeholder?.let { text ->
+            {
+                Text(
+                    text = text,
+                    color = placeholderColor,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
 
     Column(modifier = modifier.fillMaxWidth()) {
         if (label != null) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 13.sp
-                ),
-                color = if (isError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                style = labelStyle,
+                color = if (isError) colorScheme.error else colorScheme.onSurface,
                 textAlign = TextAlign.Start,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
             )
@@ -58,20 +88,8 @@ fun AppInput(
             value = value,
             onValueChange = onValueChange,
             modifier = Modifier.fillMaxWidth(),
-            textStyle = MaterialTheme.typography.bodyMedium.copy(
-                textAlign = TextAlign.Start,
-                textDirection = TextDirection.ContentOrRtl
-            ),
-            placeholder = placeholder?.let {
-                {
-                    Text(
-                        text = it,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-                        textAlign = TextAlign.Start,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            },
+            textStyle = textStyle,
+            placeholder = placeholderContent,
             leadingIcon = leadingIcon,
             trailingIcon = trailingIcon,
             isError = isError,
@@ -86,13 +104,13 @@ fun AppInput(
                 focusedContainerColor = containerFill,
                 unfocusedContainerColor = containerFill.copy(alpha = 0.85f),
                 disabledContainerColor = containerFill.copy(alpha = 0.45f),
-                focusedBorderColor = MaterialTheme.colorScheme.primary,
-                unfocusedBorderColor = MaterialTheme.colorScheme.outline,
-                errorBorderColor = MaterialTheme.colorScheme.error,
-                focusedLabelColor = MaterialTheme.colorScheme.primary,
-                unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                focusedTextColor = MaterialTheme.colorScheme.onSurface,
-                unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                focusedBorderColor = colorScheme.primary,
+                unfocusedBorderColor = colorScheme.outline,
+                errorBorderColor = colorScheme.error,
+                focusedLabelColor = colorScheme.primary,
+                unfocusedLabelColor = colorScheme.onSurfaceVariant,
+                focusedTextColor = colorScheme.onSurface,
+                unfocusedTextColor = colorScheme.onSurface
             ),
             interactionSource = interactionSource
         )
@@ -100,15 +118,15 @@ fun AppInput(
         if (isError) {
             Text(
                 text = error!!,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.error,
+                style = supportingStyle,
+                color = colorScheme.error,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp)
             )
         } else if (helperText != null) {
             Text(
                 text = helperText,
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 11.sp),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = supportingStyle,
+                color = colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 4.dp, start = 4.dp)
             )
         }

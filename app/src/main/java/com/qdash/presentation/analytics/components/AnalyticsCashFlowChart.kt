@@ -16,6 +16,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.Fill
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -35,6 +36,9 @@ import com.qdash.ui.designsystem.tokens.*
 import com.qdash.ui.theme.*
 import com.qdash.presentation.analytics.CashFlowTrend
 import com.qdash.presentation.analytics.HelpIconButton
+
+private val CashFlowGridDashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+private val CashFlowSelectedDashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f)
 
 /**
  * Cash-flow line chart card (income vs expense over time).
@@ -63,9 +67,6 @@ fun AnalyticsCashFlowChart(
             textAlign = android.graphics.Paint.Align.CENTER
             typeface = android.graphics.Typeface.create("sans-serif", android.graphics.Typeface.BOLD)
         }
-    }
-    val decimalFormatter = remember {
-        java.text.DecimalFormat("#,##0", java.text.DecimalFormatSymbols(java.util.Locale.US))
     }
     var selectedTrendIndex by remember { mutableStateOf<Int?>(null) }
     val primaryColor = MaterialTheme.colorScheme.primary
@@ -99,8 +100,9 @@ fun AnalyticsCashFlowChart(
             Spacer(modifier = Modifier.height(20.dp))
 
             val gridLineColor = MaterialTheme.colorScheme.outlineVariant
+            val useWestern = FormatterUtils.useWesternNumerals
 
-            Canvas(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(200.dp)
@@ -119,105 +121,141 @@ fun AnalyticsCashFlowChart(
                             }
                         }
                     }
-            ) {
-                val leftPadding = 56.dp.toPx()
-                val rightPadding = 8.dp.toPx()
-                val topPadding = 12.dp.toPx()
-                val bottomPadding = 24.dp.toPx()
-                val chartWidth = size.width - leftPadding - rightPadding
-                val chartHeight = size.height - topPadding - bottomPadding
-
-                if (trendData.isNotEmpty()) {
-                    val maxAmount = trendData.maxOfOrNull { maxOf(it.income, it.expense) }?.takeIf { it > 0 } ?: 10000.0
-                    val yAxisMax = maxAmount * 1.15
-
-                    // ── 1. Gridlines & Y-Axis Labels ──
-                    val gridLines = 4
-                    for (i in 0 until gridLines) {
-                        val fraction = i.toFloat() / (gridLines - 1)
-                        val amount = yAxisMax * fraction
-                        val y = size.height - bottomPadding - (fraction * chartHeight)
-                        drawLine(
-                            color = if (i == 0) gridLineColor.copy(alpha = 0.8f) else gridLineColor.copy(alpha = 0.25f),
-                            start = Offset(leftPadding, y),
-                            end = Offset(size.width - rightPadding, y),
-                            strokeWidth = (if (i == 0) 1.5.dp else 1.dp).toPx(),
-                            pathEffect = if (i > 0) PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) else null
-                        )
-                        val labelText = FormatterUtils.convertNumerals("${decimalFormatter.format(amount)} دج")
-                        drawIntoCanvas { canvas ->
-                            canvas.nativeCanvas.drawText(labelText, leftPadding - 8.dp.toPx(), y + 4.dp.toPx(), textPaint)
+                    .drawWithCache {
+                        val n = trendData.size
+                        if (n == 0) {
+                            return@drawWithCache onDrawBehind {}
                         }
-                    }
+                        val leftPadding = 56.dp.toPx()
+                        val rightPadding = 8.dp.toPx()
+                        val topPadding = 12.dp.toPx()
+                        val bottomPadding = 24.dp.toPx()
+                        val chartWidth = size.width - leftPadding - rightPadding
+                        val chartHeight = size.height - topPadding - bottomPadding
+                        val baseY = size.height - bottomPadding
 
-                    // ── 2. Paths ──
-                    val stepX = chartWidth / (trendData.size - 1).coerceAtLeast(1)
-                    val incomePath = Path()
-                    val expensePath = Path()
+                        val maxAmount = trendData.maxOfOrNull { maxOf(it.income, it.expense) }?.takeIf { it > 0 } ?: 10000.0
+                        val yAxisMax = maxAmount * 1.15
 
-                    trendData.forEachIndexed { i, trend ->
-                        val x = leftPadding + i * stepX
-                        val yIncome = size.height - bottomPadding - ((trend.income / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-                        val yExpense = size.height - bottomPadding - ((trend.expense / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-                        if (i == 0) {
-                            incomePath.moveTo(x, yIncome)
-                            expensePath.moveTo(x, yExpense)
-                        } else {
-                            val prevX = leftPadding + (i - 1) * stepX
-                            val prevYIncome = size.height - bottomPadding - ((trendData[i - 1].income / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-                            val prevYExpense = size.height - bottomPadding - ((trendData[i - 1].expense / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-                            incomePath.cubicTo(prevX + (x - prevX) / 2f, prevYIncome, prevX + (x - prevX) / 2f, yIncome, x, yIncome)
-                            expensePath.cubicTo(prevX + (x - prevX) / 2f, prevYExpense, prevX + (x - prevX) / 2f, yExpense, x, yExpense)
+                        val gridLines = 4
+                        val gridYs = FloatArray(gridLines)
+                        val yLabels = Array(gridLines) { i ->
+                            val fraction = i.toFloat() / (gridLines - 1)
+                            gridYs[i] = baseY - (fraction * chartHeight)
+                            FormatterUtils.convertNumerals("${FormatterUtils.formatGroupedInteger(yAxisMax * fraction)} دج", useWestern)
                         }
-                    }
 
-                    // ── 3. Gradient Fills ──
-                    if (trendData.size > 1) {
-                        val incomeFillPath = Path().apply {
+                        val stepX = chartWidth / (n - 1).coerceAtLeast(1)
+                        val xs = FloatArray(n)
+                        val yIncomes = FloatArray(n)
+                        val yExpenses = FloatArray(n)
+                        val incomePath = Path()
+                        val expensePath = Path()
+
+                        for (i in 0 until n) {
+                            val trend = trendData[i]
+                            val x = leftPadding + i * stepX
+                            val yIncome = baseY - ((trend.income / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
+                            val yExpense = baseY - ((trend.expense / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
+                            xs[i] = x
+                            yIncomes[i] = yIncome
+                            yExpenses[i] = yExpense
+                            if (i == 0) {
+                                incomePath.moveTo(x, yIncome)
+                                expensePath.moveTo(x, yExpense)
+                            } else {
+                                val midX = xs[i - 1] + (x - xs[i - 1]) / 2f
+                                incomePath.cubicTo(midX, yIncomes[i - 1], midX, yIncome, x, yIncome)
+                                expensePath.cubicTo(midX, yExpenses[i - 1], midX, yExpense, x, yExpense)
+                            }
+                        }
+
+                        val incomeFillPath = if (n > 1) Path().apply {
                             addPath(incomePath)
-                            lineTo(leftPadding + chartWidth, size.height - bottomPadding)
-                            lineTo(leftPadding, size.height - bottomPadding)
+                            lineTo(leftPadding + chartWidth, baseY)
+                            lineTo(leftPadding, baseY)
                             close()
-                        }
-                        drawPath(path = incomeFillPath, brush = Brush.verticalGradient(colors = listOf(incomeColor.copy(alpha = 0.18f), Color.Transparent), startY = topPadding, endY = size.height - bottomPadding), style = Fill)
-
-                        val expenseFillPath = Path().apply {
+                        } else null
+                        val expenseFillPath = if (n > 1) Path().apply {
                             addPath(expensePath)
-                            lineTo(leftPadding + chartWidth, size.height - bottomPadding)
-                            lineTo(leftPadding, size.height - bottomPadding)
+                            lineTo(leftPadding + chartWidth, baseY)
+                            lineTo(leftPadding, baseY)
                             close()
+                        } else null
+                        val incomeBrush = Brush.verticalGradient(
+                            colors = listOf(incomeColor.copy(alpha = 0.18f), Color.Transparent),
+                            startY = topPadding,
+                            endY = baseY
+                        )
+                        val expenseBrush = Brush.verticalGradient(
+                            colors = listOf(expenseColor.copy(alpha = 0.12f), Color.Transparent),
+                            startY = topPadding,
+                            endY = baseY
+                        )
+                        val lineStroke = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round)
+                        val baseGridColor = gridLineColor.copy(alpha = 0.8f)
+                        val minorGridColor = gridLineColor.copy(alpha = 0.25f)
+                        val selectedGuideColor = primaryColor.copy(alpha = 0.18f)
+                        val baseGridStroke = 1.5.dp.toPx()
+                        val minorGridStroke = 1.dp.toPx()
+                        val yLabelX = leftPadding - 8.dp.toPx()
+                        val yLabelOffset = 4.dp.toPx()
+                        val xLabelY = baseY + 18.dp.toPx()
+                        val r7 = 7.dp.toPx()
+                        val r5 = 5.dp.toPx()
+                        val r4 = 4.dp.toPx()
+                        val r2 = 2.dp.toPx()
+                        val rightX = size.width - rightPadding
+
+                        onDrawBehind {
+                            for (i in 0 until gridLines) {
+                                val y = gridYs[i]
+                                drawLine(
+                                    color = if (i == 0) baseGridColor else minorGridColor,
+                                    start = Offset(leftPadding, y),
+                                    end = Offset(rightX, y),
+                                    strokeWidth = if (i == 0) baseGridStroke else minorGridStroke,
+                                    pathEffect = if (i > 0) CashFlowGridDashEffect else null
+                                )
+                                drawIntoCanvas { canvas ->
+                                    canvas.nativeCanvas.drawText(yLabels[i], yLabelX, y + yLabelOffset, textPaint)
+                                }
+                            }
+
+                            if (incomeFillPath != null && expenseFillPath != null) {
+                                drawPath(path = incomeFillPath, brush = incomeBrush, style = Fill)
+                                drawPath(path = expenseFillPath, brush = expenseBrush, style = Fill)
+                            }
+
+                            drawPath(path = incomePath, color = incomeColor, style = lineStroke)
+                            drawPath(path = expensePath, color = expenseColor, style = lineStroke)
+
+                            val selected = selectedTrendIndex
+                            for (i in 0 until n) {
+                                val x = xs[i]
+                                val yIncome = yIncomes[i]
+                                val yExpense = yExpenses[i]
+                                if (selected == i) {
+                                    drawLine(color = selectedGuideColor, start = Offset(x, topPadding), end = Offset(x, baseY), strokeWidth = baseGridStroke, pathEffect = CashFlowSelectedDashEffect)
+                                    drawCircle(color = Color.Black, radius = r7, center = Offset(x, yIncome))
+                                    drawCircle(color = incomeColor, radius = r5, center = Offset(x, yIncome))
+                                    drawCircle(color = Color.White, radius = r2, center = Offset(x, yIncome))
+                                    drawCircle(color = Color.Black, radius = r7, center = Offset(x, yExpense))
+                                    drawCircle(color = expenseColor, radius = r5, center = Offset(x, yExpense))
+                                    drawCircle(color = Color.White, radius = r2, center = Offset(x, yExpense))
+                                } else {
+                                    drawCircle(color = Color.White, radius = r4, center = Offset(x, yIncome))
+                                    drawCircle(color = incomeColor, radius = r2, center = Offset(x, yIncome))
+                                    drawCircle(color = Color.White, radius = r4, center = Offset(x, yExpense))
+                                    drawCircle(color = expenseColor, radius = r2, center = Offset(x, yExpense))
+                                }
+                                drawIntoCanvas { canvas ->
+                                    canvas.nativeCanvas.drawText(trendData[i].periodLabel, x, xLabelY, xTextPaint)
+                                }
+                            }
                         }
-                        drawPath(path = expenseFillPath, brush = Brush.verticalGradient(colors = listOf(expenseColor.copy(alpha = 0.12f), Color.Transparent), startY = topPadding, endY = size.height - bottomPadding), style = Fill)
                     }
-
-                    // ── 4. Line Strokes ──
-                    drawPath(path = incomePath, color = incomeColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-                    drawPath(path = expensePath, color = expenseColor, style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round))
-
-                    // ── 5. Points & X-Axis Labels ──
-                    trendData.forEachIndexed { i, trend ->
-                        val x = leftPadding + i * stepX
-                        val yIncome = size.height - bottomPadding - ((trend.income / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-                        val yExpense = size.height - bottomPadding - ((trend.expense / yAxisMax) * chartHeight).toFloat().coerceIn(0f, chartHeight)
-
-                        if (selectedTrendIndex == i) {
-                            drawLine(color = primaryColor.copy(alpha = 0.18f), start = Offset(x, topPadding), end = Offset(x, size.height - bottomPadding), strokeWidth = 1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f))
-                            drawCircle(color = Color.Black, radius = 7.dp.toPx(), center = Offset(x, yIncome))
-                            drawCircle(color = incomeColor, radius = 5.dp.toPx(), center = Offset(x, yIncome))
-                            drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(x, yIncome))
-                            drawCircle(color = Color.Black, radius = 7.dp.toPx(), center = Offset(x, yExpense))
-                            drawCircle(color = expenseColor, radius = 5.dp.toPx(), center = Offset(x, yExpense))
-                            drawCircle(color = Color.White, radius = 2.dp.toPx(), center = Offset(x, yExpense))
-                        } else {
-                            drawCircle(color = Color.White, radius = 4.dp.toPx(), center = Offset(x, yIncome))
-                            drawCircle(color = incomeColor, radius = 2.dp.toPx(), center = Offset(x, yIncome))
-                            drawCircle(color = Color.White, radius = 4.dp.toPx(), center = Offset(x, yExpense))
-                            drawCircle(color = expenseColor, radius = 2.dp.toPx(), center = Offset(x, yExpense))
-                        }
-                        drawIntoCanvas { canvas -> canvas.nativeCanvas.drawText(trend.periodLabel, x, size.height - bottomPadding + 18.dp.toPx(), xTextPaint) }
-                    }
-                }
-            }
+            )
 
             // Selected point detail card
             selectedTrendIndex?.let { index ->

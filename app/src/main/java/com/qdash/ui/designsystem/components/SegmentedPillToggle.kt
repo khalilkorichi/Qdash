@@ -11,10 +11,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
@@ -89,21 +91,30 @@ private fun PillItem(
         MaterialTheme.colorScheme.onSurfaceVariant
     }
 
-    val animatedBg by animateColorAsState(
+    val animatedBgState = animateColorAsState(
         targetValue = targetBg,
-        animationSpec = tween(DurationMs),
+        animationSpec = PillColorSpec,
         label = "pillBg"
     )
     val animatedTextColor by animateColorAsState(
         targetValue = targetTextColor,
-        animationSpec = tween(DurationMs),
+        animationSpec = PillColorSpec,
         label = "pillText"
     )
+    val labelMedium = MaterialTheme.typography.labelMedium
+    val labelStyle = remember(isSelected, labelMedium) {
+        labelMedium.copy(
+            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+        )
+    }
 
     Box(
         modifier = modifier
             .clip(ShapeTokens.Full)
-            .background(animatedBg)
+            .drawBehind {
+                val color = animatedBgState.value
+                if (color.alpha > 0f) drawRect(color)
+            }
             .clickable(onClick = onClick)
             .padding(vertical = SpacingTokens.Sm),
         contentAlignment = Alignment.Center
@@ -122,9 +133,7 @@ private fun PillItem(
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium.copy(
-                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
-                ),
+                style = labelStyle,
                 color = animatedTextColor,
                 maxLines = 1
             )
@@ -133,3 +142,4 @@ private fun PillItem(
 }
 
 private const val DurationMs = 200
+private val PillColorSpec = tween<Color>(DurationMs)

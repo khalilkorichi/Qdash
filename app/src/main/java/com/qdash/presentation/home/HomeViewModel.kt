@@ -17,6 +17,7 @@ import java.util.Calendar
 import java.text.SimpleDateFormat
 import java.util.Locale
 import com.qdash.core.preferences.PreferencesManager
+import com.qdash.core.utils.FormatterUtils
 
 private const val HOME_AI_CACHE_TTL_MS = 24 * 60 * 60 * 1000L
 
@@ -87,39 +88,40 @@ class HomeViewModel(
     private val dashboardConfigChangedTrigger = preferencesManager.dashboardConfigUpdates
         .onStart { emit(Unit) }
 
+    @Suppress("UNCHECKED_CAST")
     private val dashboardFlow = combine(
         accountRepository.getAllAccounts(),
         _chartPeriod.flatMapLatest { period ->
-            val startOfPreviousMonth = Calendar.getInstance().apply {
-                add(Calendar.MONTH, -1)
-                set(Calendar.DAY_OF_MONTH, 1)
-                set(Calendar.HOUR_OF_DAY, 0)
-                set(Calendar.MINUTE, 0)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }.timeInMillis
+            val cal = FormatterUtils.borrowCalendar()
+            cal.timeInMillis = System.currentTimeMillis()
+            cal.add(Calendar.MONTH, -1)
+            cal.set(Calendar.DAY_OF_MONTH, 1)
+            cal.set(Calendar.HOUR_OF_DAY, 0)
+            cal.set(Calendar.MINUTE, 0)
+            cal.set(Calendar.SECOND, 0)
+            cal.set(Calendar.MILLISECOND, 0)
+            val startOfPreviousMonth = cal.timeInMillis
             val startDate = minOf(startOfPreviousMonth, calculateStartDateForPeriod(period))
             transactionRepository.getTransactionsByDateRange(startDate, Long.MAX_VALUE)
+                .map { txs -> period to txs }
         },
         transactionRepository.getRecentTransactions(4),
         categoryRepository.getAllCategories(),
         subscriptionRepository.getAllSubscriptions(),
         templateRepository.getPinnedTemplates(),
-        _chartPeriod,
         dashboardConfigChangedTrigger,
         amanaRepository.getTotalAmanaAmount(),
         exchangeRateRepository?.getAllRatesFlow() ?: flowOf(emptyList<com.qdash.domain.model.ExchangeRate>())
     ) { array ->
         val accounts = array[0] as List<Account>
-        val transactions = array[1] as List<Transaction>
+        val (period, transactions) = array[1] as Pair<String, List<Transaction>>
         val recentTransactions = array[2] as List<Transaction>
         val categories = array[3] as List<Category>
         val subscriptions = array[4] as List<Subscription>
         val pinnedTemplates = array[5] as List<TransactionTemplate>
-        val period = array[6] as String
-        // array[7] is dashboardConfigChangedTrigger (Unit)
-        val totalAmana = array[8] as Double
-        val exchangeRates = array[9] as List<com.qdash.domain.model.ExchangeRate>
+        // array[6] is dashboardConfigChangedTrigger (Unit)
+        val totalAmana = array[7] as Double
+        val exchangeRates = array[8] as List<com.qdash.domain.model.ExchangeRate>
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
             // Only active, non-archived accounts contribute to net worth (foreign currencies converted to DZD)
@@ -175,12 +177,17 @@ class HomeViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true) }
             try {
-                dashboardFlow.collect { state ->
-                    _uiState.value = state.copy(
-                        aiTimeSuggestion = _uiState.value.aiTimeSuggestion,
-                        proactiveInsights = _uiState.value.proactiveInsights
-                    )
+                dashboardFlow.distinctUntilChanged().collect { state ->
+                    _uiState.update { current ->
+                        state.copy(
+                            isRefreshing = current.isRefreshing,
+                            aiTimeSuggestion = current.aiTimeSuggestion,
+                            proactiveInsights = current.proactiveInsights
+                        )
+                    }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, error = e.localizedMessage) }
             }
@@ -353,49 +360,40 @@ class HomeViewModel(
         viewModelScope.launch {
             try {
                 // Process automatic salaries if day is reached
-                incomeRepository.getActiveIncomeSources().firstOrNull()?.forEach { salary ->
-                    val cal = Calendar.getInstance()
-                    val currentDay = cal.get(Calendar.DAY_OF_MONTH)
-                    val maxDayInCurrentMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
-                    val effectiveSalaryDay = minOf(salary.dayOfMonth.coerceAtLeast(1), maxDayInCurrentMonth)
-                    
-                    // If the current day matches or exceeds the configured dayOfMonth AND its nextExpectedDate is prior/now
-                    if (salary.isActive && salary.type == "SALARY" && currentDay >= effectiveSalaryDay) {
-                        val salaryExpectedCal = Calendar.getInstance().apply { timeInMillis = salary.nextExpectedDate }
-                        val currentMonth = cal.get(Calendar.MONTH)
-                        val currentYear = cal.get(Calendar.YEAR)
-                        
-                        if (salaryExpectedCal.get(Calendar.MONTH) == currentMonth && salaryExpectedCal.get(Calendar.YEAR) == currentYear) {
-                            // Calculate current month start and end dates
-                            val startOfMonth = Calendar.getInstance().apply {
-                                set(Calendar.DAY_OF_MONTH, 1)
-                                set(Calendar.HOUR_OF_DAY, 0)
-                                set(Calendar.MINUTE, 0)
-                                set(Calendar.SECOND, 0)
-                                set(Calendar.MILLISECOND, 0)
-                            }.timeInMillis
-                            val endOfMonth = Calendar.getInstance().apply {
-                                set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-                                set(Calendar.HOUR_OF_DAY, 23)
-                                set(Calendar.MINUTE, 59)
-                                set(Calendar.SECOND, 59)
-                                set(Calendar.MILLISECOND, 999)
-                            }.timeInMillis
+                val activeSources = incomeRepository.getActiveIncomeSources().firstOrNull().orEmpty()
+                if (activeSources.isEmpty()) return@launch
+                val cal = FormatterUtils.borrowCalendar()
+                val nowMs = System.currentTimeMillis()
+                cal.timeInMillis = nowMs
+                val currentDay = cal.get(Calendar.DAY_OF_MONTH)
+                val currentMonth = cal.get(Calendar.MONTH)
+                val currentYear = cal.get(Calendar.YEAR)
+                val maxDayInCurrentMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                var monthBoundsCache: Pair<Long, Long>? = null
+                var salaryCatIdCache: Long? = null
 
-                            // Check if we already inserted salary for this month by querying database directly
+                activeSources.forEach { salary ->
+                    val effectiveSalaryDay = minOf(salary.dayOfMonth.coerceAtLeast(1), maxDayInCurrentMonth)
+                    if (salary.isActive && salary.type == "SALARY" && currentDay >= effectiveSalaryDay) {
+                        val expectedCal = FormatterUtils.borrowCalendar()
+                        expectedCal.timeInMillis = salary.nextExpectedDate
+                        if (expectedCal.get(Calendar.MONTH) == currentMonth && expectedCal.get(Calendar.YEAR) == currentYear) {
+                            val (startOfMonth, endOfMonth) = monthBoundsCache
+                                ?: FormatterUtils.monthBounds(currentYear, currentMonth).also { monthBoundsCache = it }
+
                             val alreadyInserted = transactionRepository.isTransactionAlreadyInserted(
                                 type = TransactionType.INCOME,
                                 note = "راتب تلقائي: ${salary.name}",
                                 startDate = startOfMonth,
                                 endDate = endOfMonth
                             )
-                            
+
                             if (!alreadyInserted) {
-                                // Find salary category
-                                val categories = categoryRepository.getAllCategories().first()
-                                val salaryCat = categories.firstOrNull { it.type == CategoryType.INCOME && it.name.contains("راتب") }
-                                val catId = salaryCat?.id ?: 11L // Default or salary ID
-                                
+                                val catId = salaryCatIdCache ?: run {
+                                    val categories = categoryRepository.getAllCategories().first()
+                                    categories.firstOrNull { it.type == CategoryType.INCOME && it.name.contains("راتب") }?.id ?: 11L
+                                }.also { salaryCatIdCache = it }
+
                                 val transaction = Transaction(
                                     amount = salary.amount,
                                     type = TransactionType.INCOME,
@@ -404,22 +402,22 @@ class HomeViewModel(
                                     note = "راتب تلقائي: ${salary.name}",
                                     date = System.currentTimeMillis()
                                 )
-                                
-                                // Insert salary transaction
+
                                 transactionRepository.insertTransaction(transaction)
-                                
-                                // Update salary nextExpectedDate forward by 1 month without day overflow
-                                val nextMonthCal = Calendar.getInstance().apply {
-                                    set(Calendar.DAY_OF_MONTH, 1)
-                                    add(Calendar.MONTH, 1)
-                                    val maxDay = getActualMaximum(Calendar.DAY_OF_MONTH)
-                                    set(Calendar.DAY_OF_MONTH, minOf(salary.dayOfMonth.coerceAtLeast(1), maxDay))
-                                }
+
+                                val nextMonthCal = FormatterUtils.borrowCalendar()
+                                nextMonthCal.timeInMillis = System.currentTimeMillis()
+                                nextMonthCal.set(Calendar.DAY_OF_MONTH, 1)
+                                nextMonthCal.add(Calendar.MONTH, 1)
+                                val maxDay = nextMonthCal.getActualMaximum(Calendar.DAY_OF_MONTH)
+                                nextMonthCal.set(Calendar.DAY_OF_MONTH, minOf(salary.dayOfMonth.coerceAtLeast(1), maxDay))
                                 incomeRepository.updateIncomeSource(salary.copy(nextExpectedDate = nextMonthCal.timeInMillis))
                             }
                         }
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 e.printStackTrace()
             }
@@ -433,10 +431,7 @@ class HomeViewModel(
     }
 
     fun saveDashboardCustomization(order: List<String>, visibility: Map<String, Boolean>) {
-        visibility.forEach { (section, isVisible) ->
-            preferencesManager.setSectionVisible(section, isVisible)
-        }
-        preferencesManager.dashboardSectionsOrder = order.joinToString(",")
+        preferencesManager.updateDashboardCustomization(order, visibility)
     }
 
     fun quickDeleteTransaction(id: Long) {

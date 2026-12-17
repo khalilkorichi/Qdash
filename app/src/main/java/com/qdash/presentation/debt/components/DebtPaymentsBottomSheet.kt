@@ -10,6 +10,7 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.VerifiedUser
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -126,8 +127,9 @@ fun DebtPaymentsBottomSheet(
                                         )
                                     }
                                     Column {
-                                        val sdf = SimpleDateFormat("yyyy/MM/dd HH:mm", Locale.getDefault())
-                                        val dateStr = sdf.format(Date(payment.paymentDate))
+                                        val dateStr = remember(payment.paymentDate) {
+                                            com.qdash.core.utils.FormatterUtils.formatIsoDateTime(payment.paymentDate, '/')
+                                        }
                                         val defaultNote = if (debt.direction == com.qdash.domain.model.DebtDirection.OWED_TO_ME) "استرداد سلفة" else "تسديد قسط دين منتظم"
                                         Text(
                                             text = payment.note ?: defaultNote,

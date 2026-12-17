@@ -122,13 +122,17 @@ object PostalAmountSuggester {
         return ordered
     }
 
+    private val gridAmountFormatter = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat {
+            val symbols = DecimalFormatSymbols(Locale.US).apply {
+                groupingSeparator = '.'
+            }
+            return DecimalFormat("#,##0", symbols)
+        }
+    }
+
     /**
      * Formats an integer amount with dot thousand separators for Algerian postal display (e.g. "20.000").
      */
-    fun formatGridAmount(amount: Long): String {
-        val symbols = DecimalFormatSymbols(Locale.US).apply {
-            groupingSeparator = '.'
-        }
-        return DecimalFormat("#,##0", symbols).format(amount)
-    }
+    fun formatGridAmount(amount: Long): String = gridAmountFormatter.get()!!.format(amount)
 }

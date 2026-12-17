@@ -548,26 +548,31 @@ fun deriveAiGradient(config: AppearanceConfig, primary: Color, secondary: Color)
     return listOf(first, second, third)
 }
 
+@Immutable
+private data class ScaledCornerSize(
+    val original: CornerSize,
+    val multiplier: Float
+) : CornerSize {
+    override fun toPx(shapeSize: Size, density: Density): Float {
+        val raw = original.toPx(shapeSize, density)
+        if (raw <= 0f) return 0f
+        val minDim = min(shapeSize.width, shapeSize.height)
+        // Preserve circular / pill shapes
+        if (minDim > 0f && raw >= minDim * 0.45f) return raw
+        val minPx = with(density) { 2.dp.toPx() }
+        val maxPx = if (minDim > 0f) min(minDim * 0.45f, with(density) { 30.dp.toPx() }) else with(density) { 30.dp.toPx() }
+        return (raw * multiplier).coerceIn(minPx, maxPx)
+    }
+}
+
 fun CornerStyle.scaleShape(shape: RoundedCornerShape): RoundedCornerShape {
     if (this == CornerStyle.MEDIUM) return shape
     val multiplier = factor
-    fun wrap(original: CornerSize): CornerSize = object : CornerSize {
-        override fun toPx(shapeSize: Size, density: Density): Float {
-            val raw = original.toPx(shapeSize, density)
-            if (raw <= 0f) return 0f
-            val minDim = min(shapeSize.width, shapeSize.height)
-            // Preserve circular / pill shapes
-            if (minDim > 0f && raw >= minDim * 0.45f) return raw
-            val minPx = with(density) { 2.dp.toPx() }
-            val maxPx = if (minDim > 0f) min(minDim * 0.45f, with(density) { 30.dp.toPx() }) else with(density) { 30.dp.toPx() }
-            return (raw * multiplier).coerceIn(minPx, maxPx)
-        }
-    }
     return RoundedCornerShape(
-        topStart = wrap(shape.topStart),
-        topEnd = wrap(shape.topEnd),
-        bottomEnd = wrap(shape.bottomEnd),
-        bottomStart = wrap(shape.bottomStart)
+        topStart = ScaledCornerSize(shape.topStart, multiplier),
+        topEnd = ScaledCornerSize(shape.topEnd, multiplier),
+        bottomEnd = ScaledCornerSize(shape.bottomEnd, multiplier),
+        bottomStart = ScaledCornerSize(shape.bottomStart, multiplier)
     )
 }
 

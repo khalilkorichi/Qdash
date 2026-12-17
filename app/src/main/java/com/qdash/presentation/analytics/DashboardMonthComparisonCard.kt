@@ -79,45 +79,34 @@ fun MonthComparisonCard(
     var showPickerA by remember { mutableStateOf(false) }
     var showPickerB by remember { mutableStateOf(false) }
 
-    // 1. Filter transactions
-    val txsA = remember(transactions, compareMonthA, compareYearA) {
-        transactions.filter {
-            val cal = Calendar.getInstance().apply { timeInMillis = it.date }
-            cal.get(Calendar.MONTH) == compareMonthA && cal.get(Calendar.YEAR) == compareYearA
+    // 1. Single-pass aggregation using precomputed month bounds (no Calendar per transaction)
+    val comparisonSummary = remember(transactions, categories, compareMonthA, compareYearA, compareMonthB, compareYearB) {
+        val (startA, endA) = FormatterUtils.monthBounds(compareYearA, compareMonthA)
+        val (startB, endB) = FormatterUtils.monthBounds(compareYearB, compareMonthB)
+        var sumA = 0.0
+        var sumB = 0.0
+        val catA = HashMap<Long?, Double>()
+        val catB = HashMap<Long?, Double>()
+        for (tx in transactions) {
+            if (tx.type != TransactionType.EXPENSE) continue
+            val d = tx.date
+            if (d in startA..endA) {
+                sumA += tx.amount
+                catA[tx.categoryId] = (catA[tx.categoryId] ?: 0.0) + tx.amount
+            }
+            if (d in startB..endB) {
+                sumB += tx.amount
+                catB[tx.categoryId] = (catB[tx.categoryId] ?: 0.0) + tx.amount
+            }
         }
-    }
-
-    val txsB = remember(transactions, compareMonthB, compareYearB) {
-        transactions.filter {
-            val cal = Calendar.getInstance().apply { timeInMillis = it.date }
-            cal.get(Calendar.MONTH) == compareMonthB && cal.get(Calendar.YEAR) == compareYearB
-        }
-    }
-
-    // 2. Calculations
-    val expA = remember(txsA) { txsA.filter { it.type == TransactionType.EXPENSE } }
-    val expB = remember(txsB) { txsB.filter { it.type == TransactionType.EXPENSE } }
-
-    val totalExpA = remember(expA) { expA.sumOf { it.amount } }
-    val totalExpB = remember(expB) { expB.sumOf { it.amount } }
-
-    val diff = totalExpB - totalExpA
-    val pctDiff = if (totalExpA > 0) (diff / totalExpA).toFloat() else 0f
-
-    // 3. Category grouped amounts
-    val catAmountsA = remember(expA) { expA.groupBy { it.categoryId }.mapValues { it.value.sumOf { tx -> tx.amount } } }
-    val catAmountsB = remember(expB) { expB.groupBy { it.categoryId }.mapValues { it.value.sumOf { tx -> tx.amount } } }
-
-    // All active category IDs in both months
-    val allActiveCategoryIds = remember(catAmountsA, catAmountsB) {
-        (catAmountsA.keys + catAmountsB.keys).toSet()
-    }
-
-    val comparisonList = remember(allActiveCategoryIds, categories, catAmountsA, catAmountsB) {
-        allActiveCategoryIds.map { catId ->
-            val cat = categories.firstOrNull { it.id == catId }
-            val amtA = catAmountsA[catId] ?: 0.0
-            val amtB = catAmountsB[catId] ?: 0.0
+        val categoriesById = categories.associateBy { it.id }
+        val activeIds = HashSet<Long?>(catA.size + catB.size)
+        activeIds.addAll(catA.keys)
+        activeIds.addAll(catB.keys)
+        val list = activeIds.map { catId ->
+            val cat = catId?.let { categoriesById[it] }
+            val amtA = catA[catId] ?: 0.0
+            val amtB = catB[catId] ?: 0.0
             val catDiff = amtB - amtA
             val catPct = if (amtA > 0) (catDiff / amtA).toFloat() else 0f
             CategoryComparison(
@@ -130,7 +119,15 @@ fun MonthComparisonCard(
                 pctDiff = catPct
             )
         }.sortedByDescending { max(it.amountA, it.amountB) }
+        Triple(sumA, sumB, list)
     }
+
+    val totalExpA = comparisonSummary.first
+    val totalExpB = comparisonSummary.second
+    val comparisonList = comparisonSummary.third
+
+    val diff = totalExpB - totalExpA
+    val pctDiff = if (totalExpA > 0) (diff / totalExpA).toFloat() else 0f
 
     if (showPickerA) {
         MonthYearPickerDialog(
@@ -494,8 +491,9 @@ fun MonthComparisonCard(
                         color = MaterialTheme.colorScheme.onSurface
                     )
 
+                    val fallbackPrimary = MaterialTheme.colorScheme.primary
                     comparisonList.forEach { item ->
-                        val itemColor = try { Color(android.graphics.Color.parseColor(item.color)) } catch (e: Exception) { MaterialTheme.colorScheme.primary }
+                        val itemColor = com.qdash.presentation.components.safeParseColor(item.color, fallbackPrimary)
                         val itemIncrease = item.diff > 0
                         val itemResColor = when {
                             item.diff > 0 -> ExpenseRed
@@ -632,6 +630,7 @@ fun MonthComparisonCard(
     }
 }
 
+@Immutable
 data class CategoryComparison(
     val categoryId: Long,
     val name: String,

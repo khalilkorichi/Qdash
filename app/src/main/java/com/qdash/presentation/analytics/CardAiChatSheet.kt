@@ -52,6 +52,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -75,6 +76,35 @@ import com.qdash.ui.designsystem.components.AppCircleIconButton
 import com.qdash.ui.designsystem.components.AppDialog
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.theme.LocalIsDarkTheme
+
+@Composable
+private fun CardAiChatComposerBar(
+    inputTextFlow: kotlinx.coroutines.flow.StateFlow<String>,
+    onTextChange: (String) -> Unit,
+    onSend: () -> Unit,
+    isLoading: Boolean,
+    onStop: () -> Unit,
+    dictation: com.qdash.presentation.ai.components.InlineDictationState,
+    containerColor: Color,
+    sendEnabled: Boolean
+) {
+    val inputText by inputTextFlow.collectAsStateWithLifecycle()
+    ChatInputBar(
+        text = inputText,
+        onTextChange = onTextChange,
+        onSend = onSend,
+        onMicClick = dictation.toggle,
+        isLoading = isLoading,
+        onStop = onStop,
+        isDictating = dictation.isDictating,
+        isTranscribing = dictation.isTranscribing,
+        onCancelDictation = dictation.cancel,
+        placeholder = "اسألني عن هذه البطاقة...",
+        showTopDivider = true,
+        containerColor = containerColor,
+        sendEnabled = sendEnabled
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -105,7 +135,7 @@ fun CardAiChatSheet(
         onSynthesize = { spoken, voice -> viewModel.synthesizeSpeech(spoken, voice) }
     )
     val dictation = rememberInlineDictationState(
-        currentText = uiState.inputText,
+        currentTextProvider = { viewModel.inputText.value },
         preferCloudStt = viewModel.voicePreferCloudStt,
         onTranscribeAudio = { b64 -> viewModel.transcribeAudio(b64) },
         onTextUpdated = viewModel::updateInput,
@@ -309,7 +339,7 @@ fun CardAiChatSheet(
                     contentPadding = PaddingValues(horizontal = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(quickQuestions) { promptChip ->
+                    items(quickQuestions, key = { it }) { promptChip ->
                         Surface(
                             onClick = {
                                 dictation.cancel()
@@ -332,22 +362,17 @@ fun CardAiChatSheet(
                 }
             }
 
-            ChatInputBar(
-                text = uiState.inputText,
+            CardAiChatComposerBar(
+                inputTextFlow = viewModel.inputText,
                 onTextChange = viewModel::updateInput,
                 onSend = {
                     dictation.cancel()
                     speaker.stop()
                     viewModel.sendMessage()
                 },
-                onMicClick = dictation.toggle,
                 isLoading = uiState.isLoading,
                 onStop = viewModel::stopGenerating,
-                isDictating = dictation.isDictating,
-                isTranscribing = dictation.isTranscribing,
-                onCancelDictation = dictation.cancel,
-                placeholder = "اسألني عن هذه البطاقة...",
-                showTopDivider = true,
+                dictation = dictation,
                 containerColor = sheetBg,
                 sendEnabled = uiState.isContextReady
             )

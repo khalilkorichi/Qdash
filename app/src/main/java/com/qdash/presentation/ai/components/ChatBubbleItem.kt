@@ -24,15 +24,20 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.Transaction
 import com.qdash.presentation.ai.AiChatMessage
 import com.qdash.presentation.ai.DraftField
 import com.qdash.ui.designsystem.components.AppCircleIconButton
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+
+private val UserBubbleShape = RoundedCornerShape(
+    topStart = 18.dp,
+    topEnd = 18.dp,
+    bottomStart = 4.dp,
+    bottomEnd = 18.dp
+)
 
 /**
  * Unified, Notion-sleek chat bubble & embedded smart card renderer used across
@@ -62,7 +67,7 @@ fun ChatBubbleItem(
     isCompact: Boolean = false
 ) {
     val formattedTime = remember(message.timestamp) {
-        SimpleDateFormat("HH:mm", Locale.US).format(Date(message.timestamp))
+        FormatterUtils.formatTimeRaw(message.timestamp)
     }
 
     if (message.isUser) {
@@ -75,12 +80,7 @@ fun ChatBubbleItem(
         ) {
             Surface(
                 color = MaterialTheme.colorScheme.primary,
-                shape = RoundedCornerShape(
-                    topStart = 18.dp,
-                    topEnd = 18.dp,
-                    bottomStart = 4.dp,
-                    bottomEnd = 18.dp
-                ),
+                shape = UserBubbleShape,
                 modifier = Modifier.widthIn(max = if (isCompact) 260.dp else 300.dp)
             ) {
                 Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {

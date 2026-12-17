@@ -119,8 +119,7 @@ class DocumentSimulatorViewModel(
         profilesJob?.cancel()
         profilesJob = viewModelScope.launch {
             postalProfileRepository.getAllProfiles().collect { list ->
-                _uiState.update { it.copy(savedProfiles = list) }
-                validateCurrentDocument()
+                _uiState.update { it.copy(savedProfiles = list).withValidation() }
             }
         }
     }
@@ -129,20 +128,19 @@ class DocumentSimulatorViewModel(
         val now = Date()
         _uiState.update {
             it.copy(
-                chequeDate = SimpleDateFormat("dd.MM.yyyy", Locale.US).format(now),
-                sfpDate = SimpleDateFormat("dd/MM/yyyy", Locale.US).format(now)
+                chequeDate = chequeDateFormat.get()!!.format(now),
+                sfpDate = sfpDateFormat.get()!!.format(now)
             )
         }
     }
 
-    private inline fun updateField(crossinline transform: (DocumentSimulatorUiState) -> DocumentSimulatorUiState) {
-        _uiState.update { transform(it) }
-        validateCurrentDocument()
+    private fun updateField(transform: (DocumentSimulatorUiState) -> DocumentSimulatorUiState) {
+        _uiState.update { transform(it).withValidation() }
     }
 
     fun selectDocumentType(type: DocumentType) {
-        _uiState.update {
-            it.copy(
+        _uiState.update { current ->
+            val switched = current.copy(
                 selectedDocType = type,
                 focusedField = null,
                 guideActive = false,
@@ -150,14 +148,16 @@ class DocumentSimulatorViewModel(
                 activePanel = SimulatorActivePanel.NONE,
                 showReadyAmounts = false
             )
-        }
-        val profileId = _uiState.value.landingSelectedProfileId
-        if (profileId != null) {
-            _uiState.value.savedProfiles.find { it.id == profileId }?.let { profile ->
-                autofillFromProfile(profile, PostalProfileRole.SELF)
+            val profileId = switched.landingSelectedProfileId
+            val autofilled = if (profileId != null) {
+                switched.savedProfiles.find { it.id == profileId }?.let { profile ->
+                    DocumentSimulatorValidator.applyAutofill(switched, profile, PostalProfileRole.SELF)
+                } ?: switched
+            } else {
+                switched
             }
+            autofilled.withValidation()
         }
-        validateCurrentDocument()
     }
 
     // --- Quick-Fill Actions ---
@@ -222,9 +222,9 @@ class DocumentSimulatorViewModel(
         val now = Date()
         updateField { state ->
             if (state.selectedDocType == DocumentType.CHEQUE) {
-                state.copy(chequeDate = SimpleDateFormat("dd.MM.yyyy", Locale.US).format(now))
+                state.copy(chequeDate = chequeDateFormat.get()!!.format(now))
             } else {
-                state.copy(sfpDate = SimpleDateFormat("dd/MM/yyyy", Locale.US).format(now))
+                state.copy(sfpDate = sfpDateFormat.get()!!.format(now))
             }
         }
     }
@@ -367,11 +367,12 @@ class DocumentSimulatorViewModel(
     }
 
     fun setFocusedField(fieldName: String?) {
-        _uiState.update { it.copy(focusedField = fieldName) }
-        if (fieldName != null) {
-            val stepIndex = getStepIndexForField(_uiState.value.selectedDocType, fieldName)
+        _uiState.update { current ->
+            val stepIndex = if (fieldName != null) getStepIndexForField(current.selectedDocType, fieldName) else -1
             if (stepIndex != -1) {
-                _uiState.update { it.copy(currentGuideStep = stepIndex, guideActive = true) }
+                current.copy(focusedField = fieldName, currentGuideStep = stepIndex, guideActive = true)
+            } else {
+                current.copy(focusedField = fieldName)
             }
         }
     }
@@ -420,16 +421,14 @@ class DocumentSimulatorViewModel(
         viewModelScope.launch { postalProfileRepository.updateProfile(profile.copy(isFavorite = !profile.isFavorite)) }
     }
 
-    private fun validateCurrentDocument() {
-        val result = DocumentSimulatorValidator.validate(_uiState.value)
-        _uiState.update {
-            it.copy(
-                errors = result.errors,
-                warnings = result.warnings,
-                completionPercentage = result.completionPercentage,
-                missingFieldLabels = result.missingFieldLabels
-            )
-        }
+    private fun DocumentSimulatorUiState.withValidation(): DocumentSimulatorUiState {
+        val result = DocumentSimulatorValidator.validate(this)
+        return copy(
+            errors = result.errors,
+            warnings = result.warnings,
+            completionPercentage = result.completionPercentage,
+            missingFieldLabels = result.missingFieldLabels
+        )
     }
 
     private fun getGuideFieldName(docType: DocumentType, step: Int): String? =
@@ -437,4 +436,13 @@ class DocumentSimulatorViewModel(
 
     private fun getStepIndexForField(docType: DocumentType, fieldName: String): Int =
         DocumentSimulatorValidator.getStepIndexForField(docType, fieldName)
+
+    companion object {
+        private val chequeDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd.MM.yyyy", Locale.US)
+        }
+        private val sfpDateFormat = object : ThreadLocal<SimpleDateFormat>() {
+            override fun initialValue(): SimpleDateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.US)
+        }
+    }
 }

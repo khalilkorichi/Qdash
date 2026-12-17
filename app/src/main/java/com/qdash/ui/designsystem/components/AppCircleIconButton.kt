@@ -19,8 +19,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -69,6 +69,8 @@ fun AppCircleIconButton(
  * Generic circular interactive container with exact layout & touch bounds, bounded ripple,
  * press-scale feedback, and accessibility semantics. Useful when the child includes a badge.
  */
+private val BoundedRipple = ripple(bounded = true)
+
 @Composable
 fun AppCircleButton(
     onClick: () -> Unit,
@@ -82,7 +84,7 @@ fun AppCircleButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed && enabled) 0.90f else 1f,
         animationSpec = MotionTokens.springResponsive(),
         label = "circle_btn_scale"
@@ -102,12 +104,16 @@ fun AppCircleButton(
     Box(
         modifier = modifier
             .size(size)
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .then(shapeModifier)
             .clickable(
                 enabled = enabled,
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true),
+                indication = BoundedRipple,
                 onClick = onClick
             )
             .semantics {

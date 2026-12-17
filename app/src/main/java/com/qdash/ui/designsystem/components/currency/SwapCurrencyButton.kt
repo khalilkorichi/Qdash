@@ -14,8 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.draw.scale
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.MotionTokens
@@ -31,16 +30,16 @@ fun SwapCurrencyButton(
     onSwap: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    var rotationState by remember { mutableStateOf(0f) }
-    val rotation by animateFloatAsState(
-        targetValue = rotationState,
+    var targetRotation by remember { mutableFloatStateOf(0f) }
+    val rotationState = animateFloatAsState(
+        targetValue = targetRotation,
         animationSpec = MotionTokens.tweenMedium(),
         label = "swap_rotation"
     )
 
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.88f else 1f,
         animationSpec = MotionTokens.springResponsive(),
         label = "swap_scale"
@@ -49,14 +48,18 @@ fun SwapCurrencyButton(
     Box(
         modifier = modifier
             .size(44.dp)
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .clip(ShapeTokens.Full)
             .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
             .clickable(
                 interactionSource = interactionSource,
                 indication = null,
                 onClick = {
-                    rotationState += 180f
+                    targetRotation += 180f
                     onSwap()
                 }
             ),
@@ -68,7 +71,7 @@ fun SwapCurrencyButton(
             tint = MaterialTheme.colorScheme.primary,
             modifier = Modifier
                 .size(22.dp)
-                .rotate(rotation)
+                .graphicsLayer { rotationZ = rotationState.value }
         )
     }
 }

@@ -22,6 +22,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -42,6 +43,22 @@ import java.util.Locale
  * Reusable interactive HSV + HEX color picker dialog with live contrast feedback.
  * Always keeps the spectrum and HEX input LTR-safe inside RTL layouts.
  */
+private val HueSpectrum = listOf(
+    Color(0xFFFF0000),
+    Color(0xFFFFFF00),
+    Color(0xFF00FF00),
+    Color(0xFF00FFFF),
+    Color(0xFF0000FF),
+    Color(0xFFFF00FF),
+    Color(0xFFFF0000)
+)
+private val HueSpectrumBrush = Brush.horizontalGradient(HueSpectrum)
+private val ValueOverlayBrush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black))
+private val PickerSwatchShape = RoundedCornerShape(14.dp)
+private val PickerHexShape = RoundedCornerShape(12.dp)
+private val PickerBadgeShape = RoundedCornerShape(10.dp)
+private val PickerOuterThumbColor = Color.Black.copy(alpha = 0.45f)
+
 @Composable
 fun HsvColorPickerDialog(
     initialColor: Color,
@@ -68,15 +85,15 @@ fun HsvColorPickerDialog(
     val isNeutral = saturation < 0.08f
     val isLowContrast = !isNeutral && surfaceContrast < 3.0f
 
-    val hueSpectrum = remember {
-        listOf(
-            Color(0xFFFF0000),
-            Color(0xFFFFFF00),
-            Color(0xFF00FF00),
-            Color(0xFF00FFFF),
-            Color(0xFF0000FF),
-            Color(0xFFFF00FF),
-            Color(0xFFFF0000)
+    val density = LocalDensity.current
+    val outerThumbStroke = remember(density) { with(density) { Stroke(width = 3.dp.toPx()) } }
+    val innerThumbStroke = remember(density) { with(density) { Stroke(width = 2.5.dp.toPx()) } }
+    val bodyMedium = MaterialTheme.typography.bodyMedium
+    val hexTextStyle = remember(bodyMedium) {
+        bodyMedium.copy(
+            fontFamily = FontFamily.Monospace,
+            fontWeight = FontWeight.Bold,
+            textDirection = TextDirection.Ltr
         )
     }
 
@@ -115,9 +132,9 @@ fun HsvColorPickerDialog(
                 Box(
                     modifier = Modifier
                         .size(width = 78.dp, height = 54.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .clip(PickerSwatchShape)
                         .background(selectedColor)
-                        .border(1.2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp)),
+                        .border(1.2.dp, MaterialTheme.colorScheme.outline, PickerSwatchShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -155,12 +172,8 @@ fun HsvColorPickerDialog(
                         label = { Text("HEX") },
                         singleLine = true,
                         isError = hexError,
-                        textStyle = MaterialTheme.typography.bodyMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold,
-                            textDirection = TextDirection.Ltr
-                        ),
-                        shape = RoundedCornerShape(12.dp),
+                        textStyle = hexTextStyle,
+                        shape = PickerHexShape,
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -169,12 +182,15 @@ fun HsvColorPickerDialog(
             // 2. Interactive 2D Saturation/Value panel (LTR-anchored)
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
                 val pureHueColor = hsvToColor(hue, 1f, 1f)
+                val satBrush = remember(pureHueColor) {
+                    Brush.horizontalGradient(listOf(Color.White, pureHueColor))
+                }
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(176.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .border(1.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape(14.dp))
+                        .clip(PickerSwatchShape)
+                        .border(1.dp, MaterialTheme.colorScheme.outline, PickerSwatchShape)
                         .pointerInput(Unit) {
                             detectTapGestures { offset ->
                                 val s = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
@@ -195,21 +211,21 @@ fun HsvColorPickerDialog(
                             }
                         }
                 ) {
-                    drawRect(brush = Brush.horizontalGradient(listOf(Color.White, pureHueColor)))
-                    drawRect(brush = Brush.verticalGradient(listOf(Color.Transparent, Color.Black)))
+                    drawRect(brush = satBrush)
+                    drawRect(brush = ValueOverlayBrush)
                     val cx = saturation * size.width
                     val cy = (1f - value) * size.height
                     drawCircle(
-                        color = Color.Black.copy(alpha = 0.45f),
+                        color = PickerOuterThumbColor,
                         radius = 10.dp.toPx(),
                         center = Offset(cx, cy),
-                        style = Stroke(width = 3.dp.toPx())
+                        style = outerThumbStroke
                     )
                     drawCircle(
                         color = Color.White,
                         radius = 8.5.dp.toPx(),
                         center = Offset(cx, cy),
-                        style = Stroke(width = 2.5.dp.toPx())
+                        style = innerThumbStroke
                     )
                 }
 
@@ -236,11 +252,11 @@ fun HsvColorPickerDialog(
                             }
                         }
                 ) {
-                    drawRect(brush = Brush.horizontalGradient(hueSpectrum))
+                    drawRect(brush = HueSpectrumBrush)
                     val hx = ((hue / 360f).coerceIn(0f, 1f)) * size.width
                     val hy = size.height / 2f
                     drawCircle(
-                        color = hsvToColor(hue, 1f, 1f),
+                        color = pureHueColor,
                         radius = 11.dp.toPx(),
                         center = Offset(hx, hy)
                     )
@@ -248,7 +264,7 @@ fun HsvColorPickerDialog(
                         color = Color.White,
                         radius = 11.dp.toPx(),
                         center = Offset(hx, hy),
-                        style = Stroke(width = 2.5.dp.toPx())
+                        style = innerThumbStroke
                     )
                 }
             }
@@ -283,7 +299,7 @@ fun HsvColorPickerDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
+                        .clip(PickerBadgeShape)
                         .background(badgeTint.copy(alpha = 0.10f))
                         .padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,

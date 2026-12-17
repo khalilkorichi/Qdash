@@ -272,24 +272,34 @@ fun FinancialActivityCalendar(
             
             Spacer(modifier = Modifier.height(8.dp))
             
+            val dayTimestamps = remember(uiState.visibleYear, uiState.visibleMonth, daysInMonth) {
+                val cal = FormatterUtils.borrowCalendar()
+                cal.set(java.util.Calendar.YEAR, uiState.visibleYear)
+                cal.set(java.util.Calendar.MONTH, uiState.visibleMonth)
+                cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+                cal.set(java.util.Calendar.MINUTE, 0)
+                cal.set(java.util.Calendar.SECOND, 0)
+                cal.set(java.util.Calendar.MILLISECOND, 0)
+                LongArray(daysInMonth + 1).also { arr ->
+                    for (dayNumber in 1..daysInMonth) {
+                        cal.set(java.util.Calendar.DAY_OF_MONTH, dayNumber)
+                        arr[dayNumber] = cal.timeInMillis
+                    }
+                }
+            }
+            val aggregatesByDay = remember(uiState.dailyAggregates) {
+                uiState.dailyAggregates.associateBy { it.localDateTimestamp }
+            }
+
             val selectedCell = remember(
                 uiState.selectedCalendarDate,
-                uiState.visibleYear,
-                uiState.visibleMonth,
+                dayTimestamps,
                 startOffset,
                 daysInMonth
             ) {
                 val selectedTs = uiState.selectedCalendarDate ?: return@remember null
-                val cal = java.util.Calendar.getInstance()
                 for (dayNumber in 1..daysInMonth) {
-                    cal.set(java.util.Calendar.YEAR, uiState.visibleYear)
-                    cal.set(java.util.Calendar.MONTH, uiState.visibleMonth)
-                    cal.set(java.util.Calendar.DAY_OF_MONTH, dayNumber)
-                    cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
-                    cal.set(java.util.Calendar.MINUTE, 0)
-                    cal.set(java.util.Calendar.SECOND, 0)
-                    cal.set(java.util.Calendar.MILLISECOND, 0)
-                    if (cal.timeInMillis == selectedTs) {
+                    if (dayTimestamps[dayNumber] == selectedTs) {
                         val cellIndex = startOffset + dayNumber - 1
                         return@remember Pair(cellIndex / 7, cellIndex % 7)
                     }
@@ -323,20 +333,9 @@ fun FinancialActivityCalendar(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     if (dayNumber in 1..daysInMonth) {
-                                        val dayTimestamp = remember(dayNumber, uiState.visibleYear, uiState.visibleMonth) {
-                                            java.util.Calendar.getInstance().apply {
-                                                set(java.util.Calendar.YEAR, uiState.visibleYear)
-                                                set(java.util.Calendar.MONTH, uiState.visibleMonth)
-                                                set(java.util.Calendar.DAY_OF_MONTH, dayNumber)
-                                                set(java.util.Calendar.HOUR_OF_DAY, 0)
-                                                set(java.util.Calendar.MINUTE, 0)
-                                                set(java.util.Calendar.SECOND, 0)
-                                                set(java.util.Calendar.MILLISECOND, 0)
-                                            }.timeInMillis
-                                        }
-
+                                        val dayTimestamp = dayTimestamps[dayNumber]
                                         val isSelected = uiState.selectedCalendarDate == dayTimestamp
-                                        val dayAggregate = uiState.dailyAggregates.find { it.localDateTimestamp == dayTimestamp }
+                                        val dayAggregate = aggregatesByDay[dayTimestamp]
 
                                         val metricValue = when (uiState.selectedMetricMode) {
                                             "COUNT" -> dayAggregate?.transactionCount?.toDouble() ?: 0.0

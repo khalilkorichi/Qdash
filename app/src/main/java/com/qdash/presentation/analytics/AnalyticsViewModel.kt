@@ -3,8 +3,10 @@ package com.qdash.presentation.analytics
 import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.*
 import com.qdash.domain.repository.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -12,6 +14,7 @@ import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
+@Immutable
 data class CategoryShare(
     val categoryId: Long,
     val categoryName: String,
@@ -22,6 +25,7 @@ data class CategoryShare(
     val directOnly: Boolean = false
 )
 
+@Immutable
 data class CashFlowTrend(
     val periodLabel: String,
     val income: Double,
@@ -45,8 +49,8 @@ data class AnalyticsUiState(
     val error: String? = null,
     val selectedDayOffset: Int = 0, // 0 = today, 1 = yesterday, ...
     val selectedWeekOffset: Int = 0, // 0 = this week, 1 = last week, ...
-    val selectedMonth: Int = Calendar.getInstance().get(Calendar.MONTH),
-    val selectedYear: Int = Calendar.getInstance().get(Calendar.YEAR),
+    val selectedMonth: Int = FormatterUtils.currentYearMonth().second,
+    val selectedYear: Int = FormatterUtils.currentYearMonth().first,
 
     // Spend Projection & Salary Cycle
     val hasSalarySource: Boolean = false,
@@ -90,20 +94,12 @@ data class AnalyticsUiState(
     // Dashboard & Comparison State
     val dashboardTab: Int = 0,
     val dashboardPeriod: String = "MONTHLY", // "MONTHLY", "ANNUALLY"
-    val dashboardMonth: Int = Calendar.getInstance().get(Calendar.MONTH),
-    val dashboardYear: Int = Calendar.getInstance().get(Calendar.YEAR),
-    val compareMonthA: Int = Calendar.getInstance().get(Calendar.MONTH),
-    val compareYearA: Int = Calendar.getInstance().get(Calendar.YEAR),
-    val compareMonthB: Int = run {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.MONTH, -1)
-        cal.get(Calendar.MONTH)
-    },
-    val compareYearB: Int = run {
-        val cal = Calendar.getInstance()
-        cal.add(Calendar.MONTH, -1)
-        cal.get(Calendar.YEAR)
-    }
+    val dashboardMonth: Int = selectedMonth,
+    val dashboardYear: Int = selectedYear,
+    val compareMonthA: Int = selectedMonth,
+    val compareYearA: Int = selectedYear,
+    val compareMonthB: Int = if (selectedMonth == 0) 11 else selectedMonth - 1,
+    val compareYearB: Int = if (selectedMonth == 0) selectedYear - 1 else selectedYear
 )
 
 class AnalyticsViewModel(
@@ -115,8 +111,27 @@ class AnalyticsViewModel(
     private val exportRepository: ExportRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(AnalyticsUiState())
+    private val _uiState = MutableStateFlow(
+        run {
+            val (year, month) = FormatterUtils.currentYearMonth()
+            AnalyticsUiState(selectedMonth = month, selectedYear = year)
+        }
+    )
     val uiState: StateFlow<AnalyticsUiState> = _uiState.asStateFlow()
+
+    private data class RepoComputedData(
+        val transactions: List<Transaction>,
+        val categories: List<Category>,
+        val accounts: List<Account>,
+        val savingGoals: List<SavingGoal>,
+        val categoriesById: Map<Long, Category>,
+        val trendData: List<CashFlowTrend>,
+        val efStats: AnalyticsCalculator.EmergencyFundStats,
+        val hasSalary: Boolean,
+        val salaryDay: Int,
+        val salaryAmt: Double,
+        val limitTotal: Double
+    )
 
     private data class PeriodFilterParams(
         val selectedPeriod: String,
@@ -211,7 +226,7 @@ class AnalyticsViewModel(
                     s.copy(selectedMonth = newMonth, selectedYear = newYear)
                 }
                 "YEAR" -> {
-                    val minYear = Calendar.getInstance().get(Calendar.YEAR) - 4
+                    val minYear = FormatterUtils.currentYearMonth().first - 4
                     if (s.selectedYear > minYear) s.copy(selectedYear = s.selectedYear - 1) else s
                 }
                 else -> s
@@ -225,9 +240,7 @@ class AnalyticsViewModel(
                 "DAY" -> if (s.selectedDayOffset > 0) s.copy(selectedDayOffset = s.selectedDayOffset - 1) else s
                 "WEEK" -> if (s.selectedWeekOffset > 0) s.copy(selectedWeekOffset = s.selectedWeekOffset - 1) else s
                 "MONTH" -> {
-                    val now = Calendar.getInstance()
-                    val maxMonth = now.get(Calendar.MONTH)
-                    val maxYear = now.get(Calendar.YEAR)
+                    val (maxYear, maxMonth) = FormatterUtils.currentYearMonth()
                     if (s.selectedYear < maxYear || (s.selectedYear == maxYear && s.selectedMonth < maxMonth)) {
                         val newMonth = if (s.selectedMonth == 11) 0 else s.selectedMonth + 1
                         val newYear = if (s.selectedMonth == 11) s.selectedYear + 1 else s.selectedYear
@@ -235,7 +248,7 @@ class AnalyticsViewModel(
                     } else s
                 }
                 "YEAR" -> {
-                    val maxYear = Calendar.getInstance().get(Calendar.YEAR)
+                    val maxYear = FormatterUtils.currentYearMonth().first
                     if (s.selectedYear < maxYear) s.copy(selectedYear = s.selectedYear + 1) else s
                 }
                 else -> s
@@ -269,19 +282,38 @@ class AnalyticsViewModel(
             }
             .distinctUntilChanged()
 
-        val repoFlow = combine(
+        val repoComputedFlow = combine(
             transactionRepository.getAllTransactions(),
             categoryRepository.getAllCategories(),
             accountRepository.getAllAccounts(),
             incomeRepository.getAllIncomeSources(),
             savingRepository.getAllSavingGoals()
         ) { transactions, categories, accounts, incomeSources, savingGoals ->
-             Quintuple(transactions, categories, accounts, incomeSources, savingGoals)
-        }
+            val salarySource = incomeSources.firstOrNull { it.type == "SALARY" && it.isActive }
+            val categoriesById = categories.associateBy { it.id }
+            var limitTotal = 0.0
+            for (cat in categories) {
+                val limit = cat.budgetLimit
+                if (cat.type == CategoryType.EXPENSE && limit != null) limitTotal += limit
+            }
+            RepoComputedData(
+                transactions = transactions,
+                categories = categories,
+                accounts = accounts,
+                savingGoals = savingGoals,
+                categoriesById = categoriesById,
+                trendData = AnalyticsCalculator.buildCashFlowTrend(transactions),
+                efStats = AnalyticsCalculator.computeEmergencyFundStats(accounts, savingGoals, transactions),
+                hasSalary = salarySource != null,
+                salaryDay = salarySource?.dayOfMonth ?: 1,
+                salaryAmt = salarySource?.amount ?: 0.0,
+                limitTotal = limitTotal
+            )
+        }.flowOn(Dispatchers.Default)
 
         loadJob = viewModelScope.launch {
             try {
-                combine(repoFlow, filterFlow) { (transactions, categories, accounts, incomeSources, savingGoals), filter ->
+                combine(repoComputedFlow, filterFlow) { repo, filter ->
                     val filterStateSnapshot = AnalyticsUiState(
                         selectedPeriod = filter.selectedPeriod,
                         selectedDayOffset = filter.selectedDayOffset,
@@ -290,36 +322,57 @@ class AnalyticsViewModel(
                         selectedYear = filter.selectedYear
                     )
 
-                    val salarySource = incomeSources.firstOrNull { it.type == "SALARY" && it.isActive }
-                    val hasSalary = salarySource != null
-                    val salaryDay = salarySource?.dayOfMonth ?: 1
-                    val salaryAmt = salarySource?.amount ?: 0.0
+                    val periodTransactions = AnalyticsCalculator.filterByPeriod(
+                        repo.transactions,
+                        filterStateSnapshot,
+                        repo.hasSalary,
+                        repo.salaryDay
+                    )
+                    val expensesOnly = ArrayList<Transaction>()
+                    var totalExpensesSum = 0.0
+                    var incomeSum = 0.0
+                    var maxExpense: Transaction? = null
+                    for (tx in periodTransactions) {
+                        when (tx.type) {
+                            TransactionType.EXPENSE -> {
+                                expensesOnly.add(tx)
+                                totalExpensesSum += tx.amount
+                                if (maxExpense == null || tx.amount > maxExpense.amount) {
+                                    maxExpense = tx
+                                }
+                            }
+                            TransactionType.INCOME -> incomeSum += tx.amount
+                            else -> Unit
+                        }
+                    }
 
-                    val periodTransactions = AnalyticsCalculator.filterByPeriod(transactions, filterStateSnapshot, hasSalary, salaryDay)
-                    val expensesOnly = periodTransactions.filter { it.type == TransactionType.EXPENSE }
-                    val totalExpensesSum = expensesOnly.sumOf { it.amount }
-
-                    val shares = AnalyticsCalculator.buildCategoryShares(expensesOnly, categories, totalExpensesSum)
-                    val realTrend = AnalyticsCalculator.buildCashFlowTrend(transactions)
-
-                    val maxExpense = expensesOnly.maxByOrNull { it.amount }
+                    val shares = AnalyticsCalculator.buildCategoryShares(expensesOnly, repo.categories, totalExpensesSum)
                     val maxExpenseAmount = maxExpense?.amount ?: 0.0
-                    val maxExpenseCategory = categories.firstOrNull { it.id == maxExpense?.categoryId }?.name ?: "لايوجد"
+                    val maxExpenseCategory = maxExpense?.categoryId?.let { repo.categoriesById[it]?.name } ?: "لايوجد"
 
-                    val incomeSum = periodTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
                     val hasIncome = incomeSum > 0.0
                     val rate = if (hasIncome) ((incomeSum - totalExpensesSum) / incomeSum).toFloat() else 0f
+                    val consumption = if (repo.limitTotal > 0) (totalExpensesSum / repo.limitTotal).toFloat() else 0f
 
-                    val limitTotal = categories.filter { it.type == CategoryType.EXPENSE && it.budgetLimit != null }.sumOf { it.budgetLimit ?: 0.0 }
-                    val consumption = if (limitTotal > 0) (totalExpensesSum / limitTotal).toFloat() else 0f
-
-                    val projection = AnalyticsCalculator.computeSpendProjection(filterStateSnapshot, totalExpensesSum, hasSalary, salaryDay, salaryAmt, limitTotal)
-                    val wkStats = AnalyticsCalculator.computeWeekendWeekdayStats(expensesOnly, transactions, filterStateSnapshot, hasSalary, salaryDay)
-                    val efStats = AnalyticsCalculator.computeEmergencyFundStats(accounts, savingGoals, transactions)
+                    val projection = AnalyticsCalculator.computeSpendProjection(
+                        filterStateSnapshot,
+                        totalExpensesSum,
+                        repo.hasSalary,
+                        repo.salaryDay,
+                        repo.salaryAmt,
+                        repo.limitTotal
+                    )
+                    val wkStats = AnalyticsCalculator.computeWeekendWeekdayStats(
+                        expensesOnly,
+                        repo.transactions,
+                        filterStateSnapshot,
+                        repo.hasSalary,
+                        repo.salaryDay
+                    )
 
                     ComputedAnalyticsPayload(
                         spendingsByCategory = shares,
-                        trendData = realTrend,
+                        trendData = repo.trendData,
                         largestExpense = maxExpenseAmount,
                         largestExpenseName = maxExpenseCategory,
                         savingsRate = rate,
@@ -327,18 +380,18 @@ class AnalyticsViewModel(
                         periodIncomeSum = incomeSum,
                         periodExpensesSum = totalExpensesSum,
                         budgetConsumptionPercent = consumption.coerceIn(0f, 1f),
-                        hasSalarySource = hasSalary,
-                        salaryDayOfMonth = salaryDay,
-                        salaryAmount = salaryAmt,
+                        hasSalarySource = repo.hasSalary,
+                        salaryDayOfMonth = repo.salaryDay,
+                        salaryAmount = repo.salaryAmt,
                         projection = projection,
                         wkStats = wkStats,
-                        efStats = efStats,
-                        savingGoals = savingGoals,
-                        isDatabaseEmpty = transactions.isEmpty() && savingGoals.isEmpty(),
-                        transactions = transactions,
+                        efStats = repo.efStats,
+                        savingGoals = repo.savingGoals,
+                        isDatabaseEmpty = repo.transactions.isEmpty() && repo.savingGoals.isEmpty(),
+                        transactions = repo.transactions,
                         periodTransactions = periodTransactions,
-                        categories = categories,
-                        accounts = accounts
+                        categories = repo.categories,
+                        accounts = repo.accounts
                     )
                 }
                     .flowOn(Dispatchers.Default)
@@ -386,6 +439,8 @@ class AnalyticsViewModel(
                             )
                         }
                     }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, error = e.localizedMessage) }
             }

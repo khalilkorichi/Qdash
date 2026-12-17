@@ -276,7 +276,7 @@ fun AddTransactionScreen(
 
     var showSaveTemplateDialog by remember { mutableStateOf(false) }
 
-    val operatorsList = setOf("+", "-", "×", "÷")
+    val operatorsList = ADD_TX_FORMULA_OPERATORS
 
     val displayAmount: String = remember(rawAmount) {
         getFormattedDisplayAmount(rawAmount, operatorsList)
@@ -296,11 +296,17 @@ fun AddTransactionScreen(
     }
 
     val scrollState = rememberScrollState()
+    val latestKeypadExpanded by rememberUpdatedState(isKeypadExpanded)
 
-    LaunchedEffect(scrollState.isScrollInProgress, scrollState.value) {
-        if (scrollState.isScrollInProgress && scrollState.value > 36 && isKeypadExpanded) {
-            isKeypadExpanded = false
-        }
+    LaunchedEffect(scrollState) {
+        var wasScrolledPastThreshold = false
+        snapshotFlow { scrollState.isScrollInProgress && scrollState.value > 36 }
+            .collect { scrolledPast ->
+                if (scrolledPast && !wasScrolledPastThreshold && latestKeypadExpanded) {
+                    isKeypadExpanded = false
+                }
+                wasScrolledPastThreshold = scrolledPast
+            }
     }
 
     val onSaveClick = {

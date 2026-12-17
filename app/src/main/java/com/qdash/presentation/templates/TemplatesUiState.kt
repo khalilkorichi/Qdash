@@ -1,9 +1,11 @@
 package com.qdash.presentation.templates
 
+import androidx.compose.runtime.Immutable
 import com.qdash.domain.model.TransactionTemplate
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.Account
 
+@Immutable
 data class TemplatesUiState(
     val templates: List<TransactionTemplate> = emptyList(),
     val frequentTemplates: List<TransactionTemplate> = emptyList(),

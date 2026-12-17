@@ -62,11 +62,13 @@ enum class CheckingStepType {
 class UpdatesViewModel(
     private val checkForUpdateUseCase: CheckForUpdateUseCase,
     private val downloadUpdateUseCase: DownloadUpdateUseCase,
-    private val backupRepository: BackupRepository,
+    private val backupRepositoryProvider: () -> BackupRepository,
     private val notificationRepository: com.qdash.domain.repository.NotificationRepository,
     private val preferencesManager: com.qdash.core.preferences.PreferencesManager,
     private val context: Context
 ) : ViewModel() {
+
+    private val backupRepository: BackupRepository by lazy(backupRepositoryProvider)
 
     private val _uiState = MutableStateFlow<UpdateUiState>(UpdateUiState.Idle)
     val uiState = _uiState.asStateFlow()
@@ -137,7 +139,7 @@ class UpdatesViewModel(
     }
 
     fun loadDownloadedApks() {
-        viewModelScope.launch {
+        viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             _downloadedApks.value = downloadUpdateUseCase.getDownloadedApks()
         }
     }

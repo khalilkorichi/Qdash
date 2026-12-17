@@ -4,28 +4,37 @@ import java.util.Locale
 
 class KeywordMatcher {
 
-    private val arabicPrefixes = listOf("وال", "بال", "لال", "فال", "كال", "لل", "ال", "و", "ف", "ب", "ل", "ك")
-    private val diacriticsRegex = Regex("[\\u064B-\\u065F\\u0670\\u0640]")
-    private val tokenSplitRegex = Regex("[\\s,.;:/\\\\|()\\[\\]{}_+\\-!؟?«»\"']+")
-
     fun normalize(text: String): String {
-        return text.trim()
-            .lowercase(Locale.ROOT)
-            .replace(diacriticsRegex, "")
-            .replace("أ", "ا")
-            .replace("إ", "ا")
-            .replace("آ", "ا")
-            .replace("ٱ", "ا")
-            .replace("ة", "ه")
-            .replace("ى", "ي")
-            .replace("ؤ", "و")
-            .replace("ئ", "ي")
-            .replace("é", "e")
-            .replace("è", "e")
-            .replace("ê", "e")
-            .replace("à", "a")
-            .replace("ç", "c")
-            .replace(Regex("\\s+"), " ")
+        val len = text.length
+        if (len == 0) return ""
+        val sb = StringBuilder(len)
+        var pendingSpace = false
+        for (i in 0 until len) {
+            val raw = text[i]
+            val c = raw.lowercaseChar()
+            if (c in '\u064B'..'\u065F' || c == '\u0670' || c == '\u0640') continue
+            if (c.isWhitespace()) {
+                if (sb.isNotEmpty()) pendingSpace = true
+                continue
+            }
+            if (pendingSpace) {
+                sb.append(' ')
+                pendingSpace = false
+            }
+            val mapped = when (c) {
+                'أ', 'إ', 'آ', 'ٱ' -> 'ا'
+                'ة' -> 'ه'
+                'ى' -> 'ي'
+                'ؤ' -> 'و'
+                'ئ' -> 'ي'
+                'é', 'è', 'ê' -> 'e'
+                'à' -> 'a'
+                'ç' -> 'c'
+                else -> c
+            }
+            sb.append(mapped)
+        }
+        return sb.toString()
     }
 
     /**
@@ -80,5 +89,10 @@ class KeywordMatcher {
 
     fun containsKeyword(normalizedText: String, keyword: String): Boolean {
         return scoreKeywordMatch(normalizedText, keyword) > 0
+    }
+
+    companion object {
+        private val arabicPrefixes = listOf("وال", "بال", "لال", "فال", "كال", "لل", "ال", "و", "ف", "ب", "ل", "ك")
+        private val tokenSplitRegex = Regex("[\\s,.;:/\\\\|()\\[\\]{}_+\\-!؟?«»\"']+")
     }
 }

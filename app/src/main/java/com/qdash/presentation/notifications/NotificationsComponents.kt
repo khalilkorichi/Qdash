@@ -220,6 +220,8 @@ internal fun FilterRow(
     }
 }
 
+private val NotifFilterBoundedRipple = ripple(bounded = true)
+
 @Composable
 private fun NotificationFilterPill(
     label: String,
@@ -232,7 +234,7 @@ private fun NotificationFilterPill(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.95f else 1f,
         animationSpec = MotionTokens.springResponsive(),
         label = "filter_pill_scale"
@@ -255,14 +257,18 @@ private fun NotificationFilterPill(
 
     Row(
         modifier = Modifier
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .heightIn(min = 34.dp)
             .clip(ShapeTokens.Full)
             .background(bgColor)
             .border(1.dp, borderColor, ShapeTokens.Full)
             .clickable(
                 interactionSource = interactionSource,
-                indication = ripple(bounded = true),
+                indication = NotifFilterBoundedRipple,
                 onClick = onClick
             )
             .padding(horizontal = 14.dp, vertical = 7.dp)

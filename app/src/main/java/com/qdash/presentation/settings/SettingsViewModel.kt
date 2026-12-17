@@ -113,61 +113,30 @@ class SettingsViewModel(
         _uiState.update { it.copy(isBiometricUnlockEnabled = enabled) }
     }
 
-    fun verifyAppPin(pin: String): Boolean {
-        val stored = preferencesManager.appPinHash ?: return true
-        return stored == hashPin(pin.filter { it.isDigit() })
-    }
+    fun verifyAppPin(pin: String): Boolean = preferencesManager.verifyAppPin(pin)
 
-    private fun hashPin(pin: String): String {
-        val digest = java.security.MessageDigest.getInstance("SHA-256")
-        val bytes = digest.digest("qdash_pin_salt_v1:$pin".toByteArray(Charsets.UTF_8))
-        return bytes.joinToString("") { "%02x".format(it) }
-    }
+    private fun hashPin(pin: String): String = PreferencesManager.hashAppPin(pin)
 
     private fun loadBackupPreferences() {
         viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             val date = preferencesManager.lastBackupDate
             val autoBackup = preferencesManager.autoBackupEnabled
             val email = preferencesManager.connectedEmail
-            val darkTheme = preferencesManager.darkModeEnabled
-            val hideDecimals = preferencesManager.hideDecimalsEnabled
-            val amountWords = preferencesManager.amountWordsEnabled
-            val useWestern = preferencesManager.useWesternNumerals
-            val useAlgerian = preferencesManager.useAlgerianMonths
-
             val sectionsOrder = preferencesManager.dashboardSectionsOrder.split(",")
             val sectionsVisibility = sectionsOrder.associateWith { preferencesManager.isSectionVisible(it) }
 
-            FormatterUtils.hideDecimals = hideDecimals
-            FormatterUtils.useWesternNumerals = useWestern
-            FormatterUtils.useAlgerianMonths = useAlgerian
+            val current = _uiState.value
+            FormatterUtils.hideDecimals = current.isHideDecimalsEnabled
+            FormatterUtils.useWesternNumerals = current.useWesternNumerals
+            FormatterUtils.useAlgerianMonths = current.useAlgerianMonths
 
             _uiState.update {
                 it.copy(
                     lastBackupDate = date,
                     isAutoBackupEnabled = autoBackup,
                     connectedAccountEmail = email,
-                    isDarkTheme = darkTheme,
-                    isHideDecimalsEnabled = hideDecimals,
-                    isAmountWordsEnabled = amountWords,
-                    useWesternNumerals = useWestern,
-                    useAlgerianMonths = useAlgerian,
-                    notifBillingReminder = preferencesManager.notifBillingReminder,
-                    notifSalaryReminder = preferencesManager.notifSalaryReminder,
-                    notifBudgetAlert = preferencesManager.notifBudgetAlert,
-                    notifWeeklyReport = preferencesManager.notifWeeklyReport,
-                    notifGoalProgress = preferencesManager.notifGoalProgress,
-                    notifSmartReminders = preferencesManager.notifSmartReminders,
-                    selectedAiModel = preferencesManager.selectedAiModel,
-                    customGeminiApiKey = preferencesManager.customGeminiApiKey,
-                    customOpenRouterApiKey = preferencesManager.customOpenRouterApiKey,
-                    customOpenCodeApiKey = preferencesManager.customOpenCodeApiKey,
-                    customNvidiaApiKey = preferencesManager.customNvidiaApiKey,
-                    customAgentRouterApiKey = preferencesManager.customAgentRouterApiKey,
-                    providerKeySources = aiRepository?.getProviderKeySources().orEmpty(),
                     dashboardSectionsOrder = sectionsOrder,
-                    dashboardSectionsVisibility = sectionsVisibility,
-                    lastSyncTimestamp = preferencesManager.lastSyncTimestamp
+                    dashboardSectionsVisibility = sectionsVisibility
                 )
             }
         }
@@ -467,10 +436,7 @@ class SettingsViewModel(
     }
 
     fun saveDashboardCustomization(order: List<String>, visibility: Map<String, Boolean>) {
-        preferencesManager.dashboardSectionsOrder = order.joinToString(",")
-        visibility.forEach { (section, isVisible) ->
-            preferencesManager.setSectionVisible(section, isVisible)
-        }
+        preferencesManager.updateDashboardCustomization(order, visibility)
         _uiState.update {
             it.copy(
                 dashboardSectionsOrder = order,

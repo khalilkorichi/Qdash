@@ -85,18 +85,31 @@ fun FinancialPlansScreen(
                 if (uiState.plans.isNotEmpty()) {
                     SummaryHeader(plans = uiState.plans)
 
-                    val filterItems = listOf(
-                        "ALL" to "الكل (${uiState.plans.size})",
-                        "ACTIVE" to "نشطة (${uiState.plans.count { it.status == FinancialPlanStatus.ACTIVE }})",
-                        "PAUSED" to "موقوفة (${uiState.plans.count { it.status == FinancialPlanStatus.PAUSED }})",
-                        "COMPLETED" to "مكتملة (${uiState.plans.count { it.status == FinancialPlanStatus.COMPLETED }})"
-                    )
+                    val filterItems = remember(uiState.plans) {
+                        var active = 0
+                        var paused = 0
+                        var completed = 0
+                        for (p in uiState.plans) {
+                            when (p.status) {
+                                FinancialPlanStatus.ACTIVE -> active++
+                                FinancialPlanStatus.PAUSED -> paused++
+                                FinancialPlanStatus.COMPLETED -> completed++
+                                else -> {}
+                            }
+                        }
+                        listOf(
+                            "ALL" to "الكل (${uiState.plans.size})",
+                            "ACTIVE" to "نشطة ($active)",
+                            "PAUSED" to "موقوفة ($paused)",
+                            "COMPLETED" to "مكتملة ($completed)"
+                        )
+                    }
 
                     LazyRow(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        items(filterItems) { (key, label) ->
+                        items(filterItems, key = { it.first }) { (key, label) ->
                             val selected = selectedFilter == key
                             FilterChip(
                                 selected = selected,

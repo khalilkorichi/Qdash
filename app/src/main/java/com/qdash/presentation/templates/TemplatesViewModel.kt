@@ -93,6 +93,7 @@ class TemplatesViewModel(
             launch {
                 _searchQuery
                     .debounce(300L)
+                    .distinctUntilChanged()
                     .flatMapLatest { query ->
                         if (query.isBlank()) {
                             flowOf(emptyList())

@@ -8,18 +8,19 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.ExchangeRate
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.designsystem.tokens.SpacingTokens
 import com.qdash.ui.theme.LocalIsDarkTheme
-import java.text.DecimalFormat
 
 /**
  * Currency item for Parallel Market Tab displaying independent buy and sell rates with trend indicators
@@ -33,16 +34,19 @@ fun ParallelMarketRateCard(
 ) {
     val isDark = LocalIsDarkTheme.current
     val secondaryText = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
-    val formatter = DecimalFormat("#,##0.00", java.text.DecimalFormatSymbols(java.util.Locale.US))
-
-    val formatVal: (Double?) -> String = { rateVal ->
-        if (rateVal == null) "—" else {
-            val s = "${formatter.format(rateVal)} دج"
-            com.qdash.core.utils.FormatterUtils.convertNumerals(s, useWesternNumerals)
-        }
+    val buyText = remember(rate.parallelBuyRate, useWesternNumerals) {
+        rate.parallelBuyRate?.let {
+            FormatterUtils.convertNumerals("${FormatterUtils.formatDecimalTwo(it)} دج", useWesternNumerals)
+        } ?: "—"
     }
-    val buyText = formatVal(rate.parallelBuyRate)
-    val sellText = formatVal(rate.parallelSellRate)
+    val sellText = remember(rate.parallelSellRate, useWesternNumerals) {
+        rate.parallelSellRate?.let {
+            FormatterUtils.convertNumerals("${FormatterUtils.formatDecimalTwo(it)} دج", useWesternNumerals)
+        } ?: "—"
+    }
+    val officialText = remember(rate.officialBuyRate, useWesternNumerals) {
+        FormatterUtils.convertNumerals("${FormatterUtils.formatDecimalTwo(rate.officialBuyRate)} دج", useWesternNumerals)
+    }
     val spreadPct = if (rate.officialBuyRate > 0.0 && rate.parallelBuyRate != null && rate.parallelBuyRate > 0.0) {
         (((rate.parallelBuyRate - rate.officialBuyRate) / rate.officialBuyRate) * 100.0).toInt()
     } else null
@@ -130,7 +134,7 @@ fun ParallelMarketRateCard(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "الرسمي: ${formatVal(rate.officialBuyRate)}",
+                            text = "الرسمي: $officialText",
                             style = MaterialTheme.typography.labelSmall,
                             color = secondaryText
                         )

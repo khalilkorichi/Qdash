@@ -16,6 +16,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -46,7 +47,10 @@ fun AppDropdownMenu(
 ) {
     val isDark = LocalIsDarkTheme.current
     val container = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
-    val resolvedShape = LocalAppearanceConfig.current.cornerStyle.scaleShape(shape)
+    val cornerStyle = LocalAppearanceConfig.current.cornerStyle
+    val resolvedShape = remember(shape, cornerStyle) { cornerStyle.scaleShape(shape) }
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val menuBorder = remember(outlineColor) { BorderStroke(1.dp, outlineColor) }
 
     DropdownMenu(
         expanded = expanded,
@@ -56,7 +60,7 @@ fun AppDropdownMenu(
         containerColor = container,
         tonalElevation = 0.dp,
         shadowElevation = if (isDark) 10.dp else 6.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        border = menuBorder,
         modifier = modifier.widthIn(min = 180.dp)
     ) {
         CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

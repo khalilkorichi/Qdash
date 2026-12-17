@@ -2,6 +2,7 @@ package com.qdash.core.preferences
 
 import android.content.Context
 import android.content.SharedPreferences
+import androidx.compose.runtime.Immutable
 import com.qdash.domain.ai.AiModelCatalog
 import com.qdash.domain.ai.AiProviderType
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -10,7 +11,15 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicReference
+
+@Immutable
+data class AppSecurityConfig(
+    val isScreenPrivacyEnabled: Boolean = false,
+    val isAppLockEnabled: Boolean = false,
+    val isBiometricUnlockEnabled: Boolean = false
+)
 
 /**
  * PreferencesManager wraps all SharedPreferences files used by the application,
@@ -19,9 +28,13 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class PreferencesManager(context: Context) {
     private val safeContext = context.applicationContext ?: context
-    private val mainPrefs: SharedPreferences = safeContext.getSharedPreferences("kdach_prefs", Context.MODE_PRIVATE)
-    private val dashboardPrefs: SharedPreferences = safeContext.getSharedPreferences("fintrack_prefs", Context.MODE_PRIVATE)
-    private val searchPrefs: SharedPreferences = safeContext.getSharedPreferences("fintrack_search_prefs", Context.MODE_PRIVATE)
+    private val mainPrefs: SharedPreferences = safeContext.getSharedPreferences(MAIN_PREFS_NAME, Context.MODE_PRIVATE)
+    private val dashboardPrefs: SharedPreferences by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        safeContext.getSharedPreferences("fintrack_prefs", Context.MODE_PRIVATE)
+    }
+    private val searchPrefs: SharedPreferences by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        safeContext.getSharedPreferences("fintrack_search_prefs", Context.MODE_PRIVATE)
+    }
 
     enum class ThemeMode {
         LIGHT, DARK, SYSTEM
@@ -31,6 +44,9 @@ class PreferencesManager(context: Context) {
     private val _appearanceConfig: MutableStateFlow<AppearanceConfig>
     val appearanceConfig: StateFlow<AppearanceConfig>
 
+    private val _securityConfig: MutableStateFlow<AppSecurityConfig>
+    val securityConfig: StateFlow<AppSecurityConfig>
+
     private val _selectedAiModelFlow = MutableStateFlow(AiModelCatalog.DEFAULT_MODEL_ID)
     val selectedAiModelFlow: StateFlow<String> = _selectedAiModelFlow.asStateFlow()
 
@@ -38,6 +54,14 @@ class PreferencesManager(context: Context) {
         val initialMode = loadInitialThemeSync()
         _appearanceConfig = MutableStateFlow(loadAppearanceConfigSync(initialMode))
         appearanceConfig = _appearanceConfig.asStateFlow()
+        _securityConfig = MutableStateFlow(
+            AppSecurityConfig(
+                isScreenPrivacyEnabled = mainPrefs.getBoolean("screen_privacy_enabled", false),
+                isAppLockEnabled = !mainPrefs.getString("app_pin_hash", null).isNullOrBlank(),
+                isBiometricUnlockEnabled = mainPrefs.getBoolean("biometric_unlock_enabled", false)
+            )
+        )
+        securityConfig = _securityConfig.asStateFlow()
         _selectedAiModelFlow.value = readAndMigrateSelectedAiModel()
     }
 
@@ -141,15 +165,20 @@ class PreferencesManager(context: Context) {
 
     var screenPrivacyEnabled: Boolean
         get() = mainPrefs.getBoolean("screen_privacy_enabled", false)
-        set(value) = mainPrefs.edit().putBoolean("screen_privacy_enabled", value).apply()
+        set(value) {
+            mainPrefs.edit().putBoolean("screen_privacy_enabled", value).apply()
+            _securityConfig.value = _securityConfig.value.copy(isScreenPrivacyEnabled = value)
+        }
 
     var appPinHash: String?
         get() = mainPrefs.getString("app_pin_hash", null)
         set(value) {
             if (value.isNullOrBlank()) {
                 mainPrefs.edit().remove("app_pin_hash").apply()
+                _securityConfig.value = _securityConfig.value.copy(isAppLockEnabled = false)
             } else {
                 mainPrefs.edit().putString("app_pin_hash", value).apply()
+                _securityConfig.value = _securityConfig.value.copy(isAppLockEnabled = true)
             }
         }
 
@@ -160,7 +189,13 @@ class PreferencesManager(context: Context) {
         get() = mainPrefs.getBoolean("biometric_unlock_enabled", false)
         set(value) {
             mainPrefs.edit().putBoolean("biometric_unlock_enabled", value).apply()
+            _securityConfig.value = _securityConfig.value.copy(isBiometricUnlockEnabled = value)
         }
+
+    fun verifyAppPin(pin: String): Boolean {
+        val stored = appPinHash ?: return true
+        return stored == hashAppPin(pin.filter { it.isDigit() })
+    }
 
     var daretGroupsJson: String
         get() = mainPrefs.getString("daret_groups_json", "[]") ?: "[]"
@@ -412,6 +447,20 @@ class PreferencesManager(context: Context) {
         notifyDashboardConfigChanged()
     }
 
+    /**
+     * Atomically writes dashboard section order and all visibility flags in a single
+     * SharedPreferences commit and emits only one config-update notification.
+     */
+    fun updateDashboardCustomization(order: List<String>, visibility: Map<String, Boolean>) {
+        val editor = dashboardPrefs.edit()
+        editor.putString("dashboard_sections_order", order.joinToString(","))
+        visibility.forEach { (section, isVisible) ->
+            editor.putBoolean("dashboard_show_$section", isVisible)
+        }
+        editor.apply()
+        notifyDashboardConfigChanged()
+    }
+
     var smartCategorySortEnabled: Boolean
         get() = dashboardPrefs.getBoolean("smart_category_sort_enabled", false)
         set(value) = dashboardPrefs.edit().putBoolean("smart_category_sort_enabled", value).apply()
@@ -515,9 +564,24 @@ class PreferencesManager(context: Context) {
         cachedTheme.set(ThemeMode.SYSTEM)
         _selectedAiModelFlow.value = AiModelCatalog.DEFAULT_MODEL_ID
         _appearanceConfig.value = AppearanceConfig()
+        _securityConfig.value = AppSecurityConfig()
     }
 
     companion object {
+        const val MAIN_PREFS_NAME = "kdach_prefs"
         const val KEY_APPEARANCE_CONFIG = "appearance_config_json"
+
+        fun readAppLanguage(context: Context): String {
+            return context.getSharedPreferences(MAIN_PREFS_NAME, Context.MODE_PRIVATE)
+                .getString("app_language", "ar")
+                ?.ifBlank { "ar" }
+                ?: "ar"
+        }
+
+        fun hashAppPin(pin: String): String {
+            val digest = MessageDigest.getInstance("SHA-256")
+            val bytes = digest.digest("qdash_pin_salt_v1:$pin".toByteArray(Charsets.UTF_8))
+            return bytes.joinToString("") { "%02x".format(it) }
+        }
     }
 }

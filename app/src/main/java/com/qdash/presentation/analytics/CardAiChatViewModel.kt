@@ -52,6 +52,9 @@ class CardAiChatViewModel(
     )
     val uiState: StateFlow<CardAiChatState> = _uiState.asStateFlow()
 
+    private val _inputText = MutableStateFlow("")
+    val inputText: StateFlow<String> = _inputText.asStateFlow()
+
     private var currentContext: CardAiContext? = null
     private var systemPrompt: String = ""
     private var activeJob: Job? = null
@@ -71,13 +74,13 @@ class CardAiChatViewModel(
         cancelRunningJobs()
         currentContext = cardContext
         systemPrompt = ""
+        _inputText.value = ""
         _uiState.update {
             it.copy(
                 isSheetOpen = true,
                 cardTitle = cardContext.cardTitle,
                 tooltipContent = cardContext.tooltipContent,
                 messages = emptyList(),
-                inputText = "",
                 isLoading = true,
                 isContextReady = false,
                 thinkingStep = 0,
@@ -163,7 +166,7 @@ class CardAiChatViewModel(
     }
 
     fun updateInput(text: String) {
-        _uiState.update { it.copy(inputText = text) }
+        _inputText.value = text
     }
 
     fun dismissError() {
@@ -180,7 +183,7 @@ class CardAiChatViewModel(
         }
     }
 
-    fun sendMessage(rawText: String = _uiState.value.inputText, appendUserMessage: Boolean = true) {
+    fun sendMessage(rawText: String = _inputText.value, appendUserMessage: Boolean = true) {
         val text = rawText.trim()
         val cardId = currentContext?.cardId ?: "card_chat"
         if (text.isEmpty() || _uiState.value.isLoading || !_uiState.value.isContextReady) return
@@ -195,10 +198,10 @@ class CardAiChatViewModel(
             )
         } else historyBeforeSend
 
+        _inputText.value = ""
         _uiState.update {
             it.copy(
                 messages = updatedMessages,
-                inputText = "",
                 isLoading = true,
                 error = null,
                 lastFailedPrompt = null

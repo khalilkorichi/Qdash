@@ -74,10 +74,9 @@ internal fun FinTrackNavGraph(
     navController: NavHostController,
     factory: ViewModelFactory,
     container: AppContainer,
-    settingsViewModel: SettingsViewModel,
+    sharedViewModelOwner: androidx.lifecycle.ViewModelStoreOwner,
     startDestination: String,
     updatesViewModel: com.qdash.presentation.update.UpdatesViewModel,
-    aiChatViewModel: com.qdash.presentation.ai.AiChatViewModel,
     scope: CoroutineScope,
     isFirstLaunch: Boolean,
     modifier: Modifier = Modifier
@@ -170,8 +169,10 @@ internal fun FinTrackNavGraph(
 
         composable(Screen.Home.route) {
             val homeViewModel: HomeViewModel = viewModel(factory = factory)
-            val unreadCount by container.notificationRepository.getUnreadCount()
-                .collectAsStateWithLifecycle(initialValue = 0)
+            val unreadCountFlow = remember(container) {
+                container.notificationRepository.getUnreadCount()
+            }
+            val unreadCount by unreadCountFlow.collectAsStateWithLifecycle(initialValue = 0)
             HomeScreen(
                 viewModel = homeViewModel,
                 unreadCount = unreadCount,
@@ -297,6 +298,10 @@ internal fun FinTrackNavGraph(
         }
 
         composable(Screen.Settings.route) {
+            val settingsViewModel: SettingsViewModel = viewModel(
+                viewModelStoreOwner = sharedViewModelOwner,
+                factory = factory
+            )
             val backupViewModel: com.qdash.presentation.backup.BackupViewModel =
                 viewModel(factory = factory)
             SettingsScreen(
@@ -357,21 +362,24 @@ internal fun FinTrackNavGraph(
             )
         ) { backStackEntry ->
             val accountId = backStackEntry.arguments?.getLong("accountId") ?: return@composable
+            val detailsFactory = remember(accountId, container) {
+                object : androidx.lifecycle.ViewModelProvider.Factory {
+                    @Suppress("UNCHECKED_CAST")
+                    override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
+                        return com.qdash.presentation.accounts.AccountDetailsViewModel(
+                            accountId = accountId,
+                            accountRepository = container.accountRepository,
+                            transactionRepository = container.transactionRepository,
+                            amanaRepository = container.amanaRepository,
+                            categoryRepository = container.categoryRepository
+                        ) as T
+                    }
+                }
+            }
             val detailsViewModel: com.qdash.presentation.accounts.AccountDetailsViewModel =
                 viewModel(
                     key = "account_details_$accountId",
-                    factory = object : androidx.lifecycle.ViewModelProvider.Factory {
-                        @Suppress("UNCHECKED_CAST")
-                        override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T {
-                            return com.qdash.presentation.accounts.AccountDetailsViewModel(
-                                accountId = accountId,
-                                accountRepository = container.accountRepository,
-                                transactionRepository = container.transactionRepository,
-                                amanaRepository = container.amanaRepository,
-                                categoryRepository = container.categoryRepository
-                            ) as T
-                        }
-                    }
+                    factory = detailsFactory
                 )
             com.qdash.presentation.accounts.AccountDetailsScreen(
                 viewModel = detailsViewModel,
@@ -496,6 +504,10 @@ internal fun FinTrackNavGraph(
         }
 
         composable(Screen.AiChat.route) {
+            val aiChatViewModel: com.qdash.presentation.ai.AiChatViewModel = viewModel(
+                viewModelStoreOwner = sharedViewModelOwner,
+                factory = factory
+            )
             val initialMessage = navController.previousBackStackEntry
                 ?.savedStateHandle
                 ?.get<String>("ai_initial_message")
@@ -516,6 +528,10 @@ internal fun FinTrackNavGraph(
         }
 
         composable(Screen.AiVoice.route) {
+            val aiChatViewModel: com.qdash.presentation.ai.AiChatViewModel = viewModel(
+                viewModelStoreOwner = sharedViewModelOwner,
+                factory = factory
+            )
             com.qdash.presentation.ai.AiVoiceInputScreen(
                 viewModel = aiChatViewModel,
                 onNavigateToChat = { initialText ->

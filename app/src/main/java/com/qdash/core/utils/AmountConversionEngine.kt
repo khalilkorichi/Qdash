@@ -49,17 +49,20 @@ object AmountConversionEngine {
         return normalized.toDoubleOrNull()
     }
 
+    private val postalAmountFormatter = object : ThreadLocal<DecimalFormat>() {
+        override fun initialValue(): DecimalFormat {
+            val symbols = DecimalFormatSymbols(Locale.US).apply {
+                groupingSeparator = '.'
+                decimalSeparator = ','
+            }
+            return DecimalFormat("#,##0.00", symbols)
+        }
+    }
+
     /**
      * Format number to standard Algerian post layout (e.g. 20000 -> "20.000,00")
      */
-    fun formatAmountToPostal(amount: Double): String {
-        val symbols = DecimalFormatSymbols(Locale.US).apply {
-            groupingSeparator = '.'
-            decimalSeparator = ','
-        }
-        val formatter = DecimalFormat("#,##0.00", symbols)
-        return formatter.format(amount)
-    }
+    fun formatAmountToPostal(amount: Double): String = postalAmountFormatter.get()!!.format(amount)
 
     /**
      * Convert Dinar amount to official written Arabic words (Tafqeet)

@@ -285,34 +285,20 @@ fun AmountDisplayCard(
 ) {
     val numericAmount = remember(displayAmount, livePreviewAmount) {
         val rawStr = if (livePreviewAmount.isNotEmpty()) livePreviewAmount else displayAmount
-        val normalizedStr = rawStr.map { char ->
-            when (char) {
-                '٠' -> '0'
-                '١' -> '1'
-                '٢' -> '2'
-                '٣' -> '3'
-                '٤' -> '4'
-                '٥' -> '5'
-                '٦' -> '6'
-                '٧' -> '7'
-                '٨' -> '8'
-                '٩' -> '9'
-                else -> char
-            }
-        }.joinToString("")
+        if (rawStr.isEmpty()) return@remember 0.0
         val symbols = java.text.DecimalFormatSymbols.getInstance()
-        val groupingSep = symbols.groupingSeparator.toString()
-        val decimalSep = symbols.decimalSeparator.toString()
-        val cleaned = normalizedStr
-            .replace(groupingSep, "")
-            .replace(decimalSep, ".")
-            .replace("٬", "")
-            .replace(",", "")
-            .replace(" ", "")
-            .replace("\u00A0", "")
-            .replace("\u202F", "")
-            .replace("\\s".toRegex(), "")
-        cleaned.toDoubleOrNull() ?: 0.0
+        val groupingSep = symbols.groupingSeparator
+        val decimalSep = symbols.decimalSeparator
+        val sb = StringBuilder(rawStr.length)
+        for (i in rawStr.indices) {
+            when (val ch = rawStr[i]) {
+                in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
+                groupingSep, '٬', ',', ' ', '\u00A0', '\u202F' -> Unit
+                decimalSep, '٫' -> sb.append('.')
+                else -> if (!ch.isWhitespace()) sb.append(ch)
+            }
+        }
+        sb.toString().toDoubleOrNull() ?: 0.0
     }
     val amountWords = remember(numericAmount) {
         numberToArabicWordsDZ(numericAmount)
@@ -804,120 +790,114 @@ fun RowScope.QuickDateButton(
     }
 }
 
+internal val ADD_TX_FORMULA_OPERATORS = setOf("+", "-", "×", "÷")
+
+@androidx.compose.runtime.Immutable
 class FormulaThousandsSeparatorTransformation : VisualTransformation {
-    private val westernSymbols = java.text.DecimalFormatSymbols(java.util.Locale.US)
-    private val westernFormatter = java.text.DecimalFormat("#,###", westernSymbols)
+
+    override fun equals(other: Any?): Boolean = other is FormulaThousandsSeparatorTransformation
+
+    override fun hashCode(): Int = javaClass.hashCode()
 
     override fun filter(text: AnnotatedString): TransformedText {
         val originalText = text.text
-        if (originalText.isEmpty()) {
+        val origLen = originalText.length
+        if (origLen == 0) {
             return TransformedText(text, OffsetMapping.Identity)
         }
 
-        val operators = setOf("+", "-", "×", "÷")
         val parts = originalText.split(" ")
-        
-        val transformedParts = ArrayList<String>()
-        val originalToTransformedMap = ArrayList<Int>()
-        val transformedToOriginalMap = ArrayList<Int>()
-        
+        val transformedBuilder = StringBuilder(origLen + origLen / 3 + 4)
+        val originalToTransformedMap = IntArray(origLen + 1)
+        val transformedToOriginalList = ArrayList<Int>(origLen + origLen / 3 + 4)
+
         var originalOffset = 0
         var transformedOffset = 0
-        
+
         for (i in parts.indices) {
             val part = parts[i]
             if (i > 0) {
-                transformedParts.add(" ")
-                originalToTransformedMap.add(transformedOffset)
-                transformedToOriginalMap.add(originalOffset)
+                transformedBuilder.append(' ')
+                originalToTransformedMap[originalOffset] = transformedOffset
+                transformedToOriginalList.add(originalOffset)
                 originalOffset += 1
                 transformedOffset += 1
             }
-            
-            if (operators.contains(part) || part.isEmpty()) {
+
+            if (part.isEmpty() || part in ADD_TX_FORMULA_OPERATORS) {
                 for (j in part.indices) {
-                    originalToTransformedMap.add(transformedOffset + j)
-                    transformedToOriginalMap.add(originalOffset + j)
+                    originalToTransformedMap[originalOffset + j] = transformedOffset + j
+                    transformedToOriginalList.add(originalOffset + j)
                 }
-                transformedParts.add(part)
+                transformedBuilder.append(part)
                 originalOffset += part.length
                 transformedOffset += part.length
             } else {
-                val subParts = part.split(".")
-                val integerPart = subParts[0]
-                val decimalPart = if (subParts.size > 1) subParts[1] else null
-                
-                val formattedInteger = try {
-                    val longVal = integerPart.toLongOrNull()
-                    if (longVal != null) {
-                        westernFormatter.format(longVal)
-                    } else {
-                        integerPart
-                    }
-                } catch (e: Exception) {
-                    integerPart
-                }
-                
-                val formattedPart = buildString {
-                    append(formattedInteger)
-                    if (decimalPart != null) {
-                        append(".")
-                        append(decimalPart)
-                    } else if (part.endsWith(".")) {
-                        append(".")
+                val dotIdx = part.indexOf('.')
+                val integerPart = if (dotIdx >= 0) part.substring(0, dotIdx) else part
+                val decimalPart = if (dotIdx >= 0 && dotIdx + 1 < part.length) part.substring(dotIdx + 1) else null
+                val longVal = integerPart.toLongOrNull()
+                val formattedInteger = if (longVal != null) FormatterUtils.formatInteger(longVal) else integerPart
+
+                val formattedPart = if (dotIdx < 0) {
+                    formattedInteger
+                } else {
+                    buildString(formattedInteger.length + 1 + (decimalPart?.length ?: 0)) {
+                        append(formattedInteger)
+                        append('.')
+                        if (decimalPart != null) append(decimalPart)
                     }
                 }
-                
+
                 var origIntIdx = 0
                 var transIntIdx = 0
-                val partOrigToTrans = IntArray(part.length + 1)
-                val partTransToOrig = IntArray(formattedPart.length + 1)
-                
-                while (origIntIdx < part.length && transIntIdx < formattedPart.length) {
-                    val charTrans = formattedPart[transIntIdx]
-                    if (charTrans == ',') {
-                        partTransToOrig[transIntIdx] = origIntIdx
+                val partLen = part.length
+                val fmtLen = formattedPart.length
+                while (origIntIdx < partLen && transIntIdx < fmtLen) {
+                    if (formattedPart[transIntIdx] == ',') {
+                        transformedToOriginalList.add(originalOffset + origIntIdx)
                         transIntIdx++
                     } else {
-                        partOrigToTrans[origIntIdx] = transIntIdx
-                        partTransToOrig[transIntIdx] = origIntIdx
+                        originalToTransformedMap[originalOffset + origIntIdx] = transformedOffset + transIntIdx
+                        transformedToOriginalList.add(originalOffset + origIntIdx)
                         origIntIdx++
                         transIntIdx++
                     }
                 }
-                partOrigToTrans[part.length] = formattedPart.length
-                partTransToOrig[formattedPart.length] = part.length
-                
-                for (j in 0 until part.length) {
-                    originalToTransformedMap.add(transformedOffset + partOrigToTrans[j])
+                while (origIntIdx < partLen) {
+                    originalToTransformedMap[originalOffset + origIntIdx] = transformedOffset + transIntIdx
+                    origIntIdx++
                 }
-                for (j in 0 until formattedPart.length) {
-                    transformedToOriginalMap.add(originalOffset + partTransToOrig[j])
+                while (transIntIdx < fmtLen) {
+                    transformedToOriginalList.add(originalOffset + partLen)
+                    transIntIdx++
                 }
-                
-                transformedParts.add(formattedPart)
-                originalOffset += part.length
-                transformedOffset += formattedPart.length
+
+                transformedBuilder.append(formattedPart)
+                originalOffset += partLen
+                transformedOffset += fmtLen
             }
         }
-        
-        originalToTransformedMap.add(transformedOffset)
-        transformedToOriginalMap.add(originalOffset)
-        
-        val transformedString = FormatterUtils.convertNumerals(transformedParts.joinToString(""))
-        
+
+        originalToTransformedMap[origLen] = transformedOffset
+        transformedToOriginalList.add(origLen)
+
+        val transformedString = FormatterUtils.convertNumerals(transformedBuilder.toString())
+        val transLen = transformedString.length
+        val transformedToOriginalMap = IntArray(transformedToOriginalList.size) { transformedToOriginalList[it] }
+
         val offsetMapping = object : OffsetMapping {
             override fun originalToTransformed(offset: Int): Int {
-                val clamped = offset.coerceIn(0, originalText.length)
-                return originalToTransformedMap[clamped]
+                val clamped = offset.coerceIn(0, origLen)
+                return originalToTransformedMap[clamped].coerceIn(0, transLen)
             }
 
             override fun transformedToOriginal(offset: Int): Int {
-                val clamped = offset.coerceIn(0, transformedString.length)
-                return transformedToOriginalMap[clamped]
+                val clamped = offset.coerceIn(0, transformedToOriginalMap.lastIndex)
+                return transformedToOriginalMap[clamped].coerceIn(0, origLen)
             }
         }
-        
+
         return TransformedText(
             text = AnnotatedString(transformedString),
             offsetMapping = offsetMapping

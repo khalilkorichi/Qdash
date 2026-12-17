@@ -21,7 +21,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -37,6 +36,12 @@ import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.designsystem.tokens.MotionTokens
 import java.util.*
 
+private val DatePickerAlphaSpec = tween<Float>(durationMillis = 180, easing = LinearOutSlowInEasing)
+private val DatePickerTranslateSpec = tween<Float>(durationMillis = 180, easing = FastOutSlowInEasing)
+private val WeekdayNames = arrayOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
+private val MonthCellShape = RoundedCornerShape(10.dp)
+private val HeaderToggleShape = RoundedCornerShape(8.dp)
+
 @Composable
 fun AppDatePickerDialog(
     initialSelectedDateMillis: Long?,
@@ -49,15 +54,15 @@ fun AppDatePickerDialog(
             val transitionState = remember { MutableTransitionState(false).apply { targetState = true } }
             val transition = rememberTransition(transitionState, label = "datepicker_entrance")
 
-            val alpha by transition.animateFloat(
-                transitionSpec = { tween(durationMillis = 180, easing = LinearOutSlowInEasing) },
+            val alphaState = transition.animateFloat(
+                transitionSpec = { DatePickerAlphaSpec },
                 label = "datepicker_alpha"
             ) { state ->
                 if (state) 1f else 0f
             }
 
-            val translateY by transition.animateFloat(
-                transitionSpec = { tween(durationMillis = 180, easing = FastOutSlowInEasing) },
+            val translateYState = transition.animateFloat(
+                transitionSpec = { DatePickerTranslateSpec },
                 label = "datepicker_translateY"
             ) { state ->
                 if (state) 0f else 25f
@@ -66,31 +71,32 @@ fun AppDatePickerDialog(
             val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
             val dialogBgColor = if (isDark) MaterialTheme.colorScheme.surfaceVariant else MaterialTheme.colorScheme.surface
             val dividerColor = MaterialTheme.colorScheme.outlineVariant
+            val outlineColor = MaterialTheme.colorScheme.outline
+            val dialogBorder = remember(outlineColor) { BorderStroke(1.dp, outlineColor) }
+            val todayMillis = remember { System.currentTimeMillis() }
 
-            var selectedDate by remember { mutableStateOf(initialSelectedDateMillis ?: System.currentTimeMillis()) }
-            
-            // Calendar visible month and year state
-            var visibleMonth by remember {
-                val cal = Calendar.getInstance().apply { timeInMillis = selectedDate }
-                mutableStateOf(cal.get(Calendar.MONTH))
+            var selectedDate by remember { mutableLongStateOf(initialSelectedDateMillis ?: todayMillis) }
+
+            // Calendar visible month and year state (single Calendar lookup)
+            val initialYearMonth = remember {
+                val cal = FormatterUtils.borrowCalendar().apply { timeInMillis = selectedDate }
+                cal.get(Calendar.YEAR) to cal.get(Calendar.MONTH)
             }
-            var visibleYear by remember {
-                val cal = Calendar.getInstance().apply { timeInMillis = selectedDate }
-                mutableStateOf(cal.get(Calendar.YEAR))
-            }
+            var visibleMonth by remember { mutableIntStateOf(initialYearMonth.second) }
+            var visibleYear by remember { mutableIntStateOf(initialYearMonth.first) }
 
             var isYearMonthPickerVisible by remember { mutableStateOf(false) }
 
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer(
-                        alpha = alpha,
-                        translationY = translateY
-                    ),
+                    .graphicsLayer {
+                        alpha = alphaState.value
+                        translationY = translateYState.value
+                    },
                 shape = ShapeTokens.Xl,
                 colors = CardDefaults.cardColors(containerColor = dialogBgColor),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                border = dialogBorder
             ) {
                 Column(
                     modifier = Modifier
@@ -171,7 +177,7 @@ fun AppDatePickerDialog(
                             color = confirmButtonColor,
                             textAlign = TextAlign.Center,
                             modifier = Modifier
-                                .clip(RoundedCornerShape(8.dp))
+                                .clip(HeaderToggleShape)
                                 .clickable { isYearMonthPickerVisible = !isYearMonthPickerVisible }
                                 .padding(horizontal = 12.dp, vertical = 6.dp)
                         )
@@ -224,14 +230,14 @@ fun AppDatePickerDialog(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                items(12) { monthIdx ->
+                                items(12, key = { it }) { monthIdx ->
                                     val isSelected = visibleMonth == monthIdx
                                     val cellBg = if (isSelected) confirmButtonColor else dividerColor.copy(alpha = 0.2f)
                                     val cellTextColor = if (isSelected) Color.White else (if (isDark) ColorTokens.TextPrimaryDark else ColorTokens.TextPrimaryLight)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(10.dp))
+                                            .clip(MonthCellShape)
                                             .background(cellBg)
                                             .clickable {
                                                 visibleMonth = monthIdx
@@ -257,18 +263,13 @@ fun AppDatePickerDialog(
                                 .fillMaxWidth()
                                 .height(240.dp)
                         ) {
-                            // Weekdays Header (Full Arabic Weekday Names)
-                            val weekdayNames = remember {
-                                arrayOf("الأحد", "الإثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت")
-                            }
-
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
-                                weekdayNames.forEach { dayName ->
+                                WeekdayNames.forEach { dayName ->
                                     Box(
                                         modifier = Modifier.weight(1f),
                                         contentAlignment = Alignment.Center
@@ -295,10 +296,10 @@ fun AppDatePickerDialog(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                items(calendarDays) { day ->
+                                items(calendarDays, key = { it.timestamp }) { day ->
                                     val isCurrentMonth = day.monthOffset == 0
-                                    val isSelected = isSameDay(day.timestamp, selectedDate)
-                                    val isToday = isSameDay(day.timestamp, System.currentTimeMillis())
+                                    val isSelected = FormatterUtils.isSameDay(day.timestamp, selectedDate)
+                                    val isToday = FormatterUtils.isSameDay(day.timestamp, todayMillis)
 
                                     val cellBg = when {
                                         isSelected -> confirmButtonColor
@@ -432,12 +433,6 @@ private fun getCalendarDays(month: Int, year: Int): List<CalendarDay> {
     // Grid starts on Sunday (offset is firstDayOfWeek - 1)
     val prevMonthDaysToShow = firstDayOfWeek - 1
     
-    val targetCal = Calendar.getInstance().apply {
-        clear()
-        set(Calendar.YEAR, year)
-        set(Calendar.MONTH, month)
-    }
-
     // Go back to the grid start date
     cal.add(Calendar.DAY_OF_MONTH, -prevMonthDaysToShow)
     
@@ -446,10 +441,10 @@ private fun getCalendarDays(month: Int, year: Int): List<CalendarDay> {
         val calMonth = cal.get(Calendar.MONTH)
         
         val offset = when {
-            calYear < targetCal.get(Calendar.YEAR) -> -1
-            calYear > targetCal.get(Calendar.YEAR) -> 1
-            calMonth < targetCal.get(Calendar.MONTH) -> -1
-            calMonth > targetCal.get(Calendar.MONTH) -> 1
+            calYear < year -> -1
+            calYear > year -> 1
+            calMonth < month -> -1
+            calMonth > month -> 1
             else -> 0
         }
         
@@ -467,13 +462,6 @@ private fun getCalendarDays(month: Int, year: Int): List<CalendarDay> {
     return days
 }
 
-private fun isSameDay(t1: Long, t2: Long): Boolean {
-    val c1 = Calendar.getInstance().apply { timeInMillis = t1 }
-    val c2 = Calendar.getInstance().apply { timeInMillis = t2 }
-    return c1.get(Calendar.YEAR) == c2.get(Calendar.YEAR) &&
-           c1.get(Calendar.DAY_OF_YEAR) == c2.get(Calendar.DAY_OF_YEAR)
-}
-
 @Composable
 private fun DialogButton(
     onClick: () -> Unit,
@@ -484,7 +472,7 @@ private fun DialogButton(
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
-    val scale by animateFloatAsState(
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.96f else 1f,
         animationSpec = MotionTokens.springBouncy(),
         label = "dialog_button_scale"
@@ -493,7 +481,11 @@ private fun DialogButton(
     Surface(
         onClick = onClick,
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .height(48.dp),
         shape = ShapeTokens.Md,
         color = backgroundColor,

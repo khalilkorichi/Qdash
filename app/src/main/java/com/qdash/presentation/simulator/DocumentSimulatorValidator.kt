@@ -1,5 +1,6 @@
 package com.qdash.presentation.simulator
 
+import androidx.compose.runtime.Immutable
 import com.qdash.core.utils.AmountConversionEngine
 import com.qdash.core.utils.PostalCcpUtils
 import com.qdash.domain.model.PostalProfile
@@ -11,6 +12,7 @@ import com.qdash.domain.model.PostalProfileRole
  */
 object DocumentSimulatorValidator {
 
+    @Immutable
     data class ValidationResult(
         val errors: Map<String, String>,
         val warnings: List<String>,
@@ -39,7 +41,7 @@ object DocumentSimulatorValidator {
                     missingLabels.add("المبلغ")
                 } else {
                     filledCount++
-                    if (state.chequeAmount.contains(Regex("[.,]")) && !state.chequeAmount.endsWith("00")) {
+                    if (state.chequeAmount.any { it == '.' || it == ',' } && !state.chequeAmount.endsWith("00")) {
                         warnings.add("تنبيه: الصك يملأ بالدينار وليس السنتيم، تأكد من حذف الصفرين الإضافيين!")
                     }
                 }

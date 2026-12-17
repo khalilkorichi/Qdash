@@ -74,7 +74,7 @@ fun DocumentSimulatorScreen(
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val isDark = MaterialTheme.colorScheme.background.luminance() < 0.5f
+    val isDark = com.qdash.ui.theme.LocalIsDarkTheme.current
     val coroutineScope = rememberCoroutineScope()
 
     val pagerState = rememberPagerState(
@@ -85,21 +85,21 @@ fun DocumentSimulatorScreen(
     var isChequeZoomed by remember { mutableStateOf(false) }
     var isSfpZoomed by remember { mutableStateOf(false) }
 
-    // Scroll-responsive bottom bar visibility matching AppShell
-    var scrollDeltaAccumulator by remember { mutableFloatStateOf(0f) }
+    // Scroll-responsive bottom bar visibility matching AppShell (no snapshot write per scroll pixel)
+    val scrollDeltaAccumulator = remember { FloatArray(1) }
     var isBottomBarVisible by remember { mutableStateOf(true) }
     val nestedScrollConnection = remember {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
                 val delta = available.y
                 if (delta < 0f) {
-                    scrollDeltaAccumulator += delta
-                    if (scrollDeltaAccumulator < -100f) {
+                    scrollDeltaAccumulator[0] += delta
+                    if (scrollDeltaAccumulator[0] < -100f && isBottomBarVisible) {
                         isBottomBarVisible = false
                     }
                 } else if (delta > 10f) {
-                    isBottomBarVisible = true
-                    scrollDeltaAccumulator = 0f
+                    if (!isBottomBarVisible) isBottomBarVisible = true
+                    scrollDeltaAccumulator[0] = 0f
                 }
                 return Offset.Zero
             }
@@ -109,7 +109,7 @@ fun DocumentSimulatorScreen(
     // Sync active pager page with ViewModel document state
     LaunchedEffect(pagerState.currentPage) {
         isBottomBarVisible = true
-        scrollDeltaAccumulator = 0f
+        scrollDeltaAccumulator[0] = 0f
         when (pagerState.currentPage) {
             0 -> if (uiState.selectedDocType != DocumentType.CHEQUE) {
                 viewModel.selectDocumentType(DocumentType.CHEQUE)
@@ -160,21 +160,9 @@ fun DocumentSimulatorScreen(
     val isActivePreviewZoomed = (activeTab == SimulatorBottomTab.CHEQUE && isChequeZoomed) ||
         (activeTab == SimulatorBottomTab.CHEQUE_SECOURS && isSfpZoomed)
 
-    val bottomPadding by animateDpAsState(
-        targetValue = if (isBottomBarVisible) 96.dp else 20.dp,
-        animationSpec = tween(220),
-        label = "simulator_bottom_padding"
-    )
-    val profilesListBottomPadding by animateDpAsState(
-        targetValue = if (isBottomBarVisible) 164.dp else 88.dp,
-        animationSpec = tween(220),
-        label = "simulator_profiles_list_padding"
-    )
-    val profilesFabBottomPadding by animateDpAsState(
-        targetValue = if (isBottomBarVisible) 92.dp else 16.dp,
-        animationSpec = tween(220),
-        label = "simulator_profiles_fab_padding"
-    )
+    val bottomPadding = 96.dp
+    val profilesListBottomPadding = 164.dp
+    val profilesFabBottomPadding = if (isBottomBarVisible) 92.dp else 16.dp
 
     if (uiState.isFullscreenViewerOpen) {
         val isFullscreenCheque = uiState.selectedDocType == DocumentType.CHEQUE
@@ -288,19 +276,17 @@ fun DocumentSimulatorScreen(
                         .fillMaxSize()
                         .testTag("simulator_horizontal_pager")
                 ) { page ->
-                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
-                        .absoluteValue
-                        .coerceIn(0f, 1f)
-                    val transitionScale = lerp(0.955f, 1f, 1f - pageOffset)
-                    val transitionAlpha = lerp(0.75f, 1f, 1f - pageOffset)
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
                             .graphicsLayer {
+                                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
+                                    .absoluteValue
+                                    .coerceIn(0f, 1f)
+                                val transitionScale = lerp(0.955f, 1f, 1f - pageOffset)
                                 scaleX = transitionScale
                                 scaleY = transitionScale
-                                alpha = transitionAlpha
+                                alpha = lerp(0.75f, 1f, 1f - pageOffset)
                             }
                     ) {
                         when (page) {
@@ -318,7 +304,7 @@ fun DocumentSimulatorScreen(
                                     onSfpZoomChanged = { isSfpZoomed = it },
                                     onScrollResetTop = {
                                         isBottomBarVisible = true
-                                        scrollDeltaAccumulator = 0f
+                                        scrollDeltaAccumulator[0] = 0f
                                     },
                                     onNavigateToProfilesPage = {
                                         coroutineScope.launch { pagerState.animateScrollToPage(2) }
@@ -388,9 +374,14 @@ private fun SimulatorDocumentPage(
         onChequeZoomChanged(chequeZoomScale > 1.05f)
     }
 
-    LaunchedEffect(controlsScrollState.value) {
-        if (controlsScrollState.value <= 8) {
-            onScrollResetTop()
+    val latestOnScrollResetTop by rememberUpdatedState(onScrollResetTop)
+    LaunchedEffect(controlsScrollState) {
+        var wasAtTop = false
+        snapshotFlow { controlsScrollState.value <= 8 }.collect { atTop ->
+            if (atTop && !wasAtTop) {
+                latestOnScrollResetTop()
+            }
+            wasAtTop = atTop
         }
     }
 
@@ -595,12 +586,12 @@ private fun DocumentPreviewAndProgressSection(
                             isFrenchWords = isFrenchWords,
                             onToggleWordsLanguage = { viewModel.toggleWordsLanguage() },
                             ripCode = chequeRipCode,
-                            modifier = Modifier.graphicsLayer(
-                                scaleX = chequeZoomScale,
-                                scaleY = chequeZoomScale,
-                                translationX = chequePanOffset.x,
+                            modifier = Modifier.graphicsLayer {
+                                scaleX = chequeZoomScale
+                                scaleY = chequeZoomScale
+                                translationX = chequePanOffset.x
                                 translationY = chequePanOffset.y
-                            )
+                            }
                         )
                     }
 

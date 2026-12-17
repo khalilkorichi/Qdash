@@ -101,6 +101,7 @@ import com.qdash.domain.model.CardAiContextType
 
 private const val DONUT_SMALL_SLICE_PERCENTAGE = 0.04f
 
+@androidx.compose.runtime.Immutable
 data class HierarchicalCategoryShare(
     val rootCategory: Category?,
     val rootShare: CategoryShare,

@@ -3,6 +3,7 @@ package com.qdash.presentation.ai
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.InfiniteTransition
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -60,6 +61,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,6 +69,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -82,6 +85,17 @@ import com.qdash.ui.designsystem.tokens.MotionTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.theme.LocalIsDarkTheme
 
+private val TypingBubbleShape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp)
+private val EmptyRingGlowSpec = infiniteRepeatable<Float>(
+    animation = tween(1600, easing = FastOutSlowInEasing),
+    repeatMode = RepeatMode.Reverse
+)
+private val ExpandedInputShape = RoundedCornerShape(22.dp)
+private val CollapsedInputShape = RoundedCornerShape(26.dp)
+private val PlatformNoFontPadding = PlatformTextStyle(includeFontPadding = false)
+private val DefaultImeKeyboardOptions = KeyboardOptions(imeAction = ImeAction.Default)
+private val SendImeKeyboardOptions = KeyboardOptions(imeAction = ImeAction.Send)
+
 @Composable
 fun TypingIndicator(
     visible: Boolean,
@@ -93,13 +107,14 @@ fun TypingIndicator(
         exit = fadeOut(tween(MotionTokens.DurationMedium)) + shrinkVertically(),
         modifier = modifier
     ) {
+        val dotsTransition = rememberInfiniteTransition(label = "typing_dots")
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.End,
             verticalAlignment = Alignment.CenterVertically
         ) {
             Surface(
-                shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp, bottomStart = 18.dp, bottomEnd = 4.dp),
+                shape = TypingBubbleShape,
                 color = MaterialTheme.colorScheme.surface,
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
             ) {
@@ -115,7 +130,7 @@ fun TypingIndicator(
                     )
                     Spacer(modifier = Modifier.width(4.dp))
                     repeat(3) { index ->
-                        TypingDot(delayMillis = index * 150)
+                        TypingDot(transition = dotsTransition, delayMillis = index * 150)
                     }
                 }
             }
@@ -158,7 +173,7 @@ fun QuickActionsRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(horizontal = 16.dp)
     ) {
-        items(AiChatConstants.QUICK_ACTIONS) { action ->
+        items(AiChatConstants.QUICK_ACTIONS, key = { it }) { action ->
             QuickActionChip(text = action, onClick = { onQuickActionClick(action) })
         }
     }
@@ -172,13 +187,10 @@ fun AiChatEmptyState(
     onStartVoiceAssistant: (() -> Unit)? = null
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "empty_state_glow")
-    val ringAlpha by infiniteTransition.animateFloat(
+    val ringAlphaState = infiniteTransition.animateFloat(
         initialValue = 0.08f,
         targetValue = 0.22f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1600, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
+        animationSpec = EmptyRingGlowSpec,
         label = "empty_state_alpha"
     )
 
@@ -194,9 +206,10 @@ fun AiChatEmptyState(
             Box(
                 modifier = Modifier
                     .size(104.dp)
+                    .graphicsLayer { alpha = ringAlphaState.value }
                     .border(
                         width = 1.5.dp,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = ringAlpha),
+                        color = MaterialTheme.colorScheme.primary,
                         shape = CircleShape
                     )
             )
@@ -328,13 +341,44 @@ fun ChatInputBar(
     }
     val showExpandToggle = text.length > 70 || text.contains('\n') || isExpanded
 
+    val colorScheme = MaterialTheme.colorScheme
+    val bodyLarge = MaterialTheme.typography.bodyLarge
+    val pillShape = if (isExpanded) ExpandedInputShape else CollapsedInputShape
+    val pillBorderWidth = if (isFocused || isDictating) 1.25.dp else 1.dp
+    val pillBorder = remember(pillBorderWidth, borderColor) { BorderStroke(pillBorderWidth, borderColor) }
+    val inputTextStyle = remember(bodyLarge, colorScheme.onSurface) {
+        bodyLarge.copy(
+            color = colorScheme.onSurface,
+            textAlign = TextAlign.Start,
+            textDirection = TextDirection.ContentOrRtl,
+            platformStyle = PlatformNoFontPadding
+        )
+    }
+    val cursorBrush = remember(colorScheme.primary) { SolidColor(colorScheme.primary) }
+    val placeholderColor = remember(colorScheme.onSurfaceVariant) { colorScheme.onSurfaceVariant.copy(alpha = 0.65f) }
+    val keyboardOptions = if (isExpanded || isLoading) DefaultImeKeyboardOptions else SendImeKeyboardOptions
+    val latestText by rememberUpdatedState(text)
+    val latestSendEnabled by rememberUpdatedState(sendEnabled)
+    val latestIsExpanded by rememberUpdatedState(isExpanded)
+    val latestIsLoading by rememberUpdatedState(isLoading)
+    val latestOnSend by rememberUpdatedState(onSend)
+    val keyboardActions = remember {
+        KeyboardActions(
+            onSend = {
+                if (latestSendEnabled && latestText.isNotBlank() && !latestIsExpanded && !latestIsLoading) {
+                    latestOnSend()
+                }
+            }
+        )
+    }
+
     Column(
         modifier = modifier
             .fillMaxWidth()
             .background(containerColor)
     ) {
         if (showTopDivider) {
-            HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
+            HorizontalDivider(thickness = 0.75.dp, color = colorScheme.outline)
         }
 
         AnimatedVisibility(visible = isDictating || isTranscribing) {
@@ -380,9 +424,9 @@ fun ChatInputBar(
         }
 
         Surface(
-            shape = RoundedCornerShape(if (isExpanded) 22.dp else 26.dp),
+            shape = pillShape,
             color = pillBg,
-            border = BorderStroke(if (isFocused || isDictating) 1.25.dp else 1.dp, borderColor),
+            border = pillBorder,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -404,8 +448,8 @@ fun ChatInputBar(
                     if (text.isEmpty()) {
                         Text(
                             text = placeholder,
-                            style = MaterialTheme.typography.bodyLarge,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                            style = bodyLarge,
+                            color = placeholderColor,
                             textAlign = TextAlign.Start,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -416,20 +460,11 @@ fun ChatInputBar(
                         value = text,
                         onValueChange = onTextChange,
                         enabled = !isTranscribing,
-                        textStyle = MaterialTheme.typography.bodyLarge.copy(
-                            color = MaterialTheme.colorScheme.onSurface,
-                            textAlign = TextAlign.Start,
-                            textDirection = TextDirection.ContentOrRtl,
-                            platformStyle = PlatformTextStyle(includeFontPadding = false)
-                        ),
-                        cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                        textStyle = inputTextStyle,
+                        cursorBrush = cursorBrush,
                         maxLines = if (isExpanded) 10 else 5,
-                        keyboardOptions = KeyboardOptions(
-                            imeAction = if (isExpanded || isLoading) ImeAction.Default else ImeAction.Send
-                        ),
-                        keyboardActions = KeyboardActions(
-                            onSend = { if (sendEnabled && text.isNotBlank() && !isExpanded && !isLoading) onSend() }
-                        ),
+                        keyboardOptions = keyboardOptions,
+                        keyboardActions = keyboardActions,
                         modifier = Modifier
                             .fillMaxWidth()
                             .onFocusChanged { isFocused = it.isFocused }
@@ -549,12 +584,9 @@ fun BotAvatar(
 }
 
 @Composable
-private fun TypingDot(delayMillis: Int) {
-    val infiniteTransition = rememberInfiniteTransition(label = "typing_dot_$delayMillis")
-    val y by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = -5f,
-        animationSpec = infiniteRepeatable(
+private fun TypingDot(transition: InfiniteTransition, delayMillis: Int) {
+    val spec = remember(delayMillis) {
+        infiniteRepeatable<Float>(
             animation = keyframes {
                 durationMillis = 650
                 0f at delayMillis
@@ -562,14 +594,19 @@ private fun TypingDot(delayMillis: Int) {
                 0f at delayMillis + 360
             },
             repeatMode = RepeatMode.Restart
-        ),
+        )
+    }
+    val yState = transition.animateFloat(
+        initialValue = 0f,
+        targetValue = -5f,
+        animationSpec = spec,
         label = "typing_dot_y_$delayMillis"
     )
 
     Box(
         modifier = Modifier
             .size(6.5.dp)
-            .offset(y = y.dp)
+            .graphicsLayer { translationY = yState.value.dp.toPx() }
             .background(MaterialTheme.colorScheme.onSurfaceVariant, CircleShape)
     )
 }

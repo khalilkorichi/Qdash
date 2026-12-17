@@ -26,9 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
@@ -37,6 +37,9 @@ import androidx.compose.ui.unit.dp
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.theme.LocalIsDarkTheme
 import kotlinx.coroutines.launch
+
+private val DockedBubbleShape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp)
+private val PulseTweenSpec = tween<Float>(durationMillis = 1600, easing = FastOutSlowInEasing)
 
 /**
  * QDash-styled floating AI launcher button matching the app's sleek Notion monochrome identity.
@@ -64,12 +67,12 @@ fun FloatingAiBubble(
             modifier = modifier
                 .width(34.dp)
                 .height(48.dp)
-                .shadow(elevation = 6.dp, shape = RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
-                .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
+                .shadow(elevation = 6.dp, shape = DockedBubbleShape)
+                .clip(DockedBubbleShape)
                 .background(orbBg)
                 .border(
                     BorderStroke(1.dp, orbBorder),
-                    RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp)
+                    DockedBubbleShape
                 )
                 .combinedClickable(
                     onClick = onClick,
@@ -96,29 +99,39 @@ fun FloatingAiBubble(
 
     LaunchedEffect(Unit) {
         launch {
-            scale.animateTo(1.45f, tween(durationMillis = 1600, easing = FastOutSlowInEasing))
+            scale.animateTo(1.45f, PulseTweenSpec)
         }
         launch {
-            alpha.animateTo(0f, tween(durationMillis = 1600, easing = FastOutSlowInEasing))
+            alpha.animateTo(0f, PulseTweenSpec)
         }
     }
+
+    val pulseColor = if (isDark) MaterialTheme.colorScheme.primary else ColorTokens.Primary
+    val bubbleRipple = remember(orbIconTint) { ripple(bounded = true, color = orbIconTint) }
+    val orbBorderStroke = remember(orbBorder) { BorderStroke(1.25.dp, orbBorder) }
 
     Box(
         modifier = modifier.size(60.dp),
         contentAlignment = Alignment.Center
     ) {
-        if (alpha.value > 0.01f) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .scale(scale.value)
-                    .border(
-                        width = 1.5.dp,
-                        color = (if (isDark) MaterialTheme.colorScheme.primary else ColorTokens.Primary).copy(alpha = alpha.value),
-                        shape = CircleShape
-                    )
-            )
-        }
+        Box(
+            modifier = Modifier
+                .size(56.dp)
+                .graphicsLayer {
+                    val a = alpha.value
+                    this.alpha = if (a > 0.01f) a else 0f
+                    if (a > 0.01f) {
+                        val s = scale.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                }
+                .border(
+                    width = 1.5.dp,
+                    color = pulseColor,
+                    shape = CircleShape
+                )
+        )
 
         Box(
             modifier = Modifier
@@ -126,10 +139,10 @@ fun FloatingAiBubble(
                 .shadow(elevation = if (isDark) 12.dp else 8.dp, shape = CircleShape)
                 .clip(CircleShape)
                 .background(orbBg)
-                .border(BorderStroke(1.25.dp, orbBorder), CircleShape)
+                .border(orbBorderStroke, CircleShape)
                 .combinedClickable(
                     interactionSource = remember { MutableInteractionSource() },
-                    indication = ripple(bounded = true, color = orbIconTint),
+                    indication = bubbleRipple,
                     onClick = onClick,
                     onLongClick = { onToggleDock?.invoke() }
                 )

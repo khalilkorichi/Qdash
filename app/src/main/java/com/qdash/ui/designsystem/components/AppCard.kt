@@ -18,9 +18,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.unit.dp
 import com.qdash.core.preferences.CardBorderStyle
 import com.qdash.ui.designsystem.tokens.ColorTokens
@@ -34,6 +33,8 @@ enum class CardVariant {
     SOLID, FLAT, OUTLINED, INTERACTIVE
 }
 
+private val DefaultCardRipple = androidx.compose.material3.ripple()
+
 @Composable
 fun AppCard(
     modifier: Modifier = Modifier,
@@ -44,16 +45,6 @@ fun AppCard(
     borderStroke: BorderStroke? = null,
     content: @Composable BoxScope.() -> Unit
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    val isPressed by interactionSource.collectIsPressedAsState()
-
-    // HeroUI Bouncy scale click anim
-    val scale by animateFloatAsState(
-        targetValue = if (isPressed && onClick != null) 0.98f else 1f,
-        animationSpec = MotionTokens.springResponsive(),
-        label = "card_scale"
-    )
-
     val baseBgColor = backgroundColor ?: MaterialTheme.colorScheme.surfaceVariant
     val finalBgColor = when (variant) {
         CardVariant.FLAT -> baseBgColor.copy(alpha = 0.4f)
@@ -67,35 +58,49 @@ fun AppCard(
         appearance.cornerStyle.scaleShape(shape)
     }
 
-    // Notion Design Principle: Clean flat surfaces, no heavy shadows
-    val shadowElevation = 0.dp
-
     // Respect user's Soft vs Clear border preference
-    val finalBorderStroke = borderStroke ?: when (appearance.cardBorderStyle) {
-        CardBorderStyle.SOFT -> BorderStroke(
-            width = 0.75.dp,
-            color = MaterialTheme.colorScheme.outline.copy(alpha = if (isDark) 0.48f else 0.55f)
-        )
-        CardBorderStyle.CLEAR -> BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outline
-        )
+    val outlineColor = MaterialTheme.colorScheme.outline
+    val finalBorderStroke = borderStroke ?: remember(appearance.cardBorderStyle, isDark, outlineColor) {
+        when (appearance.cardBorderStyle) {
+            CardBorderStyle.SOFT -> BorderStroke(
+                width = 0.75.dp,
+                color = outlineColor.copy(alpha = if (isDark) 0.48f else 0.55f)
+            )
+            CardBorderStyle.CLEAR -> BorderStroke(
+                width = 1.dp,
+                color = outlineColor
+            )
+        }
     }
 
-    val finalModifier = modifier
-        .scale(scale)
-        .clip(resolvedShape)
-        .background(finalBgColor)
-        .border(finalBorderStroke.width, finalBorderStroke.brush, resolvedShape)
-        .run {
-            if (onClick != null) {
-                clickable(
-                    interactionSource = interactionSource,
-                    indication = androidx.compose.material3.ripple(),
-                    onClick = onClick
-                )
-            } else this
-        }
+    val finalModifier = if (onClick != null) {
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val scaleState = animateFloatAsState(
+            targetValue = if (isPressed) 0.98f else 1f,
+            animationSpec = MotionTokens.springResponsive(),
+            label = "card_scale"
+        )
+        modifier
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
+            .clip(resolvedShape)
+            .background(finalBgColor)
+            .border(finalBorderStroke.width, finalBorderStroke.brush, resolvedShape)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = DefaultCardRipple,
+                onClick = onClick
+            )
+    } else {
+        modifier
+            .clip(resolvedShape)
+            .background(finalBgColor)
+            .border(finalBorderStroke.width, finalBorderStroke.brush, resolvedShape)
+    }
 
     Box(
         modifier = finalModifier,

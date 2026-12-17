@@ -12,11 +12,22 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.sp
 import com.qdash.ui.designsystem.tokens.CategoryIconRegistry
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
+
+private val parsedColorCache = ConcurrentHashMap<String, Int>(64)
+private const val MAX_PARSED_COLOR_CACHE = 512
 
 fun safeParseColor(hex: String?, fallback: Color): Color {
     if (hex.isNullOrBlank()) return fallback
+    val trimmed = hex.trim()
+    parsedColorCache[trimmed]?.let { return Color(it) }
     return try {
-        Color(android.graphics.Color.parseColor(hex.trim()))
+        val argb = android.graphics.Color.parseColor(trimmed)
+        if (parsedColorCache.size < MAX_PARSED_COLOR_CACHE) {
+            parsedColorCache[trimmed] = argb
+        }
+        Color(argb)
     } catch (_: Exception) {
         fallback
     }
@@ -37,6 +48,7 @@ fun UnifiedCategoryIcon(
     contentDescription: String? = null
 ) {
     val key = iconKey?.trim().orEmpty()
+    val customVectorResId = if (key.isEmpty()) null else CategoryIconRegistry.getCustomVectorResId(key)
     when {
         key.isEmpty() -> {
             Icon(
@@ -46,23 +58,13 @@ fun UnifiedCategoryIcon(
                 modifier = modifier
             )
         }
-        CategoryIconRegistry.isCustomVector(key) -> {
-            val resId = CategoryIconRegistry.getDrawableResId(key)
-            if (resId != null) {
-                Icon(
-                    painter = painterResource(id = resId),
-                    contentDescription = contentDescription,
-                    tint = tint,
-                    modifier = modifier
-                )
-            } else {
-                Icon(
-                    imageVector = getIconByName(key),
-                    contentDescription = contentDescription,
-                    tint = tint,
-                    modifier = modifier
-                )
-            }
+        customVectorResId != null -> {
+            Icon(
+                painter = painterResource(id = customVectorResId),
+                contentDescription = contentDescription,
+                tint = tint,
+                modifier = modifier
+            )
         }
         isEmojiToken(key) -> {
             Text(
@@ -82,7 +84,7 @@ fun UnifiedCategoryIcon(
 }
 
 fun getIconByName(name: String): ImageVector {
-    return when (name.trim().lowercase()) {
+    return when (name.trim().lowercase(Locale.US)) {
         "person" -> Icons.Default.Person
         "groups", "family", "ic_cat_family" -> Icons.Default.Groups
         "home" -> Icons.Default.Home

@@ -56,10 +56,7 @@ fun formatAmount(amount: Double): String {
     return FormatterUtils.formatCurrency(amount)
 }
 
-fun formatDate(timestamp: Long): String {
-    val sdf = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
-    return FormatterUtils.convertNumerals(sdf.format(Date(timestamp)))
-}
+fun formatDate(timestamp: Long): String = FormatterUtils.formatSlashDate(timestamp)
 
 fun categoryTypeLabel(type: CategoryType) = when (type) {
     CategoryType.EXPENSE -> "مصاريف"

@@ -45,7 +45,7 @@ fun CategoryIconPickerBottomSheet(
                 .fillMaxWidth()
                 .weight(1f, fill = false)
         ) {
-                items(CategoryIconRegistry.registeredIcons) { token ->
+                items(CategoryIconRegistry.registeredIcons, key = { it.key }) { token ->
                     val isSelected = token.key.equals(selectedIconKey, ignoreCase = true)
                     val accentColor = MaterialTheme.colorScheme.primary
 

@@ -1,5 +1,6 @@
 package com.qdash.presentation.notifications
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ReceiptLong
@@ -20,6 +21,7 @@ import com.qdash.domain.model.AppNotification
 import com.qdash.domain.model.NotificationType
 import com.qdash.presentation.navigation.Screen
 
+@Immutable
 internal data class FilterChipInfo(
     val label: String,
     val types: Set<NotificationType>

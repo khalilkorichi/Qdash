@@ -25,6 +25,13 @@ class TransactionRepositoryImpl(
     private val context: android.content.Context? = null
 ) : TransactionRepository {
 
+    private val sharedPrefs: com.qdash.core.preferences.PreferencesManager? by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        context?.let {
+            (it.applicationContext as? com.qdash.FinTrackApp)?.container?.preferencesManager
+                ?: com.qdash.core.preferences.PreferencesManager(it)
+        }
+    }
+
     override fun getAllTransactions(): Flow<List<Transaction>> {
         return transactionDao.getAllTransactions().map { list -> list.map { it.toDomain() } }
     }
@@ -116,10 +123,16 @@ class TransactionRepositoryImpl(
     private suspend fun checkAndTriggerNotifications(transaction: Transaction, transactionId: Long) {
         try {
             val notificationRepository = notificationRepositoryProvider()
-            val prefs = context?.let { com.qdash.core.preferences.PreferencesManager(it) }
+            val prefs = sharedPrefs
             val allowSalaryReminder = prefs?.notifSalaryReminder ?: true
             val allowBudgetAlert = prefs?.notifBudgetAlert ?: true
             val now = System.currentTimeMillis()
+            var cachedNotifications: List<AppNotification>? = null
+            suspend fun getExistingNotifications(): List<AppNotification> {
+                return cachedNotifications ?: notificationRepository.getAllNotifications().first().also {
+                    cachedNotifications = it
+                }
+            }
 
             // 1. Check for Salary Added
             if (allowSalaryReminder && transaction.type == TransactionType.INCOME && transaction.categoryId != null) {
@@ -142,32 +155,33 @@ class TransactionRepositoryImpl(
                     transaction.kind == TransactionKind.SAVINGS_WITHDRAWAL
             if (allowBudgetAlert && isExpense) {
                 val budgetGoals = getBudgetGoalsUseCaseProvider()().first()
-                val alerts = getBudgetAlertsUseCaseProvider()(budgetGoals)
-                val existingNotifications = notificationRepository.getAllNotifications().first()
-
-                for (alert in alerts) {
-                    if (alert.status == BudgetStatus.EXCEEDED || alert.status == BudgetStatus.CRITICAL) {
-                        // Throttling: Check if we already notified for this budget in the last 1 hour
-                        val alreadyNotified = existingNotifications.any {
-                            it.type == NotificationType.BUDGET_ALERT &&
-                                    it.relatedEntityId == alert.budgetId &&
-                                    (now - it.timestamp) < 60L * 60 * 1000 // 1 hour
-                        }
-
-                        if (!alreadyNotified) {
-                            val title = if (alert.status == BudgetStatus.EXCEEDED) {
-                                "تجاوز الميزانية! ⚠️"
-                            } else {
-                                "تنبيه ميزانية حرج! ⚠️"
+                if (budgetGoals.isNotEmpty()) {
+                    val alerts = getBudgetAlertsUseCaseProvider()(budgetGoals)
+                    for (alert in alerts) {
+                        if (alert.status == BudgetStatus.EXCEEDED || alert.status == BudgetStatus.CRITICAL) {
+                            val existingNotifications = getExistingNotifications()
+                            // Throttling: Check if we already notified for this budget in the last 1 hour
+                            val alreadyNotified = existingNotifications.any {
+                                it.type == NotificationType.BUDGET_ALERT &&
+                                        it.relatedEntityId == alert.budgetId &&
+                                        (now - it.timestamp) < 60L * 60 * 1000 // 1 hour
                             }
-                            val notification = AppNotification(
-                                title = title,
-                                message = alert.message,
-                                type = NotificationType.BUDGET_ALERT,
-                                relatedEntityId = alert.budgetId,
-                                deepLinkRoute = "budget_goals"
-                            )
-                            notificationRepository.insertNotification(notification)
+
+                            if (!alreadyNotified) {
+                                val title = if (alert.status == BudgetStatus.EXCEEDED) {
+                                    "تجاوز الميزانية! ⚠️"
+                                } else {
+                                    "تنبيه ميزانية حرج! ⚠️"
+                                }
+                                val notification = AppNotification(
+                                    title = title,
+                                    message = alert.message,
+                                    type = NotificationType.BUDGET_ALERT,
+                                    relatedEntityId = alert.budgetId,
+                                    deepLinkRoute = "budget_goals"
+                                )
+                                notificationRepository.insertNotification(notification)
+                            }
                         }
                     }
                 }
@@ -177,27 +191,24 @@ class TransactionRepositoryImpl(
             if (transaction.type == TransactionType.EXPENSE && transaction.categoryId != null) {
                 val categoryId = transaction.categoryId
                 val envelopes = database.salaryDistributionDao().getAllEnvelopesOnce()
-                val matchingEnvelopes = envelopes.filter { env ->
-                    val linkedIds = if (env.linkedCategoryIds.isBlank()) emptyList()
-                    else env.linkedCategoryIds.split(",").mapNotNull { it.trim().toLongOrNull() }
-                    categoryId in linkedIds
+                val matchingEnvelopes = envelopes.mapNotNull { env ->
+                    if (env.linkedCategoryIds.isBlank()) return@mapNotNull null
+                    val linkedIds = env.linkedCategoryIds.split(",").mapNotNullTo(HashSet()) { it.trim().toLongOrNull() }
+                    if (categoryId in linkedIds) env to linkedIds else null
                 }
 
                 if (matchingEnvelopes.isNotEmpty()) {
                     val windowStart = now - 30L * 86_400_000L
                     val windowEnd = now + 86_400_000L
                     val recentTxList = database.transactionDao().getTransactionsByDateRangeList(windowStart, windowEnd)
-                    val existingNotifications = if (allowBudgetAlert) {
-                        notificationRepository.getAllNotifications().first()
-                    } else {
-                        emptyList()
-                    }
 
-                    matchingEnvelopes.forEach { env ->
-                        val linkedIds = env.linkedCategoryIds.split(",").mapNotNull { it.trim().toLongOrNull() }
-                        val envelopeSpent = recentTxList.filter {
-                            it.type == "EXPENSE" && it.categoryId in linkedIds
-                        }.sumOf { it.amount }
+                    matchingEnvelopes.forEach { (env, linkedIds) ->
+                        var envelopeSpent = 0.0
+                        for (tx in recentTxList) {
+                            if (tx.type == "EXPENSE" && tx.categoryId in linkedIds) {
+                                envelopeSpent += tx.amount
+                            }
+                        }
 
                         val updatedEnv = env.copy(spentAmount = envelopeSpent)
                         database.salaryDistributionDao().updateEnvelope(updatedEnv)
@@ -206,36 +217,41 @@ class TransactionRepositoryImpl(
                         if (allowBudgetAlert && env.allocatedAmount > 0) {
                             val oldProgress = env.spentAmount / env.allocatedAmount
                             val newProgress = envelopeSpent / env.allocatedAmount
+                            val crossed100 = newProgress >= 1.0 && oldProgress < 1.0
+                            val crossed80 = !crossed100 && newProgress >= 0.8 && oldProgress < 0.8
 
-                            val alreadyNotified = existingNotifications.any {
-                                it.type == NotificationType.BUDGET_ALERT &&
-                                        it.message.contains(env.label) &&
-                                        (now - it.timestamp) < 12L * 60 * 60 * 1000
-                            }
+                            if (crossed100 || crossed80) {
+                                val existingNotifications = getExistingNotifications()
+                                val alreadyNotified = existingNotifications.any {
+                                    it.type == NotificationType.BUDGET_ALERT &&
+                                            it.message.contains(env.label) &&
+                                            (now - it.timestamp) < 12L * 60 * 60 * 1000
+                                }
 
-                            if (!alreadyNotified) {
-                                if (newProgress >= 1.0 && oldProgress < 1.0) {
-                                    val alertMsg = "تنبيه 🚨: لقد استهلكت 100% من ميزانية ظرف \"${env.label}\" (${env.allocatedAmount.toInt()} د.ج)." +
-                                            if (env.type == "WANTS") " نقترح إيقاف الإنفاق الترفيهي أو نقل جزء من ميزانية الاحتياجات." else ""
+                                if (!alreadyNotified) {
+                                    if (crossed100) {
+                                        val alertMsg = "تنبيه 🚨: لقد استهلكت 100% من ميزانية ظرف \"${env.label}\" (${env.allocatedAmount.toInt()} د.ج)." +
+                                                if (env.type == "WANTS") " نقترح إيقاف الإنفاق الترفيهي أو نقل جزء من ميزانية الاحتياجات." else ""
 
-                                    val notification = AppNotification(
-                                        title = "تجاوز حد الظرف! ⚠️",
-                                        message = alertMsg,
-                                        type = NotificationType.BUDGET_ALERT,
-                                        relatedEntityId = env.id,
-                                        deepLinkRoute = "salary"
-                                    )
-                                    notificationRepository.insertNotification(notification)
-                                } else if (newProgress >= 0.8 && oldProgress < 0.8) {
-                                    val alertMsg = "تنبيه ⚠️: لقد استهلكت 80% من ميزانية ظرف \"${env.label}\" (المتبقي: ${(env.allocatedAmount - envelopeSpent).toInt()} د.ج)."
-                                    val notification = AppNotification(
-                                        title = "اقتراب حد الظرف ⏳",
-                                        message = alertMsg,
-                                        type = NotificationType.BUDGET_ALERT,
-                                        relatedEntityId = env.id,
-                                        deepLinkRoute = "salary"
-                                    )
-                                    notificationRepository.insertNotification(notification)
+                                        val notification = AppNotification(
+                                            title = "تجاوز حد الظرف! ⚠️",
+                                            message = alertMsg,
+                                            type = NotificationType.BUDGET_ALERT,
+                                            relatedEntityId = env.id,
+                                            deepLinkRoute = "salary"
+                                        )
+                                        notificationRepository.insertNotification(notification)
+                                    } else {
+                                        val alertMsg = "تنبيه ⚠️: لقد استهلكت 80% من ميزانية ظرف \"${env.label}\" (المتبقي: ${(env.allocatedAmount - envelopeSpent).toInt()} د.ج)."
+                                        val notification = AppNotification(
+                                            title = "اقتراب حد الظرف ⏳",
+                                            message = alertMsg,
+                                            type = NotificationType.BUDGET_ALERT,
+                                            relatedEntityId = env.id,
+                                            deepLinkRoute = "salary"
+                                        )
+                                        notificationRepository.insertNotification(notification)
+                                    }
                                 }
                             }
                         }
@@ -317,8 +333,12 @@ class TransactionRepositoryImpl(
             transactionDao.updateTransaction(transaction.toEntity())
         }
 
-        syncAggregateForDate(oldDate)
-        syncAggregateForDate(transaction.date)
+        val oldDay = FormatterUtils.startOfDay(oldDate)
+        val newDay = FormatterUtils.startOfDay(transaction.date)
+        syncAggregateForDate(oldDay)
+        if (newDay != oldDay) {
+            syncAggregateForDate(newDay)
+        }
     }
 
     override suspend fun deleteTransaction(transaction: Transaction) = database.withTransaction {
@@ -362,6 +382,7 @@ class TransactionRepositoryImpl(
     }
 
     override suspend fun deleteTransactionsBulk(ids: List<Long>) = database.withTransaction {
+        if (ids.isEmpty()) return@withTransaction
         val affectedDates = mutableSetOf<Long>()
         val processedTransferIds = mutableSetOf<String>()
         val idsToDelete = ids.toMutableSet()
@@ -369,13 +390,14 @@ class TransactionRepositoryImpl(
         // transactions share the same account.
         val balanceDeltas = mutableMapOf<Long, Double>()
 
-        ids.forEach { id ->
-            val tx = transactionDao.getTransactionById(id) ?: return@forEach
-            affectedDates.add(tx.date)
+        val fetchedTransactions = ids.distinct().chunked(500).flatMap { chunk ->
+            transactionDao.getTransactionsByIds(chunk)
+        }
+        fetchedTransactions.forEach { tx ->
+            affectedDates.add(FormatterUtils.startOfDay(tx.date))
 
             if (tx.transferId != null) {
-                if (!processedTransferIds.contains(tx.transferId)) {
-                    processedTransferIds.add(tx.transferId)
+                if (processedTransferIds.add(tx.transferId)) {
                     val mirrors = transactionDao.getTransactionsByTransferId(tx.transferId)
                     mirrors.forEach { entity ->
                         idsToDelete.add(entity.id)
@@ -402,7 +424,9 @@ class TransactionRepositoryImpl(
             accountDao.adjustBalance(accountId, delta)
         }
 
-        transactionDao.deleteTransactionsBulk(idsToDelete.toList())
+        idsToDelete.toList().chunked(500).forEach { chunk ->
+            transactionDao.deleteTransactionsBulk(chunk)
+        }
         affectedDates.forEach { syncAggregateForDate(it) }
     }
 
@@ -460,8 +484,8 @@ class TransactionRepositoryImpl(
             }
             transactionDao.updateTransactions(updatedTransactions)
 
-            // 3. Sync aggregates
-            val distinctDates = transactions.map { it.date }.distinct()
+            // 3. Sync aggregates (deduplicated by start-of-day)
+            val distinctDates = transactions.mapTo(HashSet()) { FormatterUtils.startOfDay(it.date) }
             distinctDates.forEach { syncAggregateForDate(it) }
 
             Result.success(updatedTransactions.size)
@@ -471,14 +495,7 @@ class TransactionRepositoryImpl(
     }
 
     private suspend fun syncAggregateForDate(date: Long) {
-        val calendar = java.util.Calendar.getInstance().apply {
-            timeInMillis = date
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }
-        val startOfDay = calendar.timeInMillis
+        val startOfDay = FormatterUtils.startOfDay(date)
         val endOfDay = startOfDay + 86400000L - 1L
 
         val txs = transactionDao.getTransactionsByDateRangeList(startOfDay, endOfDay)
@@ -695,6 +712,10 @@ class IncomeRepositoryImpl(
     private val notificationDao: NotificationDao,
     private val context: android.content.Context
 ) : IncomeRepository {
+    private val prefs: com.qdash.core.preferences.PreferencesManager by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        (context.applicationContext as? com.qdash.FinTrackApp)?.container?.preferencesManager
+            ?: com.qdash.core.preferences.PreferencesManager(context)
+    }
     override fun getAllIncomeSources(): Flow<List<IncomeSource>> {
         return incomeSourceDao.getAllIncomeSources().map { list -> list.map { it.toDomain() } }
     }
@@ -781,7 +802,7 @@ class IncomeRepositoryImpl(
         )
         val notificationId = notificationDao.insertNotification(notification)
 
-        if (com.qdash.core.preferences.PreferencesManager(context).notifSalaryReminder) {
+        if (prefs.notifSalaryReminder) {
             com.qdash.core.utils.SystemNotificationHelper.showNotification(
                 context = context,
                 appNotification = com.qdash.domain.model.AppNotification(
@@ -832,7 +853,7 @@ class IncomeRepositoryImpl(
         )
         val notificationId = notificationDao.insertNotification(notification)
 
-        if (com.qdash.core.preferences.PreferencesManager(context).notifSalaryReminder) {
+        if (prefs.notifSalaryReminder) {
             com.qdash.core.utils.SystemNotificationHelper.showNotification(
                 context = context,
                 appNotification = com.qdash.domain.model.AppNotification(
@@ -898,7 +919,7 @@ class IncomeRepositoryImpl(
         )
         val notificationId = notificationDao.insertNotification(notification)
 
-        if (com.qdash.core.preferences.PreferencesManager(context).notifSalaryReminder) {
+        if (prefs.notifSalaryReminder) {
             com.qdash.core.utils.SystemNotificationHelper.showNotification(
                 context = context,
                 appNotification = com.qdash.domain.model.AppNotification(

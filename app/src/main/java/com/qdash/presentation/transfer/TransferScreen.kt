@@ -88,7 +88,7 @@ fun TransferScreen(
                     )
                 }
             } else {
-                items(uiState.transfers) { record ->
+                items(uiState.transfers, key = { it.id }) { record ->
                     TransferRecordItem(
                         record = record,
                         accounts = uiState.accounts

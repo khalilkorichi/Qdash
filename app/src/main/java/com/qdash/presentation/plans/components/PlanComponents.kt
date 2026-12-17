@@ -593,7 +593,7 @@ fun AddPlanDialog(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    items(planColors) { hex ->
+                    items(planColors, key = { it }) { hex ->
                         val color = parseHex(hex)
                         val isSelected = selectedColor.equals(hex, ignoreCase = true)
                         Box(
@@ -792,7 +792,7 @@ fun UpdatePlanProgressDialog(
                             "إكمال الهدف" to plan.remainingAmount
                         ).filter { it.second > 0 }
 
-                        items(quickOptions) { (label, deltaAmount) ->
+                        items(quickOptions, key = { it.first }) { (label, deltaAmount) ->
                             SuggestionChip(
                                 onClick = {
                                     isAdditiveMode = true

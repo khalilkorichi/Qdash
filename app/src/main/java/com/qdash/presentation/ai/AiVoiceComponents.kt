@@ -68,6 +68,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -109,6 +110,17 @@ private val VOICE_SPEED_OPTIONS = listOf(
     1.15f to "\u200E1.15x"
 )
 
+private val VOICE_ORB_RMS_SPEC = tween<Float>(durationMillis = 120, easing = FastOutSlowInEasing)
+private val VOICE_ORB_COLOR_SPEC = tween<Color>(durationMillis = 220)
+private val VOICE_ORB_PHASE_SPEC = infiniteRepeatable<Float>(
+    animation = tween(durationMillis = 1800, easing = LinearEasing),
+    repeatMode = RepeatMode.Restart
+)
+private val VOICE_ORB_SPIN_SPEC = infiniteRepeatable<Float>(
+    animation = tween(durationMillis = 1200, easing = LinearEasing),
+    repeatMode = RepeatMode.Restart
+)
+
 @Composable
 internal fun AnimatedVoiceOrb(
     state: AiVoiceState,
@@ -128,57 +140,51 @@ internal fun AnimatedVoiceOrb(
         is AiVoiceState.Speaking -> if (state.isSynthesizing) 0.25f else 0.58f
         else -> 0f
     }
-    val smoothRms by animateFloatAsState(
+    val smoothRmsState = animateFloatAsState(
         targetValue = targetRms,
-        animationSpec = tween(durationMillis = 120, easing = FastOutSlowInEasing),
+        animationSpec = VOICE_ORB_RMS_SPEC,
         label = "voice_orb_rms"
     )
 
     val transition = rememberInfiniteTransition(label = "voice_orb_motion")
-    val phase by transition.animateFloat(
+    val phaseState = transition.animateFloat(
         initialValue = 0f,
         targetValue = (2.0 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
+        animationSpec = VOICE_ORB_PHASE_SPEC,
         label = "voice_orb_phase"
     )
-    val spinDeg by transition.animateFloat(
+    val spinDegState = transition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
+        animationSpec = VOICE_ORB_SPIN_SPEC,
         label = "voice_orb_spin"
     )
 
-    val accentColor by animateColorAsState(
+    val accentColorState = animateColorAsState(
         targetValue = when {
             isListening -> MaterialTheme.colorScheme.error
             isError -> ColorTokens.Warning
             else -> MaterialTheme.colorScheme.primary
         },
-        animationSpec = tween(220),
+        animationSpec = VOICE_ORB_COLOR_SPEC,
         label = "voice_orb_accent"
     )
-    val coreBg by animateColorAsState(
+    val coreBgState = animateColorAsState(
         targetValue = when {
             isListening -> MaterialTheme.colorScheme.error
             isDark -> MaterialTheme.colorScheme.surfaceVariant
             else -> MaterialTheme.colorScheme.primary
         },
-        animationSpec = tween(220),
+        animationSpec = VOICE_ORB_COLOR_SPEC,
         label = "voice_orb_core"
     )
-    val coreContentColor by animateColorAsState(
+    val coreContentColorState = animateColorAsState(
         targetValue = when {
             isListening -> MaterialTheme.colorScheme.onError
             isDark -> MaterialTheme.colorScheme.primary
             else -> MaterialTheme.colorScheme.onPrimary
         },
-        animationSpec = tween(220),
+        animationSpec = VOICE_ORB_COLOR_SPEC,
         label = "voice_orb_fg"
     )
     val outlineColor = MaterialTheme.colorScheme.outline
@@ -204,103 +210,128 @@ internal fun AnimatedVoiceOrb(
             ),
         contentAlignment = Alignment.Center
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val center = Offset(size.width / 2f, size.height / 2f)
-            val baseRadius = size.minDimension * 0.27f
-            val breath = (sin(phase) + 1f) * 0.5f
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val center = Offset(size.width / 2f, size.height / 2f)
+                    val minDim = size.minDimension
+                    val baseRadius = minDim * 0.27f
+                    val outerActiveStroke = Stroke(width = 1.25.dp.toPx())
+                    val midActiveStroke = Stroke(width = 1.6.dp.toPx())
+                    val outerIdleStroke = Stroke(width = 1.dp.toPx())
+                    val midIdleStroke = Stroke(width = 1.2.dp.toPx())
+                    val busyPrimaryStroke = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
+                    val busySecondaryStroke = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
+                    val coreStroke = Stroke(width = 1.5.dp.toPx())
+                    val arcR = baseRadius + 10.dp.toPx()
+                    val arcTopLeft = Offset(center.x - arcR, center.y - arcR)
+                    val arcSize = Size(arcR * 2f, arcR * 2f)
+                    val barCount = 5
+                    val barWidth = 4.2.dp.toPx()
+                    val gap = 5.dp.toPx()
+                    val totalW = barCount * barWidth + (barCount - 1) * gap
+                    val startX = center.x - totalW / 2f
+                    val maxBarH = baseRadius * 0.92f
+                    val minBarH = baseRadius * 0.24f
+                    val barCornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
 
-            if (isListening || isSpeaking) {
-                val energy = if (isListening) smoothRms else 0.35f + breath * 0.35f
-                val outerR = baseRadius + size.minDimension * (0.12f + energy * 0.11f)
-                val midR = baseRadius + size.minDimension * (0.06f + energy * 0.06f)
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.08f + energy * 0.09f),
-                    radius = outerR,
-                    center = center
-                )
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.22f + energy * 0.16f),
-                    radius = outerR,
-                    center = center,
-                    style = Stroke(width = 1.25.dp.toPx())
-                )
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.32f + energy * 0.2f),
-                    radius = midR,
-                    center = center,
-                    style = Stroke(width = 1.6.dp.toPx())
-                )
-            } else {
-                val outerR = baseRadius + size.minDimension * (0.09f + breath * 0.03f)
-                val midR = baseRadius + size.minDimension * (0.045f + breath * 0.015f)
-                drawCircle(
-                    color = outlineColor.copy(alpha = 0.65f - breath * 0.2f),
-                    radius = outerR,
-                    center = center,
-                    style = Stroke(width = 1.dp.toPx())
-                )
-                drawCircle(
-                    color = accentColor.copy(alpha = 0.14f + breath * 0.08f),
-                    radius = midR,
-                    center = center,
-                    style = Stroke(width = 1.2.dp.toPx())
-                )
-            }
+                    onDrawBehind {
+                        val phase = phaseState.value
+                        val accentColor = accentColorState.value
+                        val coreBg = coreBgState.value
+                        val breath = (sin(phase) + 1f) * 0.5f
 
-            if (isBusy) {
-                val arcR = baseRadius + 10.dp.toPx()
-                drawArc(
-                    color = accentColor,
-                    startAngle = spinDeg,
-                    sweepAngle = 105f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - arcR, center.y - arcR),
-                    size = Size(arcR * 2f, arcR * 2f),
-                    style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round)
-                )
-                drawArc(
-                    color = accentColor.copy(alpha = 0.35f),
-                    startAngle = spinDeg + 180f,
-                    sweepAngle = 70f,
-                    useCenter = false,
-                    topLeft = Offset(center.x - arcR, center.y - arcR),
-                    size = Size(arcR * 2f, arcR * 2f),
-                    style = Stroke(width = 2.dp.toPx(), cap = StrokeCap.Round)
-                )
-            }
+                        if (isListening || isSpeaking) {
+                            val smoothRms = smoothRmsState.value
+                            val energy = if (isListening) smoothRms else 0.35f + breath * 0.35f
+                            val outerR = baseRadius + minDim * (0.12f + energy * 0.11f)
+                            val midR = baseRadius + minDim * (0.06f + energy * 0.06f)
+                            drawCircle(
+                                color = accentColor.copy(alpha = 0.08f + energy * 0.09f),
+                                radius = outerR,
+                                center = center
+                            )
+                            drawCircle(
+                                color = accentColor.copy(alpha = 0.22f + energy * 0.16f),
+                                radius = outerR,
+                                center = center,
+                                style = outerActiveStroke
+                            )
+                            drawCircle(
+                                color = accentColor.copy(alpha = 0.32f + energy * 0.2f),
+                                radius = midR,
+                                center = center,
+                                style = midActiveStroke
+                            )
+                        } else {
+                            val outerR = baseRadius + minDim * (0.09f + breath * 0.03f)
+                            val midR = baseRadius + minDim * (0.045f + breath * 0.015f)
+                            drawCircle(
+                                color = outlineColor.copy(alpha = 0.65f - breath * 0.2f),
+                                radius = outerR,
+                                center = center,
+                                style = outerIdleStroke
+                            )
+                            drawCircle(
+                                color = accentColor.copy(alpha = 0.14f + breath * 0.08f),
+                                radius = midR,
+                                center = center,
+                                style = midIdleStroke
+                            )
+                        }
 
-            // Core circular disc
-            drawCircle(color = coreBg, radius = baseRadius, center = center)
-            drawCircle(
-                color = if (isDark && !isListening) accentColor.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.2f),
-                radius = baseRadius,
-                center = center,
-                style = Stroke(width = 1.5.dp.toPx())
-            )
+                        if (isBusy) {
+                            val spinDeg = spinDegState.value
+                            drawArc(
+                                color = accentColor,
+                                startAngle = spinDeg,
+                                sweepAngle = 105f,
+                                useCenter = false,
+                                topLeft = arcTopLeft,
+                                size = arcSize,
+                                style = busyPrimaryStroke
+                            )
+                            drawArc(
+                                color = accentColor.copy(alpha = 0.35f),
+                                startAngle = spinDeg + 180f,
+                                sweepAngle = 70f,
+                                useCenter = false,
+                                topLeft = arcTopLeft,
+                                size = arcSize,
+                                style = busySecondaryStroke
+                            )
+                        }
 
-            // Reactive vertical equalizer bars while listening or speaking
-            if (isListening || isSpeaking) {
-                val barCount = 5
-                val barWidth = 4.2.dp.toPx()
-                val gap = 5.dp.toPx()
-                val totalW = barCount * barWidth + (barCount - 1) * gap
-                val startX = center.x - totalW / 2f
-                val maxBarH = baseRadius * 0.92f
-                val minBarH = baseRadius * 0.24f
-                for (i in 0 until barCount) {
-                    val weight = 1f - kotlin.math.abs(i - 2) * 0.22f
-                    val wave = (sin(phase * 1.8f + i * 0.95f) + 1f) * 0.5f
-                    val amp = if (isListening) (0.28f + smoothRms * 0.72f) * wave else (0.35f + 0.65f * wave)
-                    val h = (minBarH + (maxBarH - minBarH) * amp * weight).coerceAtLeast(minBarH)
-                    drawRoundRect(
-                        color = coreContentColor,
-                        topLeft = Offset(startX + i * (barWidth + gap), center.y - h / 2f),
-                        size = Size(barWidth, h),
-                        cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
-                    )
+                        // Core circular disc
+                        drawCircle(color = coreBg, radius = baseRadius, center = center)
+                        drawCircle(
+                            color = if (isDark && !isListening) accentColor.copy(alpha = 0.55f) else accentColor.copy(alpha = 0.2f),
+                            radius = baseRadius,
+                            center = center,
+                            style = coreStroke
+                        )
+
+                        // Reactive vertical equalizer bars while listening or speaking
+                        if (isListening || isSpeaking) {
+                            val smoothRms = smoothRmsState.value
+                            val coreContentColor = coreContentColorState.value
+                            for (i in 0 until barCount) {
+                                val weight = 1f - kotlin.math.abs(i - 2) * 0.22f
+                                val wave = (sin(phase * 1.8f + i * 0.95f) + 1f) * 0.5f
+                                val amp = if (isListening) (0.28f + smoothRms * 0.72f) * wave else (0.35f + 0.65f * wave)
+                                val h = (minBarH + (maxBarH - minBarH) * amp * weight).coerceAtLeast(minBarH)
+                                drawRoundRect(
+                                    color = coreContentColor,
+                                    topLeft = Offset(startX + i * (barWidth + gap), center.y - h / 2f),
+                                    size = Size(barWidth, h),
+                                    cornerRadius = barCornerRadius
+                                )
+                            }
+                        }
+                    }
                 }
-            }
-        }
+        )
 
         if (!isListening && !isSpeaking) {
             Icon(
@@ -310,7 +341,7 @@ internal fun AnimatedVoiceOrb(
                     else -> Icons.Rounded.GraphicEq
                 },
                 contentDescription = null,
-                tint = coreContentColor,
+                tint = coreContentColorState.value,
                 modifier = Modifier.size(34.dp)
             )
         }

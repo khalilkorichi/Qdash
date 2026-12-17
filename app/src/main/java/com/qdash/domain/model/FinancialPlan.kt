@@ -1,5 +1,6 @@
 package com.qdash.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.qdash.data.local.entities.FinancialPlanEntity
 import com.qdash.domain.model.common.*
 
@@ -12,6 +13,7 @@ enum class FinancialPlanStatus {
     ACTIVE, COMPLETED, PAUSED, CANCELLED
 }
 
+@Immutable
 data class FinancialPlan(
     override val /* contract */ id: Long = 0,
     override val /* contract */ title: String,

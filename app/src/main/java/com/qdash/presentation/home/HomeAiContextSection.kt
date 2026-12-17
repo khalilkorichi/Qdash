@@ -285,7 +285,8 @@ fun AiProactiveInsightsSection(
             horizontalArrangement = Arrangement.spacedBy(10.dp),
             contentPadding = PaddingValues(horizontal = 16.dp)
         ) {
-            items(insights) { insight ->
+            items(insights.size, key = { "${it}_${insights[it]}" }) { idx ->
+                val insight = insights[idx]
                 Card(
                     modifier = Modifier.width(284.dp),
                     shape = RoundedCornerShape(16.dp),

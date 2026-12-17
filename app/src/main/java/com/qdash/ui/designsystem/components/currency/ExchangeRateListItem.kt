@@ -7,16 +7,17 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.ExchangeRate
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.designsystem.tokens.SpacingTokens
-import java.text.DecimalFormat
 
 /**
  * Single card displaying one currency's official exchange rate with buy/sell trend indicators.
@@ -29,10 +30,11 @@ fun ExchangeRateListItem(
 ) {
     val isDark = isSystemInDarkTheme()
     val secondaryText = if (isDark) ColorTokens.TextSecondaryDark else ColorTokens.TextSecondaryLight
-    val formatter = DecimalFormat("#,##0.00", java.text.DecimalFormatSymbols(java.util.Locale.US))
-    val formatRate: (Double) -> String = { rateVal ->
-        val raw = formatter.format(rateVal)
-        com.qdash.core.utils.FormatterUtils.convertNumerals(raw, useWesternNumerals)
+    val buyText = remember(rate.officialBuyRate, useWesternNumerals) {
+        "شراء: ${FormatterUtils.convertNumerals(FormatterUtils.formatDecimalTwo(rate.officialBuyRate), useWesternNumerals)} دج"
+    }
+    val sellText = remember(rate.officialSellRate, useWesternNumerals) {
+        "بيع: ${FormatterUtils.convertNumerals(FormatterUtils.formatDecimalTwo(rate.officialSellRate), useWesternNumerals)} دج"
     }
 
     Surface(
@@ -80,7 +82,7 @@ fun ExchangeRateListItem(
                     RateDirectionIndicator(trend = rate.officialBuyTrend, useWesternNumerals = useWesternNumerals)
                     Spacer(Modifier.width(SpacingTokens.Sm))
                     Text(
-                        text = "شراء: ${formatRate(rate.officialBuyRate)} دج",
+                        text = buyText,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold
@@ -93,7 +95,7 @@ fun ExchangeRateListItem(
                     RateDirectionIndicator(trend = rate.officialSellTrend, useWesternNumerals = useWesternNumerals)
                     Spacer(Modifier.width(SpacingTokens.Sm))
                     Text(
-                        text = "بيع: ${formatRate(rate.officialSellRate)} دج",
+                        text = sellText,
                         style = MaterialTheme.typography.bodyMedium.copy(
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Bold

@@ -219,15 +219,15 @@ fun FullscreenDocumentEditorOverlay(
                         amountInWords = amountInWords,
                         isFrenchWords = isFrenchWords,
                         onToggleWordsLanguage = onToggleWordsLanguage,
-                        ripCode = PostalCcpUtils.buildFullRip(uiState.chequeCcp).orEmpty(),
+                        ripCode = remember(uiState.chequeCcp) { PostalCcpUtils.buildFullRip(uiState.chequeCcp).orEmpty() },
                         modifier = Modifier
                             .width(targetCheckWidth)
-                            .graphicsLayer(
-                                scaleX = zoomScale,
-                                scaleY = zoomScale,
-                                translationX = panOffset.x,
+                            .graphicsLayer {
+                                scaleX = zoomScale
+                                scaleY = zoomScale
+                                translationX = panOffset.x
                                 translationY = panOffset.y
-                            )
+                            }
                     )
                 }
             } else {
@@ -290,12 +290,12 @@ fun FullscreenDocumentEditorOverlay(
                         isPreviewReadOnly = true,
                         modifier = Modifier
                             .width(targetFormWidth)
-                            .graphicsLayer(
-                                scaleX = zoomScale,
-                                scaleY = zoomScale,
-                                translationX = panOffset.x,
+                            .graphicsLayer {
+                                scaleX = zoomScale
+                                scaleY = zoomScale
+                                translationX = panOffset.x
                                 translationY = panOffset.y
-                            )
+                            }
                     )
                 }
             }
@@ -517,7 +517,8 @@ private fun FloatingOppositeFieldEditorCard(
                         shape = RoundedCornerShape(10.dp)
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(suggestions) { suggested ->
+                        items(suggestions.size, key = { "${it}_${suggestions[it]}" }) { idx ->
+                            val suggested = suggestions[idx]
                             AssistChip(
                                 onClick = { onValueChange(suggested.toString()) },
                                 label = {
@@ -542,7 +543,7 @@ private fun FloatingOppositeFieldEditorCard(
                                 label = { Text("لنفسي / Moi-même", fontSize = 11.sp) }
                             )
                         }
-                        items(uiState.savedProfiles) { profile ->
+                        items(uiState.savedProfiles, key = { it.id }) { profile ->
                             AssistChip(
                                 onClick = { onSelectProfile(profile, PostalProfileRole.BENEFICIARY) },
                                 label = { Text(profile.profileName, fontSize = 11.sp, maxLines = 1) }
@@ -614,7 +615,7 @@ private fun FloatingOppositeFieldEditorCard(
                     val onKey = if (isC) onChequeKeyChange else onSfpKeyChange
                     if (uiState.savedProfiles.isNotEmpty()) {
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            items(uiState.savedProfiles) { profile ->
+                            items(uiState.savedProfiles, key = { it.id }) { profile ->
                                 AssistChip(
                                     onClick = {
                                         val role = if (isC || uiState.sfpOperation == SfpOperationType.RETRAIT) {
@@ -689,7 +690,7 @@ private fun FloatingOppositeFieldEditorCard(
                 "sfpMotif" -> {
                     val motifs = listOf("مصاريف شخصية", "أمانة / عائلة", "إيجار", "تسديد فاتورة")
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(motifs) { motif ->
+                        items(motifs, key = { it }) { motif ->
                             FilterChip(
                                 selected = uiState.sfpMotif == motif,
                                 onClick = { onSfpMotifChange(motif) },

@@ -86,8 +86,21 @@ fun AccountsScreen(
     }
 
     var draggedIndex by remember { mutableStateOf<Int?>(null) }
-    var dragOffsetY by remember { mutableStateOf(0f) }
+    var dragOffsetY by remember { mutableFloatStateOf(0f) }
     val lazyListState = rememberLazyListState()
+    val emptyStableTxs = remember { emptyList<com.qdash.domain.model.Transaction>().asStable() }
+    val stableCategories = remember(uiState.categories) { uiState.categories.asStable() }
+    val transactionsByAccount = remember(uiState.transactions) {
+        val map = HashMap<Long, MutableList<com.qdash.domain.model.Transaction>>()
+        for (tx in uiState.transactions) {
+            map.getOrPut(tx.accountId) { ArrayList() }.add(tx)
+            val toId = tx.toAccountId
+            if (toId != null && toId != tx.accountId) {
+                map.getOrPut(toId) { ArrayList() }.add(tx)
+            }
+        }
+        map.mapValues { it.value.asStable() }
+    }
 
     var showAddAccountDialog by rememberSaveable { mutableStateOf(false) }
     var showTransferDialog by rememberSaveable { mutableStateOf(false) }
@@ -180,7 +193,7 @@ fun AccountsScreen(
                     )
                 ) {
 
-                item {
+                item(key = "accounts_net_wealth", contentType = "net_wealth") {
                     if (uiState.isLoading) {
                         NetWealthCardSkeleton()
                     } else {
@@ -202,7 +215,7 @@ fun AccountsScreen(
                     }
                 }
 
-                item {
+                item(key = "accounts_actions_row", contentType = "actions") {
                     val navController = com.qdash.presentation.navigation.LocalNavController.current
                     AccountActionsRow(
                         onAddAccountClick = { onNavigateToAddAccount(null) },
@@ -218,7 +231,7 @@ fun AccountsScreen(
                     )
                 }
 
-                item {
+                item(key = "accounts_list_header", contentType = "section_header") {
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "قائمة حساباتك الجارية",
@@ -229,14 +242,16 @@ fun AccountsScreen(
                 }
 
                 if (uiState.isLoading) {
-                    items(3) {
+                    items(3, key = { "account_skeleton_$it" }, contentType = { "skeleton" }) {
                         AccountItemSkeleton()
                     }
                 } else {
-                    itemsIndexed(activeAccounts, key = { _, account -> account.id }) { index, account ->
-                        val accountTxs = remember(uiState.transactions, account.id) {
-                            uiState.transactions.filter { it.accountId == account.id || it.toAccountId == account.id }
-                        }
+                    itemsIndexed(
+                        items = activeAccounts,
+                        key = { _, account -> account.id },
+                        contentType = { _, _ -> "account_card" }
+                    ) { index, account ->
+                        val accountTxs = transactionsByAccount[account.id] ?: emptyStableTxs
 
                         val isDragging = index == draggedIndex
                         val offsetY = if (isDragging) dragOffsetY else 0f
@@ -299,8 +314,8 @@ fun AccountsScreen(
 
                         DraggableAccountItem(
                             account = account,
-                            transactions = accountTxs.asStable(),
-                            categories = uiState.categories.asStable(),
+                            transactions = accountTxs,
+                            categories = stableCategories,
                             showBalance = uiState.accountBalancesVisibility[account.id] ?: true,
                             onToggleBalance = { viewModel.toggleAccountBalanceVisibility(account.id) },
                             onEdit = { onNavigateToAddAccount(account.id) },
@@ -316,7 +331,7 @@ fun AccountsScreen(
 
 
                     if (activeAccounts.isEmpty() && uiState.archivedAccounts.isEmpty()) {
-                        item {
+                        item(key = "accounts_empty", contentType = "empty") {
                             EmptyAccountsState(
                                 onAddAccountClick = { onNavigateToAddAccount(null) }
                             )

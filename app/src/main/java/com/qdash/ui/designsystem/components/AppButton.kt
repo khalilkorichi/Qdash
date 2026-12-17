@@ -12,8 +12,8 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -51,8 +51,8 @@ fun AppButton(
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     
-    // Scale on press animation
-    val scale by animateFloatAsState(
+    // Scale on press animation (deferred to graphicsLayer draw phase)
+    val scaleState = animateFloatAsState(
         targetValue = if (isPressed) 0.96f else 1f,
         animationSpec = MotionTokens.springBouncy(),
         label = "button_scale"
@@ -81,7 +81,11 @@ fun AppButton(
     }
 
     val contentColor = when (variant) {
-        ButtonVariant.SOLID -> if (intent == ButtonIntent.PRIMARY) MaterialTheme.colorScheme.onPrimary else bestOnColor(intentColor)
+        ButtonVariant.SOLID -> if (intent == ButtonIntent.PRIMARY) {
+            MaterialTheme.colorScheme.onPrimary
+        } else {
+            remember(intentColor) { bestOnColor(intentColor) }
+        }
         ButtonVariant.FLAT -> intentColor
         ButtonVariant.BORDERED -> intentColor
         ButtonVariant.LIGHT -> intentColor
@@ -110,7 +114,11 @@ fun AppButton(
         onClick = { if (enabled && !isLoading) onClick() },
         enabled = enabled && !isLoading,
         modifier = modifier
-            .scale(scale)
+            .graphicsLayer {
+                val s = scaleState.value
+                scaleX = s
+                scaleY = s
+            }
             .heightIn(min = minHeight),
         shape = resolvedShape,
         color = finalContainerColor,

@@ -42,10 +42,12 @@ fun LazyListScope.recentTransactionsSection(
     onRowClick: (Transaction) -> Unit,
     onRowLongClick: (Transaction) -> Unit,
     onLoadMore: () -> Unit,
-    selectedAccountId: Long? = null
+    selectedAccountId: Long? = null,
+    categoriesById: Map<Long, Category>? = null,
+    accountsById: Map<Long, Account>? = null
 ) {
     if (isLoading) {
-        items(4, key = { "recent_skeleton_$it" }) {
+        items(4, key = { "recent_skeleton_$it" }, contentType = { "recent_skeleton" }) {
             Surface(
                 modifier = Modifier
                     .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -97,7 +99,7 @@ fun LazyListScope.recentTransactionsSection(
         }
     } else {
         if (recentTxs.isEmpty()) {
-            item(key = "recent_empty") {
+            item(key = "recent_empty", contentType = "recent_empty") {
                 EmptyStateView(
                     title = if (selectedCalendarDate != null) "لا عمليات في هذا اليوم" else "لا توجد عمليات مسجلة!",
                     description = if (selectedCalendarDate != null) "لم يتم تسجيل أي معاملات في هذا التاريخ." else "اضغط على زر الإضافة لتسجيل أول عملية مالية.",
@@ -107,17 +109,23 @@ fun LazyListScope.recentTransactionsSection(
                 )
             }
         } else {
-            items(recentTxs, key = { "recent_${it.id}" }) { tx ->
-                val cat = categories.firstOrNull { it.id == tx.categoryId }
-                val accName = accounts.firstOrNull { it.id == tx.accountId }?.name ?: "غير معروف"
-                val toAccName = accounts.firstOrNull { it.id == tx.toAccountId }?.name
+            val catMap = categoriesById ?: categories.associateBy { it.id }
+            val accMap = accountsById ?: accounts.associateBy { it.id }
+            items(
+                items = recentTxs,
+                key = { "recent_${it.id}" },
+                contentType = { "recent_tx" }
+            ) { tx ->
+                val cat = tx.categoryId?.let { catMap[it] }
+                val accName = accMap[tx.accountId]?.name ?: "غير معروف"
+                val toAccName = tx.toAccountId?.let { accMap[it]?.name }
                 val isSelected = selectedTransactionIds.contains(tx.id)
                 val isSelectionActive = selectedTransactionIds.isNotEmpty()
 
                 Box(
                     modifier = Modifier
                         .padding(horizontal = 16.dp, vertical = 5.dp)
-                        .animateItemPlacement()
+                        .animateItem()
                 ) {
                     SwipeableTransactionRow(
                         transaction = tx,

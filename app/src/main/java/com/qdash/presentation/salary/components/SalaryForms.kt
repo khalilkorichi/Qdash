@@ -373,7 +373,7 @@ fun DelaySalaryForm(uiState: SalaryUiState, viewModel: SalaryViewModel) {
                                 .heightIn(max = 200.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            items(impact.affectedObligations) { obs ->
+                            items(impact.affectedObligations, key = { "${it.type}_${it.id}" }) { obs ->
                                 AffectedObligationRow(obs = obs, viewModel = viewModel, uiState = uiState)
                             }
                         }

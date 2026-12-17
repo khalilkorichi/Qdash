@@ -24,10 +24,15 @@ import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
@@ -39,6 +44,8 @@ import com.qdash.domain.model.Account
 import com.qdash.domain.model.AccountType
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.theme.IncomeGreen
+
+private val BalanceDialogAnimSpec = tween<Float>(durationMillis = 300)
 
 @Composable
 fun BalanceDetailsDialog(
@@ -54,37 +61,43 @@ fun BalanceDetailsDialog(
     primaryColor: Color,
     totalAmana: Double = 0.0
 ) {
+    var hasEverOpened by remember { mutableStateOf(false) }
+    if (showBalanceDetails && !hasEverOpened) hasEverOpened = true
+    if (!hasEverOpened) return
+
     val overlayAlphaState = animateFloatAsState(
         targetValue = if (showBalanceDetails) 0.6f else 0f,
-        animationSpec = tween(durationMillis = 300),
+        animationSpec = BalanceDialogAnimSpec,
         label = "overlayAlpha"
     )
     val scaleState = animateFloatAsState(
         targetValue = if (showBalanceDetails) 1f else 0.9f,
-        animationSpec = tween(durationMillis = 300),
+        animationSpec = BalanceDialogAnimSpec,
         label = "scale"
     )
     val cardAlphaState = animateFloatAsState(
         targetValue = if (showBalanceDetails) 1f else 0f,
-        animationSpec = tween(durationMillis = 300),
+        animationSpec = BalanceDialogAnimSpec,
         label = "cardAlpha"
     )
-
-    val overlayAlpha = overlayAlphaState.value
-    val scale = scaleState.value
-    val cardAlpha = cardAlphaState.value
-    val activeAccounts = remember(accounts) { accounts.filter { it.isActive && !it.isArchived } }
+    val isVisible by remember {
+        derivedStateOf { overlayAlphaState.value > 0.01f }
+    }
 
     BackHandler(enabled = showBalanceDetails) {
         onDismiss()
     }
 
-    if (overlayAlpha > 0.01f) {
-        // Backdrop dim overlay
+    if (showBalanceDetails || isVisible) {
+        val activeAccounts = remember(accounts) { accounts.filter { it.isActive && !it.isArchived } }
+        // Backdrop dim overlay (deferred to draw phase)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = overlayAlpha))
+                .drawBehind {
+                    val a = overlayAlphaState.value
+                    if (a > 0f) drawRect(Color.Black, alpha = a)
+                }
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
                     indication = null
@@ -101,11 +114,12 @@ fun BalanceDetailsDialog(
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .graphicsLayer(
-                        scaleX = scale,
-                        scaleY = scale,
-                        alpha = cardAlpha
-                    )
+                    .graphicsLayer {
+                        val s = scaleState.value
+                        scaleX = s
+                        scaleY = s
+                        alpha = cardAlphaState.value
+                    }
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null

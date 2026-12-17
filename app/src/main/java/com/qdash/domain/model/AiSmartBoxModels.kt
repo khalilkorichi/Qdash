@@ -1,5 +1,6 @@
 package com.qdash.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.qdash.domain.model.common.*
 
 data class AccountDistributionItem(
@@ -13,12 +14,14 @@ data class AccountDistributionItem(
     val suggestedBalance: Double
 ) : AccountLinked, ColorTagged
 
+@Immutable
 data class WalletDistributionSuggestion(
     val totalBalance: Double,
     val currency: String = "دج",
     val items: List<AccountDistributionItem>
 )
 
+@Immutable
 data class RecentActivitySummary(
     val transactions: List<Transaction>
 )
@@ -33,6 +36,7 @@ data class LowBalanceAccountAlert(
     override val /* contract */ color: String
 ) : AccountLinked, ColorTagged
 
+@Immutable
 data class LowBalanceAlertState(
     val limit: Double,
     val accountsUnderLimit: List<LowBalanceAccountAlert>
@@ -49,6 +53,7 @@ data class TransferDraftState(
     val isCancelled: Boolean = false
 ) : AmountHolder, Notable
 
+@Immutable
 data class SelectedAccountDetailsState(
     val account: Account,
     val recentTransactions: List<Transaction>,

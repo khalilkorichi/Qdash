@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.qdash.domain.model.*
 import com.qdash.domain.repository.*
 import com.qdash.domain.usecase.accounts.*
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 
@@ -78,7 +79,9 @@ class AccountsViewModel(
 
     private fun loadAccounts() {
         loadJob?.cancel()
-        _uiState.update { it.copy(isLoading = true) }
+        if (_uiState.value.accounts.isEmpty() && _uiState.value.archivedAccounts.isEmpty()) {
+            _uiState.update { it.copy(isLoading = true) }
+        }
         loadJob = viewModelScope.launch {
             try {
                 combine(
@@ -133,6 +136,8 @@ class AccountsViewModel(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, error = e.localizedMessage) }
             }

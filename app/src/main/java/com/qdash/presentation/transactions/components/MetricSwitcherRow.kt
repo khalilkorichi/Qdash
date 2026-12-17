@@ -50,7 +50,7 @@ fun MetricSwitcherRow(
                 "SCORE" to "النشاط"
             )
 
-            items(modes) { (modeCode, label) ->
+            items(modes, key = { it.first }) { (modeCode, label) ->
                 val isModeSelected = selectedMetricMode == modeCode
                 val modeColor = when (modeCode) {
                     "COUNT" -> primaryColor

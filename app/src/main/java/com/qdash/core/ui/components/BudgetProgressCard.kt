@@ -47,7 +47,10 @@ fun BudgetProgressCard(
     val progress = ratio.coerceIn(0.0, 1.0).toFloat()
     val percentValue = (ratio * 100).toInt()
 
-    val catColor = Color(android.graphics.Color.parseColor(category.color))
+    val fallbackPrimary = MaterialTheme.colorScheme.primary
+    val catColor = remember(category.color, fallbackPrimary) {
+        com.qdash.presentation.components.safeParseColor(category.color, fallbackPrimary)
+    }
     val barColor = if (ratio >= 0.8) ExpenseRed else catColor
 
     AppCard(

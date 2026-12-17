@@ -1,5 +1,6 @@
 package com.qdash.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.qdash.data.local.entities.*
 import com.qdash.domain.model.common.*
 
@@ -173,6 +174,7 @@ data class TransferRecord(
     val occurredAt: Long? = null
 ) : Identifiable, AmountHolder, Notable, Timestamped
 
+@Immutable
 data class ExportReportRequest(
     val reportType: String, // "MONTHLY", "ANNUAL", "SAVINGS", "DEBTS", "ANALYTICS", "ACCOUNT_STATEMENT"
     val dateRange: Pair<Long, Long>? = null,

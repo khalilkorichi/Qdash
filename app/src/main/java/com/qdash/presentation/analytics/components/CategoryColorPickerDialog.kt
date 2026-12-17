@@ -345,7 +345,7 @@ fun CategoryColorPickerDialog(
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            items(colorPresets) { hex ->
+                            items(colorPresets, key = { it }) { hex ->
                                 val cVal = safeParseColor(hex, Color.Gray)
                                 val isCurrent = selectedColor.equals(hex, ignoreCase = true)
                                 Box(

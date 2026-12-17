@@ -191,7 +191,7 @@ fun UpdateBottomBar(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         LinearProgressIndicator(
-                            progress = uiState.progress / 100f,
+                            progress = { uiState.progress / 100f },
                             color = Color(0xFF34D399),
                             trackColor = Color.White.copy(alpha = 0.2f),
                             modifier = Modifier
@@ -224,7 +224,7 @@ fun UpdateBottomBar(
                         }
                         Spacer(modifier = Modifier.height(4.dp))
                         LinearProgressIndicator(
-                            progress = uiState.progress / 100f,
+                            progress = { uiState.progress / 100f },
                             color = Color.White.copy(alpha = 0.5f),
                             trackColor = Color.White.copy(alpha = 0.2f),
                             modifier = Modifier

@@ -50,8 +50,7 @@ data class SalaryUiState(
     val userMessage: String? = null
 ) {
     val categoryPickerEnvelopeId: Long? get() = showCategoryPicker
-    val incomeSources: List<IncomeSource>
-        get() = overview?.salary?.let { listOf(it) } ?: emptyList()
+    val incomeSources: List<IncomeSource> = overview?.salary?.let { listOf(it) } ?: emptyList()
 }
 
 @OptIn(FlowPreview::class)
@@ -79,6 +78,7 @@ class SalaryViewModel(
     private val _delayDaysFlow = MutableStateFlow("")
     private var mainLoadJob: Job? = null
     private var distributionJob: Job? = null
+    private var activeDistributionSalaryId: Long? = null
 
     init {
         loadData()
@@ -95,19 +95,35 @@ class SalaryViewModel(
             ) { overview, accounts, categories ->
                 Triple(overview, accounts, categories)
             }.collect { (overview, accounts, categories) ->
+                val salary = overview.salary
+                val expenseCategories = categories.filter { it.type == CategoryType.EXPENSE }
                 _uiState.update { state ->
+                    val mergedOverview = if (
+                        salary != null &&
+                        salary.id == activeDistributionSalaryId &&
+                        state.overview?.salary?.id == salary.id
+                    ) {
+                        overview.copy(
+                            distribution = state.overview.distribution,
+                            envelopes = state.overview.envelopes
+                        )
+                    } else {
+                        overview
+                    }
                     state.copy(
                         isLoading = false,
-                        overview = overview,
+                        overview = mergedOverview,
                         accounts = accounts,
-                        categories = categories.filter { it.type == CategoryType.EXPENSE },
+                        categories = expenseCategories,
                         selectedAccountId = if (state.selectedAccountId == null) accounts.firstOrNull()?.id else state.selectedAccountId
                     )
                 }
-                val salary = overview.salary
                 if (salary != null) {
-                    loadDistributionData(salary.id)
+                    if (salary.id != activeDistributionSalaryId || distributionJob?.isActive != true) {
+                        loadDistributionData(salary.id)
+                    }
                 } else {
+                    activeDistributionSalaryId = null
                     distributionJob?.cancel()
                     distributionJob = null
                 }
@@ -116,6 +132,7 @@ class SalaryViewModel(
     }
 
     private fun loadDistributionData(salaryId: Long) {
+        activeDistributionSalaryId = salaryId
         distributionJob?.cancel()
         distributionJob = viewModelScope.launch {
             getSalaryDistributionUseCase.forSalary(salaryId).collect { (distribution, envelopes) ->
@@ -140,6 +157,7 @@ class SalaryViewModel(
         viewModelScope.launch {
             _delayDaysFlow
                 .debounce(250)
+                .distinctUntilChanged()
                 .collect { daysStr ->
                     val state = _uiState.value
                     val salary = state.overview?.salary ?: return@collect

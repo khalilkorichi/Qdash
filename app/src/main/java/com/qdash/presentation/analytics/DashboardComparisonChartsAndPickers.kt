@@ -58,6 +58,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.*
 
 
+private val BarChartGridDashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
+
 /**
  * GroupedBarChart - Custom Canvas for month to month comparative bar chart (Scrollable)
  */
@@ -117,18 +119,12 @@ fun GroupedBarChart(
                 val bottomPadding = 20.dp.toPx()
                 val chartHeight = size.height - topPadding - bottomPadding
                 val gridLines = 4
-                
-                val decimalFormat = java.text.DecimalFormat(
-                    "#,##0",
-                    java.text.DecimalFormatSymbols(java.util.Locale.US)
-                )
-
                 for (i in 0 until gridLines) {
                     val fraction = i.toFloat() / (gridLines - 1)
                     val amount = yMax * fraction
                     val y = size.height - bottomPadding - (fraction * chartHeight)
-                    
-                    val labelText = FormatterUtils.convertNumerals("${decimalFormat.format(amount)}")
+
+                    val labelText = FormatterUtils.convertNumerals(FormatterUtils.formatGroupedInteger(amount))
                     drawIntoCanvas { canvas ->
                         canvas.nativeCanvas.drawText(
                             labelText,
@@ -172,7 +168,7 @@ fun GroupedBarChart(
                             start = Offset(0f, y),
                             end = Offset(chartWidth, y),
                             strokeWidth = 1.dp.toPx(),
-                            pathEffect = if (i > 0) PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f) else null
+                            pathEffect = if (i > 0) BarChartGridDashEffect else null
                         )
                     }
 
@@ -237,11 +233,13 @@ fun MonthYearPickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int, Int) -> Unit
 ) {
-    var selectedMonth by remember { mutableStateOf(initialMonth) }
-    var selectedYear by remember { mutableStateOf(initialYear) }
-    
-    val currentYear = Calendar.getInstance().get(Calendar.YEAR)
-    val years = remember { (currentYear - 4..currentYear).toList() }
+    var selectedMonth by remember { mutableIntStateOf(initialMonth) }
+    var selectedYear by remember { mutableIntStateOf(initialYear) }
+
+    val years = remember {
+        val currentYear = FormatterUtils.currentYearMonth().first
+        (currentYear - 4..currentYear).toList()
+    }
 
     com.qdash.ui.designsystem.components.AppCustomDialog(
         onDismissRequest = onDismiss,
@@ -260,7 +258,7 @@ fun MonthYearPickerDialog(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(years.size) { index ->
+                items(years.size, key = { years[it] }) { index ->
                     val y = years[index]
                     val isSelected = selectedYear == y
                     FilterChip(
@@ -321,9 +319,11 @@ fun YearPickerDialog(
     onDismiss: () -> Unit,
     onConfirm: (Int) -> Unit
 ) {
-    var selectedYear by remember { mutableStateOf(initialYear) }
-    val currentYear = Calendar.getInstance().get(Calendar.YEAR)
-    val years = remember { (currentYear - 4..currentYear).toList() }
+    var selectedYear by remember { mutableIntStateOf(initialYear) }
+    val years = remember {
+        val currentYear = FormatterUtils.currentYearMonth().first
+        (currentYear - 4..currentYear).toList()
+    }
 
     com.qdash.ui.designsystem.components.AppCustomDialog(
         onDismissRequest = onDismiss,
@@ -336,7 +336,7 @@ fun YearPickerDialog(
             modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items(years.size) { index ->
+            items(years.size, key = { years[it] }) { index ->
                 val y = years[index]
                 val isSelected = selectedYear == y
                 FilterChip(

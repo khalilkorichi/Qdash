@@ -8,10 +8,10 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -19,6 +19,9 @@ import androidx.compose.ui.unit.sp
 import com.qdash.ui.designsystem.components.AppCircleButton
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.designsystem.tokens.SpacingTokens
+
+private val RefreshSpinSpec = infiniteRepeatable<Float>(tween(1000, easing = LinearEasing))
+private val RefreshStopSpec = tween<Float>(300)
 
 /**
  * Unified market header badge displaying data source name, timestamp, and manual refresh button.
@@ -33,13 +36,9 @@ fun DataSourceBadge(
     useWesternNumerals: Boolean = true,
     modifier: Modifier = Modifier
 ) {
-    val rotation by animateFloatAsState(
+    val rotationState = animateFloatAsState(
         targetValue = if (isRefreshing) 360f else 0f,
-        animationSpec = if (isRefreshing) {
-            infiniteRepeatable(tween(1000, easing = LinearEasing))
-        } else {
-            tween(300)
-        },
+        animationSpec = if (isRefreshing) RefreshSpinSpec else RefreshStopSpec,
         label = "refreshRotation"
     )
 
@@ -79,11 +78,13 @@ fun DataSourceBadge(
                     ),
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                val subtitleText = if (lastUpdatedAt != null && lastUpdatedAt > 0L) {
-                    val formatted = com.qdash.core.utils.FormatterUtils.formatDateTime(lastUpdatedAt)
-                    com.qdash.core.utils.FormatterUtils.convertNumerals("آخر تحديث: $formatted", useWesternNumerals)
-                } else {
-                    "بيانات مخزنة محلياً"
+                val subtitleText = remember(lastUpdatedAt, useWesternNumerals) {
+                    if (lastUpdatedAt != null && lastUpdatedAt > 0L) {
+                        val formatted = com.qdash.core.utils.FormatterUtils.formatDateTime(lastUpdatedAt)
+                        com.qdash.core.utils.FormatterUtils.convertNumerals("آخر تحديث: $formatted", useWesternNumerals)
+                    } else {
+                        "بيانات مخزنة محلياً"
+                    }
                 }
                 Text(
                     text = subtitleText,
@@ -105,7 +106,7 @@ fun DataSourceBadge(
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier
                         .size(18.dp)
-                        .rotate(rotation)
+                        .graphicsLayer { rotationZ = rotationState.value }
                 )
             }
         }

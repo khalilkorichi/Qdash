@@ -28,9 +28,11 @@ import com.qdash.presentation.components.UnifiedCategoryIcon
 import com.qdash.presentation.components.safeParseColor
 import com.qdash.ui.designsystem.components.AppBottomSheet
 
+@Immutable
 internal sealed interface PickerCategoryRowItem {
     val stableKey: String
 
+    @Immutable
     data class MainCategory(
         val category: Category,
         val isSelected: Boolean,
@@ -39,6 +41,7 @@ internal sealed interface PickerCategoryRowItem {
         override val stableKey: String = "main_${category.id}"
     }
 
+    @Immutable
     data class SubCategory(
         val category: Category,
         val parentCategory: Category,

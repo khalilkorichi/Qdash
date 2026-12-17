@@ -161,7 +161,7 @@ fun AdvancedFiltersRow(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(ADVANCED_FILTERS) { chip ->
+        items(ADVANCED_FILTERS, key = { it }) { chip ->
             val selected = selectedFilters.contains(chip)
             FilterChip(
                 selected = selected,

@@ -47,8 +47,71 @@ import com.qdash.presentation.ai.components.AiModelPickerSheet
 import com.qdash.presentation.ai.components.AppErrorBanner
 import com.qdash.presentation.ai.components.ChatHistoryDrawer
 import com.qdash.presentation.ai.components.rememberAiMessageSpeaker
+import com.qdash.presentation.ai.components.InlineDictationState
 import com.qdash.presentation.ai.components.rememberInlineDictationState
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
+
+@Composable
+private fun AiChatComposerBar(
+    inputTextFlow: StateFlow<String>,
+    onTextChange: (String) -> Unit,
+    onSend: () -> Unit,
+    isLoading: Boolean,
+    onStop: () -> Unit,
+    dictation: InlineDictationState,
+    onVoiceAssistantClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val inputText by inputTextFlow.collectAsStateWithLifecycle()
+    ChatInputBar(
+        text = inputText,
+        onTextChange = onTextChange,
+        onSend = onSend,
+        onMicClick = dictation.toggle,
+        isLoading = isLoading,
+        onStop = onStop,
+        isDictating = dictation.isDictating,
+        isTranscribing = dictation.isTranscribing,
+        onCancelDictation = dictation.cancel,
+        onVoiceAssistantClick = onVoiceAssistantClick,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun AiChatDialogsHost(
+    showClearChat: Boolean,
+    showClearAll: Boolean,
+    sessionToDelete: String?,
+    sessionToRename: String?,
+    onDismissClearChat: () -> Unit,
+    onConfirmClearChat: () -> Unit,
+    onDismissClearAll: () -> Unit,
+    onConfirmClearAll: () -> Unit,
+    onDismissDelete: () -> Unit,
+    onConfirmDelete: (String) -> Unit,
+    onDismissRename: () -> Unit,
+    onConfirmRename: (String, String) -> Unit
+) {
+    var renameDraft by remember(sessionToRename) { mutableStateOf(sessionToRename.orEmpty()) }
+    AiChatDialogs(
+        showClearChat = showClearChat,
+        showClearAll = showClearAll,
+        sessionToDelete = sessionToDelete,
+        sessionToRename = sessionToRename,
+        renameDraft = renameDraft,
+        onRenameDraftChange = { renameDraft = it },
+        onDismissClearChat = onDismissClearChat,
+        onConfirmClearChat = onConfirmClearChat,
+        onDismissClearAll = onDismissClearAll,
+        onConfirmClearAll = onConfirmClearAll,
+        onDismissDelete = onDismissDelete,
+        onConfirmDelete = onConfirmDelete,
+        onDismissRename = onDismissRename,
+        onConfirmRename = { old -> onConfirmRename(old, renameDraft) }
+    )
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -70,7 +133,6 @@ fun AiChatScreen(
     var showClearAllDialog by remember { mutableStateOf(false) }
     var sessionToDelete by remember { mutableStateOf<String?>(null) }
     var sessionToRename by remember { mutableStateOf<String?>(null) }
-    var renameDraft by remember { mutableStateOf("") }
 
     val speaker = rememberAiMessageSpeaker(
         voiceName = uiState.voiceName,
@@ -81,7 +143,7 @@ fun AiChatScreen(
         onSynthesize = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) }
     )
     val dictation = rememberInlineDictationState(
-        currentText = uiState.inputText,
+        currentTextProvider = { viewModel.inputText.value },
         preferCloudStt = uiState.voicePreferCloudStt,
         onTranscribeAudio = { b64 -> viewModel.transcribeAudioClip(b64) },
         onTextUpdated = viewModel::setInputText,
@@ -123,7 +185,6 @@ fun AiChatScreen(
                     },
                     onRequestRenameSession = { session ->
                         sessionToRename = session
-                        renameDraft = session
                     },
                     onRequestDeleteSession = { session -> sessionToDelete = session },
                     onRequestClearAll = { showClearAllDialog = true },
@@ -238,20 +299,17 @@ fun AiChatScreen(
                         }
                     }
 
-                    ChatInputBar(
-                        text = uiState.inputText,
+                    AiChatComposerBar(
+                        inputTextFlow = viewModel.inputText,
                         onTextChange = viewModel::setInputText,
                         onSend = {
                             dictation.cancel()
                             speaker.stop()
                             viewModel.sendMessage()
                         },
-                        onMicClick = dictation.toggle,
                         isLoading = uiState.isAiTyping,
                         onStop = viewModel::stopGenerating,
-                        isDictating = dictation.isDictating,
-                        isTranscribing = dictation.isTranscribing,
-                        onCancelDictation = dictation.cancel,
+                        dictation = dictation,
                         onVoiceAssistantClick = openVoiceAssistant,
                         modifier = Modifier.navigationBarsPadding().imePadding()
                     )
@@ -278,13 +336,11 @@ fun AiChatScreen(
             )
         }
 
-        AiChatDialogs(
+        AiChatDialogsHost(
             showClearChat = showClearChatDialog,
             showClearAll = showClearAllDialog,
             sessionToDelete = sessionToDelete,
             sessionToRename = sessionToRename,
-            renameDraft = renameDraft,
-            onRenameDraftChange = { renameDraft = it },
             onDismissClearChat = { showClearChatDialog = false },
             onConfirmClearChat = {
                 showClearChatDialog = false
@@ -304,8 +360,8 @@ fun AiChatScreen(
                 viewModel.deleteSession(target)
             },
             onDismissRename = { sessionToRename = null },
-            onConfirmRename = { old ->
-                viewModel.renameSession(old, renameDraft)
+            onConfirmRename = { old, draft ->
+                viewModel.renameSession(old, draft)
                 sessionToRename = null
             }
         )

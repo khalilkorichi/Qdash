@@ -8,25 +8,18 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.*
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLayoutDirection
-import androidx.compose.ui.unit.LayoutDirection
-import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qdash.core.di.AppContainer
 import com.qdash.core.preferences.AppearanceConfig
 import com.qdash.core.preferences.PreferencesManager
 import com.qdash.presentation.ViewModelFactory
-import com.qdash.presentation.settings.SettingsViewModel
 import com.qdash.ui.theme.KdachTheme
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 /**
- * Top-level composable that wraps the entire app with theme, RTL direction,
- * and system bar configuration. Extracted from MainActivity.setContent{}.
- *
- * @param container The AppContainer for dependency injection
- * @param factory The ViewModelFactory for creating ViewModels
- * @param startDestination The initial navigation destination (Onboarding or Home)
- * @param isFirstLaunch Whether this is the first app launch (used to skip dark theme during onboarding)
+ * Top-level composable that wraps the entire app with theme and system bar configuration.
+ * Observes only granular [PreferencesManager.appearanceConfig] and [PreferencesManager.securityConfig]
+ * streams so unrelated settings edits never trigger root recompositions and [SettingsViewModel]
+ * is instantiated lazily when the Settings screen is opened.
  */
 @Composable
 fun FinTrackApp(
@@ -37,11 +30,12 @@ fun FinTrackApp(
     pendingDeepLinkRoute: String? = null,
     onDeepLinkConsumed: () -> Unit = {}
 ) {
-    val settingsViewModel: SettingsViewModel = viewModel(factory = factory)
-    val settingsUiState by settingsViewModel.uiState.collectAsStateWithLifecycle()
+    val prefs = container.preferencesManager
+    val storedAppearance by prefs.appearanceConfig.collectAsStateWithLifecycle()
+    val securityConfig by prefs.securityConfig.collectAsStateWithLifecycle()
 
     // isDarkTheme reacts live to system dark mode when ThemeMode.SYSTEM is selected
-    val appearanceConfig = if (isFirstLaunch) AppearanceConfig() else settingsUiState.appearanceConfig
+    val appearanceConfig = if (isFirstLaunch) DefaultFirstLaunchAppearance else storedAppearance
     val systemDark = isSystemInDarkTheme()
     val isDarkTheme = if (isFirstLaunch) {
         false
@@ -53,18 +47,17 @@ fun FinTrackApp(
         }
     }
 
-    // Adjust status bar and navigation bar system icons based on light/dark mode
     val context = LocalContext.current
-    LaunchedEffect(settingsUiState.isScreenPrivacyEnabled) {
+    LaunchedEffect(securityConfig.isScreenPrivacyEnabled) {
         val activity = context as? ComponentActivity
-        if (settingsUiState.isScreenPrivacyEnabled) {
+        if (securityConfig.isScreenPrivacyEnabled) {
             activity?.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             activity?.window?.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 
-    var isUnlocked by remember { mutableStateOf(!settingsUiState.isAppLockEnabled) }
+    var isUnlocked by remember { mutableStateOf(!securityConfig.isAppLockEnabled) }
 
     LaunchedEffect(isDarkTheme) {
         val activity = context as? ComponentActivity
@@ -94,26 +87,23 @@ fun FinTrackApp(
             val activity = context as? ComponentActivity
             activity?.window?.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(windowBgArgb))
         }
-        CompositionLocalProvider(
-            LocalLayoutDirection provides LayoutDirection.Rtl
-        ) {
-            if (settingsUiState.isAppLockEnabled && !isUnlocked && !isFirstLaunch) {
-                PinLockOverlay(
-                    onVerifyPin = { pin -> settingsViewModel.verifyAppPin(pin) },
-                    onUnlocked = { isUnlocked = true },
-                    isBiometricEnabled = settingsUiState.isBiometricUnlockEnabled
-                )
-            } else {
-                FinTrackAppShell(
-                    container = container,
-                    factory = factory,
-                    settingsViewModel = settingsViewModel,
-                    startDestination = startDestination,
-                    isFirstLaunch = isFirstLaunch,
-                    pendingDeepLinkRoute = pendingDeepLinkRoute,
-                    onDeepLinkConsumed = onDeepLinkConsumed
-                )
-            }
+        if (securityConfig.isAppLockEnabled && !isUnlocked && !isFirstLaunch) {
+            PinLockOverlay(
+                onVerifyPin = prefs::verifyAppPin,
+                onUnlocked = { isUnlocked = true },
+                isBiometricEnabled = securityConfig.isBiometricUnlockEnabled
+            )
+        } else {
+            FinTrackAppShell(
+                container = container,
+                factory = factory,
+                startDestination = startDestination,
+                isFirstLaunch = isFirstLaunch,
+                pendingDeepLinkRoute = pendingDeepLinkRoute,
+                onDeepLinkConsumed = onDeepLinkConsumed
+            )
         }
     }
 }
+
+private val DefaultFirstLaunchAppearance = AppearanceConfig()

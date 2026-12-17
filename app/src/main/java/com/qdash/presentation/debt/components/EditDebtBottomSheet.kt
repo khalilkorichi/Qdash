@@ -231,7 +231,7 @@ fun EditRegularDebtBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(colorOptions) { colorHex ->
+                    items(colorOptions, key = { it }) { colorHex ->
                         val isSelected = selectedColor.equals(colorHex, ignoreCase = true)
                         Box(
                             modifier = Modifier
@@ -520,7 +520,7 @@ fun EditInstallmentDebtBottomSheet(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(colorOptions) { colorHex ->
+                    items(colorOptions, key = { it }) { colorHex ->
                         val isSelected = selectedColor.equals(colorHex, ignoreCase = true)
                         Box(
                             modifier = Modifier

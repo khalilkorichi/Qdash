@@ -1,5 +1,6 @@
 package com.qdash.presentation.currency
 
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.qdash.core.utils.AmountConversionEngine
@@ -16,19 +17,23 @@ import kotlinx.coroutines.launch
 
 // ── UI State definitions ──────────────────────────────────────────────────────
 
+@Immutable
 sealed class OfficialRatesUiState {
     object Idle : OfficialRatesUiState()
     object Loading : OfficialRatesUiState()
+    @Immutable
     data class Success(
         val rates: List<ExchangeRate>,
         val lastUpdated: Long?
     ) : OfficialRatesUiState()
+    @Immutable
     data class Error(val message: String) : OfficialRatesUiState()
 }
 
 /** Parallel market ui state object */
 object ParallelRatesUiState
 
+@Immutable
 data class ConverterUiState(
     val fromCurrency: String = "USD",
     val toCurrency: String = "DZD",
@@ -151,9 +156,8 @@ class CurrencyExchangeViewModel(
             getExchangeRatesUseCase()
                 .catch { /* ignore — rates may be empty on first launch */ }
                 .collect { rates ->
-                    _converterState.update { it.copy(availableRates = rates) }
+                    _converterState.update { it.copy(availableRates = rates).withRecalculated() }
                     maybeTriggerInitialParallelRefresh(rates)
-                    recalculate()
                 }
         }
     }
@@ -161,18 +165,15 @@ class CurrencyExchangeViewModel(
     fun onAmountChange(amount: String) {
         val normalized = FormatterUtils.convertNumerals(amount, useWestern = true)
             .filter { it.isDigit() || it == '.' || it == ',' }
-        _converterState.update { it.copy(amount = normalized) }
-        recalculate()
+        _converterState.update { it.copy(amount = normalized).withRecalculated() }
     }
 
     fun onFromCurrencyChange(code: String) {
-        _converterState.update { it.copy(fromCurrency = code) }
-        recalculate()
+        _converterState.update { it.copy(fromCurrency = code).withRecalculated() }
     }
 
     fun onToCurrencyChange(code: String) {
-        _converterState.update { it.copy(toCurrency = code) }
-        recalculate()
+        _converterState.update { it.copy(toCurrency = code).withRecalculated() }
     }
 
     fun swapCurrencies() {
@@ -181,19 +182,16 @@ class CurrencyExchangeViewModel(
                 fromCurrency = state.toCurrency,
                 toCurrency = state.fromCurrency,
                 amount = if (state.result > 0.0) state.result.toString() else state.amount
-            )
+            ).withRecalculated()
         }
-        recalculate()
     }
 
     fun onMarketTypeSelected(type: MarketType) {
-        _converterState.update { it.copy(selectedMarketType = type) }
-        recalculate()
+        _converterState.update { it.copy(selectedMarketType = type).withRecalculated() }
     }
 
     fun onTradeDirectionSelected(direction: TradeDirection) {
-        _converterState.update { it.copy(selectedTradeDirection = direction) }
-        recalculate()
+        _converterState.update { it.copy(selectedTradeDirection = direction).withRecalculated() }
     }
 
     fun onManualRateChange(rate: String) {
@@ -204,47 +202,48 @@ class CurrencyExchangeViewModel(
             it.copy(
                 manualRate = normalized,
                 useManualRate = valid
-            )
+            ).withRecalculated()
         }
-        recalculate()
     }
 
     private fun isSelectedParallelRateMissing(state: ConverterUiState): Boolean {
         if (state.selectedMarketType != MarketType.PARALLEL || state.useManualRate) return false
         if (state.fromCurrency == state.toCurrency) return false
-        val codesToCheck = listOf(state.fromCurrency, state.toCurrency).filter { it != "DZD" }
-        return codesToCheck.any { code ->
-            val rateObj = state.availableRates.find { it.currencyCode == code }
-            rateObj == null || rateObj.parallelBuyRate == null
+        if (state.fromCurrency != "DZD") {
+            val rateObj = state.availableRates.find { it.currencyCode == state.fromCurrency }
+            if (rateObj == null || rateObj.parallelBuyRate == null) return true
         }
+        if (state.toCurrency != "DZD") {
+            val rateObj = state.availableRates.find { it.currencyCode == state.toCurrency }
+            if (rateObj == null || rateObj.parallelBuyRate == null) return true
+        }
+        return false
     }
 
-    private fun recalculate() {
-        val state = _converterState.value
-        val amountDouble = AmountConversionEngine.parseFlexibleAmount(state.amount) ?: 0.0
-        val manualRate = if (state.useManualRate) AmountConversionEngine.parseFlexibleAmount(state.manualRate) else null
+    private fun ConverterUiState.withRecalculated(): ConverterUiState {
+        val amountDouble = AmountConversionEngine.parseFlexibleAmount(amount) ?: 0.0
+        val parsedManualRate = if (useManualRate) AmountConversionEngine.parseFlexibleAmount(manualRate) else null
 
-        if (isSelectedParallelRateMissing(state)) {
-            _converterState.update { it.copy(result = 0.0, amountInWords = null) }
-            return
+        if (isSelectedParallelRateMissing(this)) {
+            return copy(result = 0.0, amountInWords = null)
         }
 
-        val result = convertCurrencyUseCase(
+        val computed = convertCurrencyUseCase(
             amount = amountDouble,
-            fromCode = state.fromCurrency,
-            toCode = state.toCurrency,
-            rates = state.availableRates,
-            marketType = state.selectedMarketType,
-            tradeDirection = state.selectedTradeDirection,
-            rateType = if (state.useManualRate && manualRate != null) ConvertCurrencyUseCase.RateType.MANUAL else null,
-            manualRate = manualRate
+            fromCode = fromCurrency,
+            toCode = toCurrency,
+            rates = availableRates,
+            marketType = selectedMarketType,
+            tradeDirection = selectedTradeDirection,
+            rateType = if (useManualRate && parsedManualRate != null) ConvertCurrencyUseCase.RateType.MANUAL else null,
+            manualRate = parsedManualRate
         )
 
         // Compute Arabic words in Centimes for DZD result
-        val wordsText = if (state.toCurrency == "DZD" && result > 0.0)
-            AmountConversionEngine.getAlgerianColloquialWords(result)
-        else null
+        val wordsText = if (toCurrency == "DZD" && computed > 0.0) {
+            AmountConversionEngine.getAlgerianColloquialWords(computed)
+        } else null
 
-        _converterState.update { it.copy(result = result, amountInWords = wordsText) }
+        return copy(result = computed, amountInWords = wordsText)
     }
 }

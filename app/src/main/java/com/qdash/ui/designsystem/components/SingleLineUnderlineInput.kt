@@ -5,6 +5,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
@@ -28,18 +29,29 @@ fun SingleLineUnderlineInput(
     underlineColor: Color = ColorTokens.SfpBorderBrown,
     fontSize: Float = 11f
 ) {
+    val textStyle = remember(textColor, fontSize) {
+        TextStyle(
+            color = textColor,
+            fontSize = fontSize.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+    val placeholderStyle = remember(fontSize) {
+        TextStyle(
+            color = ColorTokens.TextGray.copy(alpha = 0.5f),
+            fontSize = fontSize.sp,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+
     BasicTextField(
         value = value,
         onValueChange = onValueChange,
         enabled = enabled,
         singleLine = true,
         keyboardOptions = keyboardOptions,
-        textStyle = TextStyle(
-            color = textColor,
-            fontSize = fontSize.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        ),
+        textStyle = textStyle,
         modifier = modifier
             .fillMaxWidth()
             .drawBehind {
@@ -60,11 +72,7 @@ fun SingleLineUnderlineInput(
                 if (value.isEmpty()) {
                     Text(
                         text = placeholder,
-                        style = TextStyle(
-                            color = ColorTokens.TextGray.copy(alpha = 0.5f),
-                            fontSize = fontSize.sp,
-                            fontFamily = FontFamily.Monospace
-                        )
+                        style = placeholderStyle
                     )
                 }
                 innerTextField()

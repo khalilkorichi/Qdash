@@ -16,7 +16,11 @@ import com.qdash.presentation.currency.tabs.OfficialMarketTab
 import com.qdash.presentation.currency.tabs.ParallelMarketTab
 import com.qdash.ui.designsystem.components.currency.CurrencyTabRow
 import com.qdash.ui.designsystem.tokens.SpacingTokens
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+
+private val CURRENCY_TABS = listOf("السوق الموازي", "المحول", "السوق الرسمي")
 
 /**
  * Main currency exchange screen.
@@ -40,17 +44,17 @@ fun CurrencyExchangeScreen(
     val pagerState = rememberPagerState(initialPage = 1, pageCount = { 3 })
     val coroutineScope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
-    val converterState by viewModel.converterState.collectAsStateWithLifecycle()
+    val refreshErrorFlow = remember(viewModel) {
+        viewModel.converterState.map { it.refreshError }.distinctUntilChanged()
+    }
+    val refreshError by refreshErrorFlow.collectAsStateWithLifecycle(initialValue = null)
 
-    LaunchedEffect(converterState.refreshError) {
-        val error = converterState.refreshError
-        if (!error.isNullOrBlank()) {
-            snackbarHostState.showSnackbar(error)
+    LaunchedEffect(refreshError) {
+        if (!refreshError.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(refreshError!!)
             viewModel.clearRefreshError()
         }
     }
-
-    val tabs = listOf("السوق الموازي", "المحول", "السوق الرسمي")
 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
@@ -71,7 +75,7 @@ fun CurrencyExchangeScreen(
         ) {
             // ── Tab Row ───────────────────────────────────────────────────────
             CurrencyTabRow(
-                tabs = tabs,
+                tabs = CURRENCY_TABS,
                 selected = pagerState.currentPage,
                 onTabSelected = { index ->
                     coroutineScope.launch {

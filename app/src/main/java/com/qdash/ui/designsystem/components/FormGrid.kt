@@ -1,6 +1,7 @@
 package com.qdash.ui.designsystem.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -58,6 +59,9 @@ private val SfpPenBlue = Color(0xFF0F2B8C)
 private val SfpFocusAmber = Color(0xFFF59E0B)
 private val SfpFocusWash = Color(0xFFF59E0B).copy(alpha = 0.14f)
 private val SfpWatermarkArc = Color(0xFFE5E8EE)
+private val SfpDottedInk = SfpLabelInk.copy(alpha = 0.65f)
+private val SfpDashedPathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+private val SfpDottedPathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
 
 @Composable
 fun FormCell(
@@ -487,7 +491,7 @@ fun FormGrid(
                     start = Offset(0f, size.height / 2f),
                     end = Offset(size.width, size.height / 2f),
                     strokeWidth = 1.2.dp.toPx(),
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
+                    pathEffect = SfpDashedPathEffect
                 )
             }
 
@@ -1090,22 +1094,22 @@ private fun SfpAmountCell(
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 28.dp)
                     .drawBehind {
-                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
                         val line1Y = 12.dp.toPx()
                         val line2Y = 24.dp.toPx()
+                        val strokeW = 0.8.dp.toPx()
                         drawLine(
-                            color = SfpLabelInk.copy(alpha = 0.65f),
+                            color = SfpDottedInk,
                             start = Offset(0f, line1Y),
                             end = Offset(size.width, line1Y),
-                            strokeWidth = 0.8.dp.toPx(),
-                            pathEffect = dashEffect
+                            strokeWidth = strokeW,
+                            pathEffect = SfpDottedPathEffect
                         )
                         drawLine(
-                            color = SfpLabelInk.copy(alpha = 0.65f),
+                            color = SfpDottedInk,
                             start = Offset(0f, line2Y),
                             end = Offset(size.width, line2Y),
-                            strokeWidth = 0.8.dp.toPx(),
-                            pathEffect = dashEffect
+                            strokeWidth = strokeW,
+                            pathEffect = SfpDottedPathEffect
                         )
                     },
                 contentAlignment = Alignment.TopStart
@@ -1760,49 +1764,47 @@ private fun SfpReceiptStub() {
                 .height(78.dp)
                 .background(Color.White)
         ) {
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val w = size.width
-                val h = size.height
-
-                // Left swoosh crescent watermark
-                val leftArc = Path().apply {
-                    moveTo(0f, h * 0.12f)
-                    cubicTo(w * 0.16f, h * 0.08f, w * 0.28f, h * 0.28f, w * 0.18f, h * 0.56f)
-                    cubicTo(w * 0.12f, h * 0.72f, w * 0.03f, h * 0.80f, 0f, h * 0.84f)
-                    lineTo(0f, h * 0.66f)
-                    cubicTo(w * 0.12f, h * 0.56f, w * 0.14f, h * 0.30f, 0f, h * 0.24f)
-                    close()
-                }
-                drawPath(path = leftArc, color = SfpWatermarkArc.copy(alpha = 0.7f))
-
-                // Large right-center Algérie Poste swallow wing watermark arcs
-                val rightWingOuter = Path().apply {
-                    moveTo(w * 0.60f, 0f)
-                    cubicTo(w * 0.56f, h * 0.45f, w * 0.76f, h * 0.68f, w, h * 0.42f)
-                    lineTo(w, h * 0.94f)
-                    cubicTo(w * 0.70f, h * 1.05f, w * 0.44f, h * 0.70f, w * 0.50f, 0f)
-                    close()
-                }
-                drawPath(path = rightWingOuter, color = SfpWatermarkArc.copy(alpha = 0.65f))
-
-                val lowerArcStroke = Path().apply {
-                    moveTo(w * 0.34f, h)
-                    cubicTo(w * 0.42f, h * 0.68f, w * 0.66f, h * 0.64f, w * 0.92f, h)
-                }
-                drawPath(
-                    path = lowerArcStroke,
-                    color = SfpWatermarkArc.copy(alpha = 0.8f),
-                    style = Stroke(width = 6.dp.toPx())
-                )
-
-                // Subtle bottom yellow edge matching printed form stub
-                drawLine(
-                    color = SfpBannerYellow,
-                    start = Offset(0f, h - 1.5.dp.toPx()),
-                    end = Offset(w, h - 1.5.dp.toPx()),
-                    strokeWidth = 3.dp.toPx()
-                )
-            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawWithCache {
+                        val w = size.width
+                        val h = size.height
+                        val leftArc = Path().apply {
+                            moveTo(0f, h * 0.12f)
+                            cubicTo(w * 0.16f, h * 0.08f, w * 0.28f, h * 0.28f, w * 0.18f, h * 0.56f)
+                            cubicTo(w * 0.12f, h * 0.72f, w * 0.03f, h * 0.80f, 0f, h * 0.84f)
+                            lineTo(0f, h * 0.66f)
+                            cubicTo(w * 0.12f, h * 0.56f, w * 0.14f, h * 0.30f, 0f, h * 0.24f)
+                            close()
+                        }
+                        val rightWingOuter = Path().apply {
+                            moveTo(w * 0.60f, 0f)
+                            cubicTo(w * 0.56f, h * 0.45f, w * 0.76f, h * 0.68f, w, h * 0.42f)
+                            lineTo(w, h * 0.94f)
+                            cubicTo(w * 0.70f, h * 1.05f, w * 0.44f, h * 0.70f, w * 0.50f, 0f)
+                            close()
+                        }
+                        val lowerArcStroke = Path().apply {
+                            moveTo(w * 0.34f, h)
+                            cubicTo(w * 0.42f, h * 0.68f, w * 0.66f, h * 0.64f, w * 0.92f, h)
+                        }
+                        val lowerStroke = Stroke(width = 6.dp.toPx())
+                        val lineY = h - 1.5.dp.toPx()
+                        val lineStroke = 3.dp.toPx()
+                        onDrawBehind {
+                            drawPath(path = leftArc, color = SfpWatermarkLeftColor)
+                            drawPath(path = rightWingOuter, color = SfpWatermarkRightColor)
+                            drawPath(path = lowerArcStroke, color = SfpWatermarkLowerColor, style = lowerStroke)
+                            drawLine(
+                                color = SfpBannerYellow,
+                                start = Offset(0f, lineY),
+                                end = Offset(w, lineY),
+                                strokeWidth = lineStroke
+                            )
+                        }
+                    }
+            )
 
             // Vertical AP/DEC 09 mark on right edge
             Text(
@@ -1821,6 +1823,15 @@ private fun SfpReceiptStub() {
     }
 }
 
+private val SfpWatermarkLeftColor = SfpWatermarkArc.copy(alpha = 0.7f)
+private val SfpWatermarkRightColor = SfpWatermarkArc.copy(alpha = 0.65f)
+private val SfpWatermarkLowerColor = SfpWatermarkArc.copy(alpha = 0.8f)
+private val SfpPenBrush = SolidColor(SfpPenBlue)
+private val SfpPlaceholderColor = SfpLabelInk.copy(alpha = 0.55f)
+private val SfpFocusedBorder = BorderStroke(1.5.dp, SfpFocusAmber)
+private val SfpUnfocusedBorder = BorderStroke(0.8.dp, SfpBoxBorder)
+private val SfpFocusedBg = Color(0xFFFFFBEB)
+
 @Composable
 private fun SfpWhiteInputBox(
     value: String,
@@ -1834,73 +1845,70 @@ private fun SfpWhiteInputBox(
     fontSizeSp: Float = 10f,
     modifier: Modifier = Modifier
 ) {
-    val borderColor = if (isFocused) SfpFocusAmber else SfpBoxBorder
-    val borderWidth = if (isFocused) 1.5.dp else 0.8.dp
-    val boxBackground = if (isFocused) Color(0xFFFFFBEB) else Color.White
+    val boxBorder = if (isFocused) SfpFocusedBorder else SfpUnfocusedBorder
+    val boxBackground = if (isFocused) SfpFocusedBg else Color.White
+    val boxAlignment = if (textAlign == TextAlign.Center) Alignment.Center else if (textAlign == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart
+    val valueTextStyle = remember(fontSizeSp, textAlign) {
+        TextStyle(
+            fontSize = fontSizeSp.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace,
+            color = SfpPenBlue,
+            textAlign = textAlign
+        )
+    }
+    val placeholderTextStyle = remember(fontSizeSp, textAlign) {
+        TextStyle(
+            fontSize = fontSizeSp.sp,
+            color = SfpPlaceholderColor,
+            textAlign = textAlign
+        )
+    }
 
     Box(
         modifier = modifier
             .background(boxBackground)
-            .border(BorderStroke(borderWidth, borderColor))
+            .border(boxBorder)
             .clickable(onClick = onTap)
             .padding(horizontal = 5.dp),
-        contentAlignment = if (textAlign == TextAlign.Center) Alignment.Center else if (textAlign == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart
+        contentAlignment = boxAlignment
     ) {
         if (isPreviewReadOnly) {
             if (value.isNotEmpty()) {
                 Text(
                     text = value,
-                    style = TextStyle(
-                        fontSize = fontSizeSp.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.Monospace,
-                        color = SfpPenBlue,
-                        textAlign = textAlign
-                    ),
+                    style = valueTextStyle,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             } else if (placeholder.isNotEmpty()) {
                 Text(
                     text = placeholder,
-                    style = TextStyle(
-                        fontSize = fontSizeSp.sp,
-                        color = SfpLabelInk.copy(alpha = 0.55f),
-                        textAlign = textAlign
-                    ),
+                    style = placeholderTextStyle,
                     maxLines = 1
                 )
             }
         } else {
+            val keyboardOptions = remember(keyboardType) { KeyboardOptions(keyboardType = keyboardType) }
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                cursorBrush = SolidColor(SfpPenBlue),
-                textStyle = TextStyle(
-                    fontSize = fontSizeSp.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = SfpPenBlue,
-                    textAlign = textAlign
-                ),
+                keyboardOptions = keyboardOptions,
+                cursorBrush = SfpPenBrush,
+                textStyle = valueTextStyle,
                 modifier = Modifier
                     .fillMaxWidth()
                     .onFocusChanged { if (it.isFocused) onTap() },
                 decorationBox = { inner ->
                     Box(
                         modifier = Modifier.fillMaxWidth(),
-                        contentAlignment = if (textAlign == TextAlign.Center) Alignment.Center else if (textAlign == TextAlign.End) Alignment.CenterEnd else Alignment.CenterStart
+                        contentAlignment = boxAlignment
                     ) {
                         if (value.isEmpty() && placeholder.isNotEmpty()) {
                             Text(
                                 text = placeholder,
-                                style = TextStyle(
-                                    fontSize = fontSizeSp.sp,
-                                    color = SfpLabelInk.copy(alpha = 0.55f),
-                                    textAlign = textAlign
-                                ),
+                                style = placeholderTextStyle,
                                 maxLines = 1
                             )
                         }
@@ -1946,11 +1954,11 @@ private fun Modifier.drawDottedBaseline(): Modifier {
     return this.drawBehind {
         val y = size.height - 1.dp.toPx()
         drawLine(
-            color = SfpLabelInk.copy(alpha = 0.65f),
+            color = SfpDottedInk,
             start = Offset(0f, y),
             end = Offset(size.width, y),
             strokeWidth = 0.8.dp.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(3f, 3f), 0f)
+            pathEffect = SfpDottedPathEffect
         )
     }
 }

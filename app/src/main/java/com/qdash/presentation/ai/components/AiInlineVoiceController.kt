@@ -40,13 +40,28 @@ fun rememberInlineDictationState(
     onTranscribeAudio: (suspend (String) -> Result<String>)?,
     onTextUpdated: (String) -> Unit,
     onBeforeStart: () -> Unit = {}
+): InlineDictationState = rememberInlineDictationState(
+    currentTextProvider = { currentText },
+    preferCloudStt = preferCloudStt,
+    onTranscribeAudio = onTranscribeAudio,
+    onTextUpdated = onTextUpdated,
+    onBeforeStart = onBeforeStart
+)
+
+@Composable
+fun rememberInlineDictationState(
+    currentTextProvider: () -> String,
+    preferCloudStt: Boolean,
+    onTranscribeAudio: (suspend (String) -> Result<String>)?,
+    onTextUpdated: (String) -> Unit,
+    onBeforeStart: () -> Unit = {}
 ): InlineDictationState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val speechHelper = remember(context) { SpeechRecognizerHelper(context) }
     val audioRecorder = remember(context) { AiAudioRecorder(context) }
 
-    val latestText by rememberUpdatedState(currentText)
+    val latestTextProvider by rememberUpdatedState(currentTextProvider)
     val latestPreferCloud by rememberUpdatedState(preferCloudStt)
     val latestTranscribe by rememberUpdatedState(onTranscribeAudio)
     val latestOnTextUpdated by rememberUpdatedState(onTextUpdated)
@@ -99,7 +114,7 @@ fun rememberInlineDictationState(
                     transcriber(b64).fold(
                         onSuccess = { spoken ->
                             if (spoken.isNotBlank()) {
-                                latestOnTextUpdated(mergeText(latestText, spoken))
+                                latestOnTextUpdated(mergeText(latestTextProvider(), spoken))
                             } else {
                                 Toast.makeText(context, "لم يتم التقاط كلام واضح.", Toast.LENGTH_SHORT).show()
                             }
@@ -144,7 +159,7 @@ fun rememberInlineDictationState(
         if (useCloud) {
             startCloudDictation()
         } else {
-            val baseText = latestText
+            val baseText = latestTextProvider()
             usingCloudStt = false
             isDictating = true
             speechHelper.startListening(

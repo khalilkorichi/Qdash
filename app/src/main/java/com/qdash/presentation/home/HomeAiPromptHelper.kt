@@ -1,5 +1,6 @@
 package com.qdash.presentation.home
 
+import androidx.compose.runtime.Immutable
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.CategoryType
 import com.qdash.domain.model.ContextAwareSuggestion
@@ -9,6 +10,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+@Immutable
 internal data class ParsedHomeAiPayload(
     val suggestion: ContextAwareSuggestion?,
     val insights: List<String>

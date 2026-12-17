@@ -6,6 +6,8 @@ import androidx.lifecycle.viewModelScope
 import com.qdash.domain.model.*
 import com.qdash.domain.repository.*
 import com.qdash.domain.usecase.debt.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -27,11 +29,11 @@ data class DebtUiState(
     val error: String? = null
 ) {
     val strategyComparison: List<DebtStrategyResult> get() = strategyResults
-    val debtsOwedByMe: List<Debt> get() = debts.filter { it.direction == DebtDirection.OWED_BY_ME }
-    val debtsOwedToMe: List<Debt> get() = debts.filter { it.direction == DebtDirection.OWED_TO_ME }
-    val totalOwedByMe: Double get() = debtsOwedByMe.filter { !it.isClosed }.sumOf { it.remainingAmount }
-    val totalOwedToMe: Double get() = debtsOwedToMe.filter { !it.isClosed }.sumOf { it.remainingAmount }
-    val netPosition: Double get() = totalOwedToMe - totalOwedByMe
+    val debtsOwedByMe: List<Debt> = debts.filter { it.direction == DebtDirection.OWED_BY_ME }
+    val debtsOwedToMe: List<Debt> = debts.filter { it.direction == DebtDirection.OWED_TO_ME }
+    val totalOwedByMe: Double = debtsOwedByMe.sumOf { if (!it.isClosed) it.remainingAmount else 0.0 }
+    val totalOwedToMe: Double = debtsOwedToMe.sumOf { if (!it.isClosed) it.remainingAmount else 0.0 }
+    val netPosition: Double = totalOwedToMe - totalOwedByMe
 }
 
 class DebtViewModel(
@@ -102,7 +104,7 @@ class DebtViewModel(
                         insights = insights,
                         strategies = strategies
                     )
-                }.collect { snapshot ->
+                }.flowOn(Dispatchers.Default).collect { snapshot ->
                     _uiState.update { current ->
                         val myDebts = snapshot.debts.filter { it.direction == DebtDirection.OWED_BY_ME }
                         val orderedPlan = getDebtPlanUseCase(myDebts, current.selectedStrategy)
@@ -129,6 +131,8 @@ class DebtViewModel(
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, error = e.localizedMessage) }
             }

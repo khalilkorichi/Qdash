@@ -23,8 +23,9 @@ class MainActivity : ComponentActivity() {
     private val pendingDeepLinkRoute = MutableStateFlow<String?>(null)
     override fun attachBaseContext(newBase: Context) {
         val container = (newBase.applicationContext as? FinTrackApp)?.container
-        val prefs = container?.preferencesManager ?: com.qdash.core.preferences.PreferencesManager(newBase)
-        val locale = java.util.Locale.forLanguageTag(prefs.appLanguage.ifBlank { "ar" })
+        val lang = container?.preferencesManager?.appLanguage?.ifBlank { "ar" }
+            ?: com.qdash.core.preferences.PreferencesManager.readAppLanguage(newBase)
+        val locale = java.util.Locale.forLanguageTag(lang)
         java.util.Locale.setDefault(locale)
         val config = android.content.res.Configuration(newBase.resources.configuration)
         config.setLocale(locale)
@@ -117,7 +118,7 @@ class MainActivity : ComponentActivity() {
 
         // Silent Google Sign-In to refresh session if linked
         if (prefs.isGoogleLinked) {
-            lifecycleScope.launch {
+            lifecycleScope.launch(Dispatchers.IO) {
                 container.authRepository.silentSignIn(applicationContext).collect { result ->
                     if (result.isSuccess) {
                         // Optionally trigger a background upload to keep it synced

@@ -1,12 +1,19 @@
 package com.qdash.core.utils
 
-import androidx.compose.ui.text.input.VisualTransformation
-import androidx.compose.ui.text.input.TransformedText
-import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.input.OffsetMapping
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 
+/**
+ * Formats integer parts of numeric input with ASCII comma thousands separators
+ * without allocating [java.text.DecimalFormat] instances on each keystroke or
+ * cursor-mapping callback. Implements value equality so unremembered call sites
+ * remain stable during Jetpack Compose recomposition.
+ */
+@Immutable
 class ThousandsSeparatorTransformation : VisualTransformation {
-    private val usSymbols = java.text.DecimalFormatSymbols(java.util.Locale.US)
 
     override fun filter(text: AnnotatedString): TransformedText {
         val originalText = text.text
@@ -14,77 +21,103 @@ class ThousandsSeparatorTransformation : VisualTransformation {
             return TransformedText(text, OffsetMapping.Identity)
         }
 
-        val parts = originalText.split(".")
-        val integerPart = parts[0]
-        val decimalPart = if (parts.size > 1) parts[1] else null
+        val dotIndex = originalText.indexOf('.')
+        val integerPart = if (dotIndex >= 0) originalText.substring(0, dotIndex) else originalText
+        val decimalSuffix = if (dotIndex >= 0) {
+            val secondDot = originalText.indexOf('.', dotIndex + 1)
+            if (secondDot >= 0) originalText.substring(dotIndex, secondDot) else originalText.substring(dotIndex)
+        } else {
+            ""
+        }
 
-        val formattedInteger = try {
-            val longVal = integerPart.toLongOrNull()
-            if (longVal != null) {
-                java.text.DecimalFormat("#,###", usSymbols).format(longVal)
-            } else {
-                integerPart
-            }
-        } catch (e: Exception) {
+        val longVal = integerPart.toLongOrNull()
+        val formattedInteger = if (longVal != null) {
+            FormatterUtils.formatInteger(longVal)
+        } else {
             integerPart
         }
 
-        val transformedString = buildString {
-            append(formattedInteger)
-            if (decimalPart != null) {
-                append(".")
-                append(decimalPart)
-            } else if (originalText.endsWith(".")) {
-                append(".")
+        val transformedString = if (decimalSuffix.isEmpty()) {
+            formattedInteger
+        } else {
+            buildString(formattedInteger.length + decimalSuffix.length) {
+                append(formattedInteger)
+                append(decimalSuffix)
             }
         }
 
-        // Custom offset mapping to map cursor position correctly
-        val offsetMapping = object : OffsetMapping {
-            override fun originalToTransformed(offset: Int): Int {
-                if (offset <= 0) return 0
-                val realOffset = offset.coerceAtMost(originalText.length)
-                
-                val subOriginal = originalText.substring(0, realOffset)
-                val subOriginalParts = subOriginal.split(".")
-                val subIntPart = subOriginalParts[0]
-                val subDecPart = if (subOriginalParts.size > 1) subOriginalParts[1] else null
-                
-                val subFormattedInt = try {
-                    val longVal = subIntPart.toLongOrNull()
-                    if (longVal != null) {
-                        java.text.DecimalFormat("#,###", usSymbols).format(longVal)
-                    } else {
-                        subIntPart
-                    }
-                } catch (e: Exception) {
-                    subIntPart
-                }
-                
-                val subTransformed = buildString {
-                    append(subFormattedInt)
-                    if (subDecPart != null) {
-                        append(".")
-                        append(subDecPart)
-                    } else if (subOriginal.endsWith(".")) {
-                        append(".")
-                    }
-                }
-                return subTransformed.length
-            }
+        val origLen = originalText.length
+        val transLen = transformedString.length
+        val origToTrans = IntArray(origLen + 1)
+        val transToOrig = IntArray(transLen + 1)
 
-            override fun transformedToOriginal(offset: Int): Int {
-                if (offset <= 0) return 0
-                val realOffset = offset.coerceAtMost(transformedString.length)
-                
-                var nonCommaCount = 0
-                for (i in 0 until realOffset) {
-                    if (transformedString[i] != ',') {
-                        nonCommaCount++
-                    }
-                }
-                return nonCommaCount.coerceAtMost(originalText.length)
+        // Map integer region (handling possible leading zeros stripped by Long parsing).
+        val leadingZeros = if (longVal != null) {
+            val signOffset = if (integerPart.startsWith('-') || integerPart.startsWith('+')) 1 else 0
+            var zeros = 0
+            while (signOffset + zeros < integerPart.length - 1 && integerPart[signOffset + zeros] == '0') {
+                zeros++
             }
+            zeros
+        } else {
+            0
+        }
+
+        var oIdx = 0
+        var tIdx = 0
+        val intLen = integerPart.length
+        val fmtIntLen = formattedInteger.length
+        if (longVal != null && integerPart.startsWith('-') && tIdx < fmtIntLen && formattedInteger[tIdx] == '-') {
+            origToTrans[0] = 0
+            transToOrig[0] = 0
+            oIdx = 1
+            tIdx = 1
+        }
+        repeat(leadingZeros) {
+            if (oIdx < intLen) {
+                origToTrans[oIdx] = tIdx
+                oIdx++
+            }
+        }
+        while (oIdx < intLen && tIdx < fmtIntLen) {
+            if (formattedInteger[tIdx] == ',') {
+                transToOrig[tIdx] = oIdx
+                tIdx++
+            } else {
+                origToTrans[oIdx] = tIdx
+                transToOrig[tIdx] = oIdx
+                oIdx++
+                tIdx++
+            }
+        }
+        while (oIdx < intLen) {
+            origToTrans[oIdx] = tIdx
+            oIdx++
+        }
+        while (tIdx < fmtIntLen) {
+            transToOrig[tIdx] = intLen
+            tIdx++
+        }
+
+        // Map decimal suffix 1:1.
+        for (i in decimalSuffix.indices) {
+            val oi = intLen + i
+            val ti = fmtIntLen + i
+            if (oi < origLen) origToTrans[oi] = ti
+            if (ti < transLen) transToOrig[ti] = oi.coerceAtMost(origLen)
+        }
+        for (i in (intLen + decimalSuffix.length) until origLen) {
+            origToTrans[i] = transLen
+        }
+        origToTrans[origLen] = transLen
+        transToOrig[transLen] = (intLen + decimalSuffix.length).coerceAtMost(origLen)
+
+        val offsetMapping = object : OffsetMapping {
+            override fun originalToTransformed(offset: Int): Int =
+                origToTrans[offset.coerceIn(0, origLen)]
+
+            override fun transformedToOriginal(offset: Int): Int =
+                transToOrig[offset.coerceIn(0, transLen)]
         }
 
         return TransformedText(
@@ -92,4 +125,8 @@ class ThousandsSeparatorTransformation : VisualTransformation {
             offsetMapping = offsetMapping
         )
     }
+
+    override fun equals(other: Any?): Boolean = other is ThousandsSeparatorTransformation
+
+    override fun hashCode(): Int = javaClass.hashCode()
 }

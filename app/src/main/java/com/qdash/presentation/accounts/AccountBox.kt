@@ -523,7 +523,7 @@ fun DraggableAccountItem(
     dragHandleModifier: Modifier,
     modifier: Modifier = Modifier
 ) {
-    val dragScale by animateFloatAsState(
+    val dragScaleState = animateFloatAsState(
         targetValue = if (isDragging) 1.03f else 1.0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioLowBouncy,
@@ -531,7 +531,7 @@ fun DraggableAccountItem(
         ),
         label = "dragScale"
     )
-    val dragAlpha by animateFloatAsState(
+    val dragAlphaState = animateFloatAsState(
         targetValue = if (isSomethingDragging && !isDragging) 0.65f else 1.0f,
         animationSpec = spring(stiffness = Spring.StiffnessMedium),
         label = "dragAlpha"
@@ -570,8 +570,12 @@ fun DraggableAccountItem(
             onCardClick = onCardClick,
             dragHandleModifier = dragHandleModifier,
             modifier = Modifier
-                .scale(dragScale)
-                .graphicsLayer { alpha = dragAlpha }
+                .graphicsLayer {
+                    val s = dragScaleState.value
+                    scaleX = s
+                    scaleY = s
+                    alpha = dragAlphaState.value
+                }
                 .offset { IntOffset(0, dragOffsetY.roundToInt()) }
         )
     }

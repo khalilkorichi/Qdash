@@ -54,7 +54,7 @@ fun AutofillProfileBottomSheet(
                         .fillMaxWidth()
                         .weight(1f, fill = false)
                 ) {
-                    items(profiles) { profile ->
+                    items(profiles, key = { it.id }) { profile ->
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

@@ -4,11 +4,12 @@ import androidx.compose.runtime.Immutable
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.*
 import com.qdash.domain.repository.*
 import com.qdash.domain.usecase.categorization.GetCategorySuggestionUseCase
 import com.qdash.domain.usecase.categorization.LearnCategoryMappingUseCase
-
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import androidx.room.withTransaction
@@ -60,8 +61,8 @@ data class TransactionsUiState(
     val dailyAggregates: List<DailyFinancialAggregate> = emptyList(),
     val selectedCalendarDate: Long? = null,
     val selectedMetricMode: String = "COUNT", // "COUNT", "EXPENSE", "INCOME", "SCORE"
-    val visibleMonth: Int = java.util.Calendar.getInstance().get(java.util.Calendar.MONTH),
-    val visibleYear: Int = java.util.Calendar.getInstance().get(java.util.Calendar.YEAR)
+    val visibleMonth: Int = FormatterUtils.currentYearMonth().second,
+    val visibleYear: Int = FormatterUtils.currentYearMonth().first
 )
 
 private data class FilterState(
@@ -83,6 +84,19 @@ private data class CalendarState(
     val metricMode: String
 )
 
+private data class CombinedTransactionsData(
+    val transactions: List<Transaction>,
+    val filteredTransactions: List<Transaction>,
+    val categories: List<Category>,
+    val accounts: List<Account>,
+    val dailyAggregates: List<DailyFinancialAggregate>,
+    val budgetGoals: List<BudgetGoal>,
+    val calendarState: CalendarState,
+    val filters: FilterState,
+    val isAmountWordsEnabled: Boolean,
+    val smartCategorySortEnabled: Boolean
+)
+
 class TransactionsViewModel(
     internal val transactionRepository: TransactionRepository,
     internal val accountRepository: AccountRepository,
@@ -98,10 +112,14 @@ class TransactionsViewModel(
 
     private val filterTransactionsUseCase = FilterTransactionsUseCase()
 
+    private val initialYearMonth = FormatterUtils.currentYearMonth()
+
     internal val _uiState = MutableStateFlow(
         TransactionsUiState(
             isAmountWordsEnabled = runCatching { preferencesManager.amountWordsEnabled }.getOrDefault(true),
-            smartCategorySortEnabled = runCatching { preferencesManager.smartCategorySortEnabled }.getOrDefault(false)
+            smartCategorySortEnabled = runCatching { preferencesManager.smartCategorySortEnabled }.getOrDefault(false),
+            visibleMonth = initialYearMonth.second,
+            visibleYear = initialYearMonth.first
         )
     )
     val uiState: StateFlow<TransactionsUiState> = _uiState.asStateFlow()
@@ -109,16 +127,21 @@ class TransactionsViewModel(
     internal val _bulkEditEvent = MutableSharedFlow<BulkEditEvent>()
     val bulkEditEvent: SharedFlow<BulkEditEvent> = _bulkEditEvent.asSharedFlow()
 
-
-    val selectedTotal: StateFlow<Double> = uiState.map { state ->
-        state.transactions.filter { it.id in state.selectedTransactionIds }.sumOf { it.amount }
-    }.stateIn(viewModelScope, SharingStarted.Eagerly, 0.0)
+    val selectedTotal: StateFlow<Double> = uiState
+        .map { state ->
+            val selectedIds = state.selectedTransactionIds
+            if (selectedIds.isEmpty()) 0.0
+            else state.transactions.sumOf { if (it.id in selectedIds) it.amount else 0.0 }
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), 0.0)
 
     fun consumeSaveCompleted() {
         _uiState.update { it.copy(saveCompleted = false) }
     }
 
     private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
     private val _selectedType = MutableStateFlow<TransactionType?>(null)
     private val _selectedCategoryId = MutableStateFlow<Long?>(null)
     private val _selectedAccountId = MutableStateFlow<Long?>(null)
@@ -131,33 +154,15 @@ class TransactionsViewModel(
     // Calendar state flows
     private val _selectedCalendarDate = MutableStateFlow<Long?>(null)
     private val _selectedMetricMode = MutableStateFlow("COUNT")
-    private val _visibleMonth = MutableStateFlow(java.util.Calendar.getInstance().get(java.util.Calendar.MONTH))
-    private val _visibleYear = MutableStateFlow(java.util.Calendar.getInstance().get(java.util.Calendar.YEAR))
+    private val _visibleMonth = MutableStateFlow(initialYearMonth.second)
+    private val _visibleYear = MutableStateFlow(initialYearMonth.first)
 
     init {
         preloadFormEssentials()
         loadTransactions()
     }
 
-    private fun getMonthRange(year: Int, month: Int): Pair<Long, Long> {
-        val calendar = java.util.Calendar.getInstance().apply {
-            set(java.util.Calendar.YEAR, year)
-            set(java.util.Calendar.MONTH, month)
-            set(java.util.Calendar.DAY_OF_MONTH, 1)
-            set(java.util.Calendar.HOUR_OF_DAY, 0)
-            set(java.util.Calendar.MINUTE, 0)
-            set(java.util.Calendar.SECOND, 0)
-            set(java.util.Calendar.MILLISECOND, 0)
-        }
-        val start = calendar.timeInMillis
-        calendar.set(java.util.Calendar.DAY_OF_MONTH, calendar.getActualMaximum(java.util.Calendar.DAY_OF_MONTH))
-        calendar.set(java.util.Calendar.HOUR_OF_DAY, 23)
-        calendar.set(java.util.Calendar.MINUTE, 59)
-        calendar.set(java.util.Calendar.SECOND, 59)
-        calendar.set(java.util.Calendar.MILLISECOND, 999)
-        val end = calendar.timeInMillis
-        return Pair(start, end)
-    }
+    private fun getMonthRange(year: Int, month: Int): Pair<Long, Long> = FormatterUtils.monthBounds(year, month)
 
     @OptIn(kotlinx.coroutines.FlowPreview::class, kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private fun loadTransactions() {
@@ -165,7 +170,7 @@ class TransactionsViewModel(
         viewModelScope.launch {
             try {
                 val baseFilterFlow = combine(
-                    _searchQuery.debounce(300L).onStart { emit("") },
+                    _searchQuery.debounce(300L).onStart { emit(_searchQuery.value) }.distinctUntilChanged(),
                     _selectedType,
                     _selectedCategoryId,
                     _selectedAccountId
@@ -260,52 +265,47 @@ class TransactionsViewModel(
                         )
                     )
                     
-                    _uiState.value.copy(
+                    CombinedTransactionsData(
                         transactions = txs,
                         filteredTransactions = filtered,
                         categories = cats,
                         accounts = accs,
                         dailyAggregates = aggregates,
                         budgetGoals = budgets,
-                        visibleMonth = calendarState.visibleMonth,
-                        visibleYear = calendarState.visibleYear,
-                        selectedCalendarDate = calendarState.selectedDate,
-                        selectedMetricMode = calendarState.metricMode,
-                        filterLargeOnly = filters.filterLargeOnly,
-                        filterBaridiMobOnly = filters.filterBaridiMobOnly,
-                        filterMinAmount = filters.filterMinAmount,
-                        filterStartDate = filters.filterStartDate,
-                        filterEndDate = filters.filterEndDate,
+                        calendarState = calendarState,
+                        filters = filters,
                         isAmountWordsEnabled = preferencesManager.amountWordsEnabled,
-                        smartCategorySortEnabled = preferencesManager.smartCategorySortEnabled,
-                        isLoading = false
+                        smartCategorySortEnabled = preferencesManager.smartCategorySortEnabled
                     )
                 }
                 .flowOn(kotlinx.coroutines.Dispatchers.Default)
-                .collect { updatedState ->
-                    _uiState.update { 
+                .collect { data ->
+                    _uiState.update {
                         it.copy(
-                            transactions = updatedState.transactions,
-                            filteredTransactions = updatedState.filteredTransactions,
-                            categories = updatedState.categories,
-                            accounts = updatedState.accounts,
-                            dailyAggregates = updatedState.dailyAggregates,
-                            budgetGoals = updatedState.budgetGoals,
-                            visibleMonth = updatedState.visibleMonth,
-                            visibleYear = updatedState.visibleYear,
-                            selectedCalendarDate = updatedState.selectedCalendarDate,
-                            selectedMetricMode = updatedState.selectedMetricMode,
-                            filterLargeOnly = updatedState.filterLargeOnly,
-                            filterBaridiMobOnly = updatedState.filterBaridiMobOnly,
-                            filterMinAmount = updatedState.filterMinAmount,
-                            filterStartDate = updatedState.filterStartDate,
-                            filterEndDate = updatedState.filterEndDate,
-                            isAmountWordsEnabled = updatedState.isAmountWordsEnabled,
-                            smartCategorySortEnabled = updatedState.smartCategorySortEnabled,
+                            transactions = data.transactions,
+                            filteredTransactions = data.filteredTransactions,
+                            categories = data.categories,
+                            accounts = data.accounts,
+                            dailyAggregates = data.dailyAggregates,
+                            budgetGoals = data.budgetGoals,
+                            searchQuery = data.filters.query,
+                            visibleMonth = data.calendarState.visibleMonth,
+                            visibleYear = data.calendarState.visibleYear,
+                            selectedCalendarDate = data.calendarState.selectedDate,
+                            selectedMetricMode = data.calendarState.metricMode,
+                            filterLargeOnly = data.filters.filterLargeOnly,
+                            filterBaridiMobOnly = data.filters.filterBaridiMobOnly,
+                            filterMinAmount = data.filters.filterMinAmount,
+                            filterStartDate = data.filters.filterStartDate,
+                            filterEndDate = data.filters.filterEndDate,
+                            isAmountWordsEnabled = data.isAmountWordsEnabled,
+                            smartCategorySortEnabled = data.smartCategorySortEnabled,
                             isLoading = false
                         )
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isLoading = false, error = e.localizedMessage) }
             }
@@ -348,8 +348,9 @@ class TransactionsViewModel(
                     it.id == suggestion.suggestedCategoryId && (transactionType == null || it.type.name == transactionType.name)
                 }
                 _uiState.update { it.copy(currentSuggestion = suggestion, suggestedCategory = matched, isSuggestingCategory = false) }
-            } catch (_: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 _uiState.update { it.copy(isSuggestingCategory = false) }
+                throw e
             } catch (e: Exception) {
                 _uiState.update { it.copy(isSuggestingCategory = false) }
             }
@@ -375,7 +376,6 @@ class TransactionsViewModel(
     }
 
     fun onSearchQueryChanged(query: String) {
-        _uiState.update { it.copy(searchQuery = query) }
         _searchQuery.value = query
     }
 

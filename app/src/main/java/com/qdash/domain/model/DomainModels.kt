@@ -1,5 +1,6 @@
 package com.qdash.domain.model
 
+import androidx.compose.runtime.Immutable
 import com.qdash.data.local.entities.*
 import com.qdash.domain.model.common.*
 
@@ -56,6 +57,7 @@ enum class AccountType {
     BANK, CCP, BARIDIMOB, CASH, SAVINGS, WALLET, OTHER
 }
 
+@Immutable
 data class Category(
     override val /* contract */ id: Long = 0,
     override val /* contract */ name: String,
@@ -341,6 +343,7 @@ data class AffectedObligation(
     val isAutoShiftable: Boolean
 ) : Identifiable, Nameable, AmountHolder, TypeHolder<String>
 
+@Immutable
 data class SalaryDelayImpact(
     val newDate: Long,
     val affectedCount: Int,
@@ -350,6 +353,7 @@ data class SalaryDelayImpact(
     val severity: DelaySeverity
 )
 
+@Immutable
 data class SalaryManagementOverview(
     val salary: IncomeSource?,
     val delays: List<SalaryDelay>,
@@ -376,6 +380,7 @@ data class SalaryDistribution(
     override val /* contract */ updatedAt: Long = System.currentTimeMillis()
 ) : Identifiable, Timestamped, Updatable
 
+@Immutable
 data class SalaryEnvelope(
     override val /* contract */ id: Long = 0,
     val distributionId: Long,

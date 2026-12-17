@@ -200,7 +200,7 @@ fun AddSavingsGoalDialog(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    items(colorPalette) { hex ->
+                    items(colorPalette, key = { it }) { hex ->
                         val color = safeParseColor(hex, IncomeGreen)
                         val isSelected = goalColor.equals(hex, ignoreCase = true)
                         Box(
@@ -419,7 +419,7 @@ fun EditSavingsGoalDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    items(colorPalette) { hex ->
+                    items(colorPalette, key = { it }) { hex ->
                         val color = safeParseColor(hex, IncomeGreen)
                         val isSelected = goalColor.equals(hex, ignoreCase = true)
                         Box(

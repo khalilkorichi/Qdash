@@ -75,11 +75,28 @@ fun TransactionItem(
 
     val textColor = accentColor
 
-    val catColor = com.qdash.presentation.components.safeParseColor(category?.color, accentColor)
+    val catColor = remember(category?.color, accentColor) {
+        com.qdash.presentation.components.safeParseColor(category?.color, accentColor)
+    }
+    val iconBrush = remember(catColor) {
+        Brush.linearGradient(
+            listOf(catColor.copy(alpha = 0.25f), catColor.copy(alpha = 0.1f))
+        )
+    }
     val iconKey = category?.icon ?: if (isTransfer) "sync_alt" else "receipt"
-    val amountText = FormatterUtils.formatCurrency(transaction.amount, amountPrefix)
+    val amountText = remember(
+        transaction.amount,
+        amountPrefix,
+        FormatterUtils.hideDecimals,
+        FormatterUtils.useWesternNumerals
+    ) {
+        FormatterUtils.formatCurrency(transaction.amount, amountPrefix)
+    }
 
     val primaryColor = MaterialTheme.colorScheme.primary
+    val selectedBorder = remember(isSelected, primaryColor) {
+        if (isSelected) BorderStroke(2.dp, primaryColor) else null
+    }
     val cardModifier = if (onLongClick != null) {
         modifier
             .combinedClickable(
@@ -97,7 +114,7 @@ fun TransactionItem(
         variant = CardVariant.INTERACTIVE,
         shape = ShapeTokens.Xl,
         backgroundColor = if (isSelected) primaryColor.copy(alpha = 0.08f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
-        borderStroke = if (isSelected) BorderStroke(2.dp, primaryColor) else null,
+        borderStroke = selectedBorder,
         onClick = if (onLongClick != null) null else onClick
     ) {
         Row(
@@ -127,11 +144,7 @@ fun TransactionItem(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(ShapeTokens.Md)
-                        .background(
-                            brush = Brush.linearGradient(
-                                listOf(catColor.copy(alpha = 0.25f), catColor.copy(alpha = 0.1f))
-                            )
-                        ),
+                        .background(brush = iconBrush),
                     contentAlignment = Alignment.Center
                 ) {
                     com.qdash.presentation.components.UnifiedCategoryIcon(
@@ -162,23 +175,37 @@ fun TransactionItem(
                                 .background(accentColor)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
-                        val subtitleText = buildString {
-                            if (isTransfer && toAccountName != null && currentViewedAccountId == null) {
-                                append("$accountName ← $toAccountName")
-                            } else {
-                                append(accountName)
-                            }
-                            category?.name?.let {
+                        val subtitleText = remember(
+                            isTransfer,
+                            accountName,
+                            toAccountName,
+                            currentViewedAccountId,
+                            category?.name,
+                            transaction.occurredAt,
+                            transaction.date,
+                            FormatterUtils.useWesternNumerals,
+                            FormatterUtils.useAlgerianMonths
+                        ) {
+                            buildString {
+                                if (isTransfer && toAccountName != null && currentViewedAccountId == null) {
+                                    append(accountName)
+                                    append(" ← ")
+                                    append(toAccountName)
+                                } else {
+                                    append(accountName)
+                                }
+                                category?.name?.let {
+                                    append(" • ")
+                                    append(it)
+                                }
                                 append(" • ")
-                                append(it)
+                                val dateText = if (transaction.occurredAt != null) {
+                                    FormatterUtils.formatDateTime(transaction.occurredAt)
+                                } else {
+                                    FormatterUtils.formatDate(transaction.date)
+                                }
+                                append(dateText)
                             }
-                            append(" • ")
-                            val dateText = if (transaction.occurredAt != null) {
-                                FormatterUtils.formatDateTime(transaction.occurredAt)
-                            } else {
-                                FormatterUtils.formatDate(transaction.date)
-                            }
-                            append(dateText)
                         }
                         Text(
                             text = subtitleText,

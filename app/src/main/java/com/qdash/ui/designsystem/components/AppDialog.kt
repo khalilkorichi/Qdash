@@ -26,6 +26,9 @@ import com.qdash.ui.theme.LocalAppearanceConfig
 import com.qdash.ui.theme.LocalIsDarkTheme
 import com.qdash.ui.theme.scaleShape
 
+private val DialogAlphaSpec = tween<Float>(durationMillis = 150, easing = LinearOutSlowInEasing)
+private val DialogTranslateSpec = tween<Float>(durationMillis = 150, easing = FastOutSlowInEasing)
+
 @Composable
 fun AppDialog(
     onDismissRequest: () -> Unit,
@@ -43,29 +46,34 @@ fun AppDialog(
             val transitionState = remember { MutableTransitionState(false).apply { targetState = true } }
             val transition = rememberTransition(transitionState, label = "dialog_entrance")
             
-            val alpha by transition.animateFloat(
-                transitionSpec = { tween(durationMillis = 150, easing = LinearOutSlowInEasing) },
+            val alphaState = transition.animateFloat(
+                transitionSpec = { DialogAlphaSpec },
                 label = "dialog_alpha"
             ) { state ->
                 if (state) 1f else 0f
             }
             
-            val translateY by transition.animateFloat(
-                transitionSpec = { tween(durationMillis = 150, easing = FastOutSlowInEasing) },
+            val translateYState = transition.animateFloat(
+                transitionSpec = { DialogTranslateSpec },
                 label = "dialog_translateY"
             ) { state ->
                 if (state) 0f else 20f
             }
 
+            val cornerStyle = LocalAppearanceConfig.current.cornerStyle
+            val dialogShape = remember(cornerStyle) { cornerStyle.scaleShape(ShapeTokens.Xl) }
+            val outlineColor = MaterialTheme.colorScheme.outline
+            val dialogBorder = remember(outlineColor) { BorderStroke(width = 1.dp, color = outlineColor) }
+
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(16.dp)
-                    .graphicsLayer(
-                        alpha = alpha,
-                        translationY = translateY
-                    ),
-                shape = LocalAppearanceConfig.current.cornerStyle.scaleShape(ShapeTokens.Xl),
+                    .graphicsLayer {
+                        alpha = alphaState.value
+                        translationY = translateYState.value
+                    },
+                shape = dialogShape,
                 colors = CardDefaults.cardColors(
                     containerColor = if (LocalIsDarkTheme.current) {
                         MaterialTheme.colorScheme.surfaceVariant
@@ -73,10 +81,7 @@ fun AppDialog(
                         MaterialTheme.colorScheme.surface
                     }
                 ),
-                border = BorderStroke(
-                    width = 1.dp,
-                    color = MaterialTheme.colorScheme.outline
-                )
+                border = dialogBorder
             ) {
                 Column(
                     modifier = Modifier
@@ -181,22 +186,30 @@ fun AppCustomDialog(
             val transitionState = remember { MutableTransitionState(false).apply { targetState = true } }
             val transition = rememberTransition(transitionState, label = "custom_dialog_entrance")
 
-            val alpha by transition.animateFloat(
-                transitionSpec = { tween(durationMillis = 150, easing = LinearOutSlowInEasing) },
+            val alphaState = transition.animateFloat(
+                transitionSpec = { DialogAlphaSpec },
                 label = "custom_dialog_alpha"
             ) { state -> if (state) 1f else 0f }
 
-            val translateY by transition.animateFloat(
-                transitionSpec = { tween(durationMillis = 150, easing = FastOutSlowInEasing) },
+            val translateYState = transition.animateFloat(
+                transitionSpec = { DialogTranslateSpec },
                 label = "custom_dialog_translateY"
             ) { state -> if (state) 0f else 20f }
+
+            val cornerStyle = LocalAppearanceConfig.current.cornerStyle
+            val dialogShape = remember(cornerStyle) { cornerStyle.scaleShape(ShapeTokens.Xl) }
+            val outlineColor = MaterialTheme.colorScheme.outline
+            val dialogBorder = remember(outlineColor) { BorderStroke(1.dp, outlineColor) }
 
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(12.dp)
-                    .graphicsLayer(alpha = alpha, translationY = translateY),
-                shape = LocalAppearanceConfig.current.cornerStyle.scaleShape(ShapeTokens.Xl),
+                    .graphicsLayer {
+                        alpha = alphaState.value
+                        translationY = translateYState.value
+                    },
+                shape = dialogShape,
                 colors = CardDefaults.cardColors(
                     containerColor = if (LocalIsDarkTheme.current) {
                         MaterialTheme.colorScheme.surfaceVariant
@@ -204,7 +217,7 @@ fun AppCustomDialog(
                         MaterialTheme.colorScheme.surface
                     }
                 ),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                border = dialogBorder
             ) {
                 Column(
                     modifier = Modifier

@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.qdash.core.ui.components.UnifiedScreenHeader
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.domain.model.CardAiContext
 import com.qdash.domain.model.CardAiContextType
 import com.qdash.domain.model.TransactionType
@@ -51,24 +52,52 @@ fun AnalyticsScreen(
     var longClickedCategory by remember { mutableStateOf<CategoryShare?>(null) }
     var activeAiChatContext by remember { mutableStateOf<CardAiContext?>(null) }
 
-    val currentPeriodRange = remember(uiState) { computePeriodRange(uiState) }
+    val currentPeriodRange = remember(
+        uiState.selectedPeriod,
+        uiState.selectedYear,
+        uiState.selectedMonth,
+        uiState.selectedWeekOffset,
+        uiState.selectedDayOffset,
+        uiState.hasSalarySource,
+        uiState.salaryDayOfMonth
+    ) { computePeriodRange(uiState) }
 
-    // Dashboard statistics (Tab 1)
-    val dashboardTransactions = remember(uiState.transactions, uiState.dashboardPeriod, uiState.dashboardMonth, uiState.dashboardYear) {
-        uiState.transactions.filter { tx ->
-            val cal = Calendar.getInstance().apply { timeInMillis = tx.date }
-            if (uiState.dashboardPeriod == "MONTHLY") {
-                cal.get(Calendar.MONTH) == uiState.dashboardMonth && cal.get(Calendar.YEAR) == uiState.dashboardYear
-            } else {
-                cal.get(Calendar.YEAR) == uiState.dashboardYear
+    val dashboardRange = remember(uiState.dashboardPeriod, uiState.dashboardMonth, uiState.dashboardYear) {
+        computeDashboardPeriodRange(
+            period = uiState.dashboardPeriod,
+            month = uiState.dashboardMonth,
+            year = uiState.dashboardYear
+        )
+    }
+    val compareRange = remember(uiState.compareMonthA, uiState.compareYearA, uiState.compareMonthB, uiState.compareYearB) {
+        computeComparisonPeriodRange(
+            monthA = uiState.compareMonthA,
+            yearA = uiState.compareYearA,
+            monthB = uiState.compareMonthB,
+            yearB = uiState.compareYearB
+        )
+    }
+
+    // Dashboard statistics (Tab 1 only — single pass without Calendar allocations)
+    val (dashIncome, dashExpenses) = remember(uiState.dashboardTab, uiState.transactions, dashboardRange) {
+        if (uiState.dashboardTab != 1) {
+            0.0 to 0.0
+        } else {
+            val start = dashboardRange.first
+            val end = dashboardRange.second
+            var inc = 0.0
+            var exp = 0.0
+            for (tx in uiState.transactions) {
+                if (tx.date in start..end) {
+                    when (tx.type) {
+                        TransactionType.INCOME -> inc += tx.amount
+                        TransactionType.EXPENSE -> exp += tx.amount
+                        else -> Unit
+                    }
+                }
             }
+            inc to exp
         }
-    }
-    val dashIncome = remember(dashboardTransactions) {
-        dashboardTransactions.filter { it.type == TransactionType.INCOME }.sumOf { it.amount }
-    }
-    val dashExpenses = remember(dashboardTransactions) {
-        dashboardTransactions.filter { it.type == TransactionType.EXPENSE }.sumOf { it.amount }
     }
 
     LaunchedEffect(uiState.spendingsByCategory) { selectedCategory = null }
@@ -167,7 +196,7 @@ fun AnalyticsScreen(
             ) {
 
                 // ── Header ──
-                item {
+                item(key = "analytics_header", contentType = "header") {
                     UnifiedScreenHeader(
                         title = "التقارير والتحليلات",
                         subtitle = "حلل سلوكك الإنفاقي وحقق أهدافك الادخارية الذكية",
@@ -208,7 +237,7 @@ fun AnalyticsScreen(
                 }
 
                 // ── Tabs Row ──
-                item {
+                item(key = "analytics_tabs", contentType = "tabs") {
                     AnalyticsTabsRow(
                         selectedTab = uiState.dashboardTab,
                         onTabSelected = { viewModel.setDashboardTab(it) }
@@ -218,7 +247,7 @@ fun AnalyticsScreen(
                 // ── Tab 0: Reports ──
                 if (uiState.dashboardTab == 0) {
 
-                    item {
+                    item(key = "analytics_date_nav", contentType = "date_nav") {
                         SmartDateNavigator(
                             uiState = uiState,
                             onPeriodChange = { viewModel.setPeriod(it) },
@@ -228,9 +257,9 @@ fun AnalyticsScreen(
                     }
 
                     if (uiState.isLoading) {
-                        item { DonutChartSkeleton() }
+                        item(key = "analytics_donut_skeleton", contentType = "skeleton") { DonutChartSkeleton() }
                     } else if (uiState.spendingsByCategory.isNotEmpty()) {
-                        item {
+                        item(key = "analytics_donut", contentType = "donut") {
                             InteractiveDonutCard(
                                 shares = uiState.spendingsByCategory,
                                 selectedCategory = selectedCategory,
@@ -248,7 +277,7 @@ fun AnalyticsScreen(
                     }
 
                     if (uiState.isLoading) {
-                        item {
+                        item(key = "analytics_summary_skeleton", contentType = "skeleton") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -258,7 +287,7 @@ fun AnalyticsScreen(
                             }
                         }
                     } else if (uiState.spendingsByCategory.isNotEmpty()) {
-                        item {
+                        item(key = "analytics_summary", contentType = "summary") {
                             AnalyticsSummaryCards(
                                 largestExpenseName = uiState.largestExpenseName,
                                 largestExpense = uiState.largestExpense,
@@ -269,9 +298,9 @@ fun AnalyticsScreen(
                     }
 
                     if (uiState.isLoading) {
-                        item { BarChartSkeleton(modifier = Modifier.padding(horizontal = 16.dp)) }
+                        item(key = "analytics_bar_skeleton", contentType = "skeleton") { BarChartSkeleton(modifier = Modifier.padding(horizontal = 16.dp)) }
                     } else if (uiState.spendingsByCategory.isNotEmpty()) {
-                        item {
+                        item(key = "analytics_cashflow", contentType = "cashflow") {
                             AnalyticsCashFlowChart(
                                 trendData = uiState.trendData,
                                 onHelpClick = {
@@ -282,7 +311,7 @@ fun AnalyticsScreen(
                     }
 
                     if (!uiState.isLoading && uiState.spendingsByCategory.isEmpty()) {
-                        item {
+                        item(key = "analytics_empty", contentType = "empty") {
                             if (uiState.isDatabaseEmpty) {
                                 AnalyticsEmptyState(
                                     onAddTransactionClick = { navController?.navigate(Screen.AddTransaction.createRoute("EXPENSE")) },
@@ -300,18 +329,7 @@ fun AnalyticsScreen(
 
                 // ── Tab 1: Comparison ──
                 } else if (uiState.dashboardTab == 1) {
-                    val dashboardRange = computeDashboardPeriodRange(
-                        period = uiState.dashboardPeriod,
-                        month = uiState.dashboardMonth,
-                        year = uiState.dashboardYear
-                    )
-                    val compareRange = computeComparisonPeriodRange(
-                        monthA = uiState.compareMonthA,
-                        yearA = uiState.compareYearA,
-                        monthB = uiState.compareMonthB,
-                        yearB = uiState.compareYearB
-                    )
-                    item {
+                    item(key = "analytics_tab_comparison", contentType = "comparison") {
                         AnalyticsComparisonTabContent(
                             uiState = uiState,
                             dashIncome = dashIncome,
@@ -334,7 +352,7 @@ fun AnalyticsScreen(
 
                 // ── Tab 2: Analytics Insights ──
                 } else if (uiState.dashboardTab == 2) {
-                    item {
+                    item(key = "analytics_tab_insights", contentType = "insights") {
                         AnalyticsInsightsTabContent(
                             uiState = uiState,
                             periodStart = currentPeriodRange.first,
@@ -348,7 +366,7 @@ fun AnalyticsScreen(
 
                 // ── Tab 3: Savings ──
                 } else if (uiState.dashboardTab == 3) {
-                    item {
+                    item(key = "analytics_tab_savings", contentType = "savings") {
                         AnalyticsSavingsTabContent(
                             uiState = uiState,
                             onManageSavingsClick = { navController?.navigate(Screen.Savings.route) }
@@ -437,18 +455,7 @@ private fun computePeriodRange(uiState: AnalyticsUiState): Pair<Long, Long> {
 }
 
 private fun computeDashboardPeriodRange(period: String, month: Int, year: Int): Pair<Long, Long> {
-    val start = Calendar.getInstance().apply {
-        set(Calendar.YEAR, year)
-        set(Calendar.MONTH, if (period == "MONTHLY") month else Calendar.JANUARY)
-        set(Calendar.DAY_OF_MONTH, 1)
-        set(Calendar.HOUR_OF_DAY, 0); set(Calendar.MINUTE, 0); set(Calendar.SECOND, 0); set(Calendar.MILLISECOND, 0)
-    }
-    val end = (start.clone() as Calendar).apply {
-        if (period != "MONTHLY") set(Calendar.MONTH, Calendar.DECEMBER)
-        set(Calendar.DAY_OF_MONTH, getActualMaximum(Calendar.DAY_OF_MONTH))
-        set(Calendar.HOUR_OF_DAY, 23); set(Calendar.MINUTE, 59); set(Calendar.SECOND, 59); set(Calendar.MILLISECOND, 999)
-    }
-    return Pair(start.timeInMillis, end.timeInMillis)
+    return if (period == "MONTHLY") FormatterUtils.monthBounds(year, month) else FormatterUtils.yearBounds(year)
 }
 
 private fun computeComparisonPeriodRange(monthA: Int, yearA: Int, monthB: Int, yearB: Int): Pair<Long, Long> {

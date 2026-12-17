@@ -189,12 +189,12 @@ fun Sfp01ExpandablePreview(
                     isFrenchWords = isFrenchWords,
                     onToggleWordsLanguage = onToggleWordsLanguage,
                     isPreviewReadOnly = isPreviewReadOnly,
-                    modifier = Modifier.graphicsLayer(
-                        scaleX = zoomScale,
-                        scaleY = zoomScale,
-                        translationX = panOffset.x,
+                    modifier = Modifier.graphicsLayer {
+                        scaleX = zoomScale
+                        scaleY = zoomScale
+                        translationX = panOffset.x
                         translationY = panOffset.y
-                    )
+                    }
                 )
             }
 

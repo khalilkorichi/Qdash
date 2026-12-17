@@ -55,6 +55,159 @@ private val settingsTabs = listOf(
     SettingsTab("متقدمة", Icons.Default.Tune)
 )
 
+private val SettingsTabPillShape = RoundedCornerShape(12.dp)
+private val SettingsTabColorSpec = spring<Color>(stiffness = Spring.StiffnessMediumLow)
+
+@Composable
+private fun SettingsTabBar(
+    currentPage: Int,
+    primary: Color,
+    onTabClick: (Int) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = Color.Transparent,
+        shadowElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            settingsTabs.forEachIndexed { index, tab ->
+                SettingsTabPill(
+                    tab = tab,
+                    isSelected = currentPage == index,
+                    primary = primary,
+                    onClick = { onTabClick(index) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsTabPill(
+    tab: SettingsTab,
+    isSelected: Boolean,
+    primary: Color,
+    onClick: () -> Unit
+) {
+    val bgColor by animateColorAsState(
+        targetValue = if (isSelected) primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
+        animationSpec = SettingsTabColorSpec,
+        label = "tabBg"
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (isSelected) primary else MaterialTheme.colorScheme.onSurfaceVariant,
+        animationSpec = SettingsTabColorSpec,
+        label = "tabContent"
+    )
+    val borderColor by animateColorAsState(
+        targetValue = if (isSelected) primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        animationSpec = SettingsTabColorSpec,
+        label = "tabBorder"
+    )
+
+    Box(
+        modifier = Modifier
+            .clip(SettingsTabPillShape)
+            .background(bgColor)
+            .border(
+                width = 1.dp,
+                color = borderColor,
+                shape = SettingsTabPillShape
+            )
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = tab.icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = tab.label,
+                color = contentColor,
+                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                fontSize = 13.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppPinLockDialog(
+    isAppLockEnabled: Boolean,
+    primary: Color,
+    onDismiss: () -> Unit,
+    onConfirmPin: (String) -> Unit,
+    onClearPin: () -> Unit
+) {
+    var pinInput by remember { mutableStateOf("") }
+    val passwordTransformation = remember { androidx.compose.ui.text.input.PasswordVisualTransformation() }
+    val pinKeyboardOptions = remember {
+        androidx.compose.foundation.text.KeyboardOptions(
+            keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
+        )
+    }
+
+    AppCustomDialog(
+        onDismissRequest = onDismiss,
+        title = if (isAppLockEnabled) "إدارة الرمز السري (PIN)" else "تفعيل قفل التطبيق",
+        subtitle = "أدخل رمزاً سرياً مكوّناً من 4 أرقام لحماية بياناتك المالية عند فتح التطبيق",
+        icon = {
+            Icon(
+                imageVector = Icons.Default.Lock,
+                contentDescription = "قفل التطبيق",
+                tint = primary
+            )
+        },
+        confirmButtonText = if (isAppLockEnabled) "تحديث الرمز" else "حفظ وتفعيل",
+        confirmEnabled = pinInput.length == 4,
+        onConfirm = { onConfirmPin(pinInput) },
+        dismissButtonText = "إلغاء"
+    ) {
+        OutlinedTextField(
+            value = pinInput,
+            onValueChange = { raw ->
+                pinInput = raw.filter { it.isDigit() }.take(4)
+            },
+            label = { Text("الرمز السري (4 أرقام)") },
+            singleLine = true,
+            visualTransformation = passwordTransformation,
+            keyboardOptions = pinKeyboardOptions,
+            modifier = Modifier.fillMaxWidth()
+        )
+        if (isAppLockEnabled) {
+            Spacer(modifier = Modifier.height(10.dp))
+            TextButton(
+                onClick = onClearPin,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "إيقاف قفل التطبيق بالرمز السري",
+                    color = ExpenseRed,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
@@ -78,7 +231,6 @@ fun SettingsScreen(
 
     val userProfile by viewModel.userProfile.collectAsStateWithLifecycle()
     var showBirthdateDialog by remember { mutableStateOf(false) }
-    var birthdateInput by remember { mutableStateOf("") }
 
     val googleSignInLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -111,7 +263,6 @@ fun SettingsScreen(
     var showConfirmRestoreDialog by remember { mutableStateOf(false) }
     var showDashboardCustomizationDialog by remember { mutableStateOf(false) }
     var showAppPinDialog by remember { mutableStateOf(false) }
-    var pinInput by remember { mutableStateOf("") }
 
     val pagerState = rememberPagerState(initialPage = 0) { settingsTabs.size }
 
@@ -130,84 +281,19 @@ fun SettingsScreen(
         // ── Top Bar ──────────────────────────────────────────────────────────
         FinTrackTopBar(title = "الإعدادات")
 
-        // ── Premium Pill Tab Bar (sticky) ────────────────────────────────────
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            color = Color.Transparent,
-            shadowElevation = 0.dp
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState())
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                settingsTabs.forEachIndexed { index, tab ->
-                    val isSelected = pagerState.currentPage == index
-
-                    val bgColor by animateColorAsState(
-                        targetValue = if (isSelected) Primary.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surface.copy(alpha = 0.6f),
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "tabBg"
-                    )
-                    val contentColor by animateColorAsState(
-                        targetValue = if (isSelected) Primary else MaterialTheme.colorScheme.onSurfaceVariant,
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "tabContent"
-                    )
-                    val borderColor by animateColorAsState(
-                        targetValue = if (isSelected) Primary.copy(alpha = 0.2f) else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                        animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
-                        label = "tabBorder"
-                    )
-
-                    val pillShape = RoundedCornerShape(12.dp)
-
-                    Box(
-                        modifier = Modifier
-                            .clip(pillShape)
-                            .background(bgColor)
-                            .border(
-                                width = 1.dp,
-                                color = borderColor,
-                                shape = pillShape
-                            )
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) {
-                                scope.launch { pagerState.animateScrollToPage(index) }
-                            }
-                            .padding(horizontal = 14.dp, vertical = 8.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = tab.icon,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Text(
-                                text = tab.label,
-                                color = contentColor,
-                                fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                fontSize = 13.sp,
-                                maxLines = 1
-                            )
-                        }
-                    }
-                }
+        // ── Premium Pill Tab Bar (sticky, isolated per-pill color animation) ─
+        SettingsTabBar(
+            currentPage = pagerState.currentPage,
+            primary = Primary,
+            onTabClick = { index ->
+                scope.launch { pagerState.animateScrollToPage(index) }
             }
-        }
+        )
 
         // ── Pager ──────────────────────────────────────────────────────────
         HorizontalPager(
             state = pagerState,
+            key = { it },
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
@@ -229,7 +315,6 @@ fun SettingsScreen(
                     onToggleScreenPrivacy = { viewModel.toggleScreenPrivacy(it) },
                     onToggleBiometricUnlock = { viewModel.toggleBiometricUnlock(it) },
                     onAppPinClick = {
-                        pinInput = ""
                         showAppPinDialog = true
                     },
                     onNavigateToBudgetGoals = onNavigateToBudgetGoals,
@@ -379,10 +464,9 @@ fun SettingsScreen(
     // ─── Birthdate Dialog ─────────────────────────────────────────────────────
     if (showBirthdateDialog) {
         BirthdateDialog(
-            initialBirthdate = birthdateInput,
+            initialBirthdate = "",
             onDismiss = { showBirthdateDialog = false },
             onConfirm = { date ->
-                birthdateInput = date
                 viewModel.saveBirthDate(date)
                 showBirthdateDialog = false
                 Toast.makeText(context, "تم حفظ تاريخ الميلاد بنجاح!", Toast.LENGTH_SHORT).show()
@@ -392,56 +476,20 @@ fun SettingsScreen(
 
     // ─── App PIN Lock Dialog ──────────────────────────────────────────────────
     if (showAppPinDialog) {
-        AppCustomDialog(
-            onDismissRequest = { showAppPinDialog = false },
-            title = if (uiState.isAppLockEnabled) "إدارة الرمز السري (PIN)" else "تفعيل قفل التطبيق",
-            subtitle = "أدخل رمزاً سرياً مكوّناً من 4 أرقام لحماية بياناتك المالية عند فتح التطبيق",
-            icon = {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "قفل التطبيق",
-                    tint = Primary
-                )
-            },
-            confirmButtonText = if (uiState.isAppLockEnabled) "تحديث الرمز" else "حفظ وتفعيل",
-            confirmEnabled = pinInput.length == 4,
-            onConfirm = {
-                viewModel.setAppPin(pinInput)
+        AppPinLockDialog(
+            isAppLockEnabled = uiState.isAppLockEnabled,
+            primary = Primary,
+            onDismiss = { showAppPinDialog = false },
+            onConfirmPin = { pin ->
+                viewModel.setAppPin(pin)
                 showAppPinDialog = false
                 Toast.makeText(context, "تم تفعيل قفل التطبيق بالرمز السري بنجاح", Toast.LENGTH_SHORT).show()
             },
-            dismissButtonText = "إلغاء"
-        ) {
-            OutlinedTextField(
-                value = pinInput,
-                onValueChange = { raw ->
-                    pinInput = raw.filter { it.isDigit() }.take(4)
-                },
-                label = { Text("الرمز السري (4 أرقام)") },
-                singleLine = true,
-                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.NumberPassword
-                ),
-                modifier = Modifier.fillMaxWidth()
-            )
-            if (uiState.isAppLockEnabled) {
-                Spacer(modifier = Modifier.height(10.dp))
-                TextButton(
-                    onClick = {
-                        viewModel.clearAppPin()
-                        showAppPinDialog = false
-                        Toast.makeText(context, "تم إيقاف قفل التطبيق", Toast.LENGTH_SHORT).show()
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = "إيقاف قفل التطبيق بالرمز السري",
-                        color = ExpenseRed,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+            onClearPin = {
+                viewModel.clearAppPin()
+                showAppPinDialog = false
+                Toast.makeText(context, "تم إيقاف قفل التطبيق", Toast.LENGTH_SHORT).show()
             }
-        }
+        )
     }
 }

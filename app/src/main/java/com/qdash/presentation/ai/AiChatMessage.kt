@@ -1,5 +1,6 @@
 package com.qdash.presentation.ai
 
+import androidx.compose.runtime.Immutable
 import com.qdash.domain.model.Transaction
 import com.qdash.domain.model.TransactionType
 import com.qdash.domain.model.RecentActivitySummary
@@ -26,6 +27,7 @@ data class AccountBalanceItem(
  * A snapshot of the user's full wallet (portfolio) used to render
  * WalletAccountsBalanceCard inside AI chat messages.
  */
+@Immutable
 data class WalletSnapshot(
     val totalBalance: Double,
     val currency: String,
@@ -41,6 +43,7 @@ enum class DraftField {
     LOW_BALANCE_LIMIT
 }
 
+@Immutable
 data class AiChatMessage(
     val id: String = UUID.randomUUID().toString(),
     val text: String,

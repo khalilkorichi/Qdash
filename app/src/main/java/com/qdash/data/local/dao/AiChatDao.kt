@@ -24,13 +24,18 @@ interface AiChatDao {
 
     @Query(
         """
-        SELECT sessionTitle,
-               message AS lastMessage,
-               timestamp AS lastTimestamp,
-               (SELECT COUNT(*) FROM ai_chat_messages c WHERE c.sessionTitle = m.sessionTitle) AS messageCount
+        SELECT m.sessionTitle,
+               m.message AS lastMessage,
+               m.timestamp AS lastTimestamp,
+               cnt.messageCount AS messageCount
         FROM ai_chat_messages m
+        INNER JOIN (
+            SELECT sessionTitle, COUNT(*) AS messageCount
+            FROM ai_chat_messages
+            GROUP BY sessionTitle
+        ) cnt ON cnt.sessionTitle = m.sessionTitle
         WHERE m.id = (
-            SELECT id FROM ai_chat_messages m2
+            SELECT m2.id FROM ai_chat_messages m2
             WHERE m2.sessionTitle = m.sessionTitle
             ORDER BY m2.timestamp DESC, m2.id DESC
             LIMIT 1

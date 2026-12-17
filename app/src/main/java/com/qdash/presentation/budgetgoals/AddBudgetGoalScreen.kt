@@ -152,7 +152,7 @@ fun AddBudgetGoalScreen(
                     PresetItem("منزل مؤقت", "15,000 د.ج", "تجهيز المنزل المؤقت", BudgetType.CUSTOM, "#6C63FF", "home", "15000", BudgetPeriodPreset.MONTHLY, null),
                     PresetItem("إنفاق عام", "60,000 د.ج", "ميزانية الإنفاق العامة", BudgetType.GLOBAL, "#22C55E", "person", "60000", BudgetPeriodPreset.MONTHLY, null)
                 )
-                items(presets) { preset ->
+                items(presets, key = { it.goalTitle }) { preset ->
                     OutlinedCard(
                         modifier = Modifier
                             .widthIn(min = 120.dp)
@@ -430,7 +430,7 @@ fun AddBudgetGoalScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(colors) { hex ->
+                items(colors, key = { it }) { hex ->
                     val colorVal = safeParseColor(hex, primary)
                     val isSelected = selectedColor.equals(hex, ignoreCase = true)
                     Box(
@@ -459,7 +459,7 @@ fun AddBudgetGoalScreen(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(icons) { iconName ->
+                items(icons, key = { it }) { iconName ->
                     val isSelected = selectedIcon == iconName
                     Box(
                         modifier = Modifier

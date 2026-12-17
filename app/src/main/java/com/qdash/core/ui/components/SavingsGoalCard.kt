@@ -44,7 +44,10 @@ fun SavingsGoalCard(
 ) {
     val progress = (goal.currentAmount / goal.targetAmount).coerceIn(0.0, 1.0).toFloat()
     val percentValue = (progress * 100).toInt()
-    val goalColor = Color(android.graphics.Color.parseColor(goal.color))
+    val fallbackPrimary = MaterialTheme.colorScheme.primary
+    val goalColor = remember(goal.color, fallbackPrimary) {
+        com.qdash.presentation.components.safeParseColor(goal.color, fallbackPrimary)
+    }
 
     Card(
         modifier = modifier
