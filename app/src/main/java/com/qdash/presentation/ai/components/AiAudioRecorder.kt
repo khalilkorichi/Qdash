@@ -41,7 +41,7 @@ class AiAudioRecorder(private val context: Context) {
                     setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
                     setAudioSamplingRate(16_000)
                     setAudioChannels(1)
-                    setAudioEncodingBitRate(32_000)
+                    setAudioEncodingBitRate(18_000)
                     setMaxDuration(45_000)
                     setOutputFile(file.absolutePath)
                     prepare()

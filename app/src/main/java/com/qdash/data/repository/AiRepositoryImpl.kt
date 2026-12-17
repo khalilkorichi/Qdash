@@ -23,6 +23,7 @@ import com.qdash.domain.ai.AiModelInfo
 import com.qdash.domain.ai.AiProviderStatus
 import com.qdash.domain.ai.AiProviderType
 import com.qdash.domain.ai.AiSystemPromptBuilder
+import com.qdash.domain.ai.AiThinkingLevel
 import com.qdash.domain.model.AiChatMessage
 import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.ChatSender
@@ -33,6 +34,7 @@ import com.qdash.domain.model.toEntity
 import com.qdash.domain.repository.AccountRepository
 import com.qdash.domain.repository.AiRepository
 import com.qdash.domain.repository.AiResponse
+import com.qdash.domain.repository.AiSynthesizedAudio
 import com.qdash.domain.repository.BudgetGoalRepository
 import com.qdash.domain.repository.CategoryRepository
 import com.qdash.domain.repository.DebtRepository
@@ -42,12 +44,16 @@ import com.qdash.domain.repository.ReceiptScanResult
 import com.qdash.domain.repository.TransactionRepository
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
 
 class AiRepositoryImpl(
@@ -110,7 +116,22 @@ class AiRepositoryImpl(
      * Automatically invalidated as soon as the user enters a different key in Settings.
      */
     private val failedAuthFingerprints = ConcurrentHashMap<AiProviderType, String>()
+    private val degradedModelsUntil = ConcurrentHashMap<String, Long>()
+    private val ttsCache = TtsAudioLruCache(maxEntries = 16, maxTotalBytes = 4 * 1024 * 1024)
     private val keywordMatcher = KeywordMatcher()
+
+    override fun warmUp(modelId: String?) {
+        if (isTesting) return
+        AiHttpClient.warmUpOrigin(okHttpClient, GEMINI_ORIGIN)
+        val provider = modelId?.let { AiModelCatalog.resolveModel(it).provider }
+        if (provider != null && provider != AiProviderType.GEMINI) {
+            providerOrigin(provider)?.let { AiHttpClient.warmUpOrigin(okHttpClient, it) }
+        }
+    }
+
+    override fun invalidateContextCache() {
+        dbContextBuilder.invalidate()
+    }
 
     override suspend fun generateResponse(prompt: String, modelId: String): AiResponse {
         val normalized = normalizeDigits(prompt.trim()).lowercase()
@@ -122,7 +143,8 @@ class AiRepositoryImpl(
             return AiResponse(replyText = mockResponder.respond(prompt))
         }
 
-        val dbContext = withContext(Dispatchers.IO) { dbContextBuilder.build() }
+        val compact = !AiDatabaseContextBuilder.needsFullContext(prompt)
+        val dbContext = withContext(Dispatchers.IO) { dbContextBuilder.build(compact = compact) }
         val systemPrompt = AiSystemPromptBuilder.buildChatPrompt(dbContext, toolsEnabled = false)
         val chain = AiModelCatalog.fallbackChainFor(modelId)
         val reply = executeWithFallback(chain) { model, apiKey ->
@@ -157,6 +179,7 @@ class AiRepositoryImpl(
                 userPrompt = prompt,
                 enableTools = false,
                 jsonMode = true,
+                maxOutputTokens = 1024,
                 temperature = 0.2
             )
         }
@@ -194,42 +217,101 @@ class AiRepositoryImpl(
         userPrompt: String,
         modelId: String,
         voiceMode: Boolean
-    ): String {
-        val history = getMessagesBySession(sessionTitle).first()
-        val isLastAlreadyThisPrompt = history.isNotEmpty() &&
-            history.last().sender == ChatSender.USER &&
-            history.last().message.trim() == userPrompt.trim()
+    ): String = generateAiResponseInternal(
+        sessionTitle = sessionTitle,
+        userPrompt = userPrompt,
+        modelId = modelId,
+        voiceMode = voiceMode,
+        isNewSession = false,
+        onPartialText = null
+    )
 
-        val userTimestamp = if (isLastAlreadyThisPrompt) {
-            history.last().timestamp
-        } else {
-            val now = System.currentTimeMillis()
-            val lastTs = history.lastOrNull()?.timestamp ?: 0L
-            val ts = maxOf(now, lastTs + 1L)
-            insertMessage(
-                AiChatMessage(
-                    sender = ChatSender.USER,
-                    message = userPrompt,
-                    sessionTitle = sessionTitle,
-                    timestamp = ts
+    override suspend fun generateAiResponseStream(
+        sessionTitle: String,
+        userPrompt: String,
+        modelId: String,
+        voiceMode: Boolean,
+        isNewSession: Boolean,
+        onPartialText: (String) -> Unit
+    ): String = generateAiResponseInternal(
+        sessionTitle = sessionTitle,
+        userPrompt = userPrompt,
+        modelId = modelId,
+        voiceMode = voiceMode,
+        isNewSession = isNewSession,
+        onPartialText = onPartialText
+    )
+
+    private suspend fun generateAiResponseInternal(
+        sessionTitle: String,
+        userPrompt: String,
+        modelId: String,
+        voiceMode: Boolean,
+        isNewSession: Boolean,
+        onPartialText: ((String) -> Unit)?
+    ): String {
+        val compactContext = !AiDatabaseContextBuilder.needsFullContext(userPrompt)
+        val (history, userTimestamp, prefetchedDbContext) = coroutineScope {
+            val dbContextDef = if (!isTesting) {
+                async(Dispatchers.IO) { dbContextBuilder.build(compact = compactContext) }
+            } else null
+
+            val existingHistory = if (isNewSession) emptyList() else getMessagesBySession(sessionTitle).first()
+            val isLastAlreadyThisPrompt = existingHistory.isNotEmpty() &&
+                existingHistory.last().sender == ChatSender.USER &&
+                existingHistory.last().message.trim() == userPrompt.trim()
+
+            val ts = if (isLastAlreadyThisPrompt) {
+                existingHistory.last().timestamp
+            } else {
+                val now = System.currentTimeMillis()
+                val lastTs = existingHistory.lastOrNull()?.timestamp ?: 0L
+                val nextTs = maxOf(now, lastTs + 1L)
+                insertMessage(
+                    AiChatMessage(
+                        sender = ChatSender.USER,
+                        message = userPrompt,
+                        sessionTitle = sessionTitle,
+                        timestamp = nextTs
+                    )
                 )
-            )
-            ts
+                nextTs
+            }
+            Triple(existingHistory, ts, dbContextDef?.await().orEmpty())
         }
 
         var toolCreatedTransaction = false
         val rawReply = if (isTesting) {
-            mockResponder.respond(userPrompt) { toolCreatedTransaction = true }
+            mockResponder.respond(userPrompt) { toolCreatedTransaction = true }.also {
+                if (it.isNotEmpty()) onPartialText?.invoke(it)
+            }
         } else {
-            val dbContext = withContext(Dispatchers.IO) { dbContextBuilder.build() }
-            val chain = AiModelCatalog.fallbackChainFor(modelId)
-            executeWithFallback(chain) { model, apiKey ->
+            val chain = if (voiceMode) {
+                AiModelCatalog.fastVoiceChain(modelId)
+            } else {
+                AiModelCatalog.fallbackChainFor(modelId)
+            }
+            val maxHistory = if (voiceMode) 6 else 10
+            val maxAssistantChars = if (voiceMode) 360 else 700
+            val maxTokens = if (voiceMode) 512 else 2048
+            var emittedFromPreviousAttempt = false
+            executeWithFallbackAware(chain) { model, apiKey, hasMoreCandidates ->
+                if (emittedFromPreviousAttempt && onPartialText != null) {
+                    onPartialText("")
+                    emittedFromPreviousAttempt = false
+                }
                 toolCreatedTransaction = false
                 val systemPrompt = AiSystemPromptBuilder.buildChatPrompt(
-                    dbContext = dbContext,
+                    dbContext = prefetchedDbContext,
                     toolsEnabled = model.supportsTools,
                     voiceMode = voiceMode
                 )
+                val readTimeoutMs = when {
+                    voiceMode && hasMoreCandidates -> 8_000L
+                    model.thinkingLevel == AiThinkingLevel.HIGH -> 30_000L
+                    hasMoreCandidates -> 12_000L
+                    else -> null
+                }
                 dispatchChat(
                     apiKey = apiKey,
                     model = model,
@@ -237,7 +319,18 @@ class AiRepositoryImpl(
                     history = history,
                     userPrompt = userPrompt,
                     enableTools = model.supportsTools,
-                    onToolCreatedTransaction = { toolCreatedTransaction = true }
+                    maxOutputTokens = maxTokens,
+                    maxHistoryMessages = maxHistory,
+                    maxAssistantHistoryChars = maxAssistantChars,
+                    readTimeoutMs = readTimeoutMs,
+                    onToolCreatedTransaction = { toolCreatedTransaction = true },
+                    onDatabaseMutated = { dbContextBuilder.invalidate() },
+                    onPartialText = onPartialText?.let { cb ->
+                        { partial ->
+                            emittedFromPreviousAttempt = partial.isNotEmpty()
+                            cb(partial)
+                        }
+                    }
                 )
             }
         }
@@ -296,20 +389,50 @@ class AiRepositoryImpl(
         systemPrompt: String,
         history: List<AiChatMessage>,
         userMessage: String
+    ): String = sendCardMessageInternal(systemPrompt, history, userMessage, onPartialText = null)
+
+    override suspend fun sendCardMessageStream(
+        systemPrompt: String,
+        history: List<AiChatMessage>,
+        userMessage: String,
+        onPartialText: (String) -> Unit
+    ): String = sendCardMessageInternal(systemPrompt, history, userMessage, onPartialText = onPartialText)
+
+    private suspend fun sendCardMessageInternal(
+        systemPrompt: String,
+        history: List<AiChatMessage>,
+        userMessage: String,
+        onPartialText: ((String) -> Unit)?
     ): String {
         if (isTesting) {
-            return mockResponder.respond(userMessage)
+            return mockResponder.respond(userMessage).also {
+                if (it.isNotEmpty()) onPartialText?.invoke(it)
+            }
         }
         val preferredModelId = preferencesManager?.selectedAiModel ?: AiModelCatalog.DEFAULT_MODEL_ID
         val chain = AiModelCatalog.fallbackChainFor(preferredModelId)
-        return executeWithFallback(chain) { model, apiKey ->
+        var emittedPrev = false
+        return executeWithFallbackAware(chain) { model, apiKey, hasMore ->
+            if (emittedPrev && onPartialText != null) {
+                onPartialText("")
+                emittedPrev = false
+            }
             dispatchChat(
                 apiKey = apiKey,
                 model = model,
                 systemPrompt = systemPrompt,
                 history = history,
                 userPrompt = userMessage,
-                enableTools = false
+                enableTools = false,
+                maxHistoryMessages = 8,
+                maxAssistantHistoryChars = 600,
+                readTimeoutMs = if (model.thinkingLevel == AiThinkingLevel.HIGH) 30_000L else if (hasMore) 12_000L else null,
+                onPartialText = onPartialText?.let { cb ->
+                    { partial ->
+                        emittedPrev = partial.isNotEmpty()
+                        cb(partial)
+                    }
+                }
             )
         }
     }
@@ -431,11 +554,23 @@ class AiRepositoryImpl(
                 AiFailureException.ConfigurationFailure("مفتاح Google Gemini غير مضبوط لتحويل الصوت إلى نص.", AiProviderType.GEMINI.displayName)
             )
         }
-        val models = listOf("gemini-3.5-flash-lite", "gemini-4-hydrogen", "gemini-2.5-flash-lite")
+        // Live-benchmarked STT order with minimal/low thinking to avoid reasoning delay
+        val candidates = listOf(
+            Triple("gemini-3.5-flash-lite", "LOW", null as Int?),
+            Triple("gemini-2.5-flash-lite", null, 0),
+            Triple("gemini-3.1-flash-lite", "MINIMAL", null)
+        )
         var lastErr: Exception? = null
-        for (modelId in models) {
+        for ((modelId, thinkingLevel, thinkingBudget) in candidates) {
             try {
-                val transcript = geminiClient.transcribeAudio(apiKey, modelId, audioBase64, mimeType)
+                val transcript = geminiClient.transcribeAudio(
+                    apiKey = apiKey,
+                    apiModelId = modelId,
+                    audioBase64 = audioBase64,
+                    mimeType = mimeType,
+                    thinkingLevel = thinkingLevel,
+                    thinkingBudget = thinkingBudget
+                )
                 failedAuthFingerprints.remove(AiProviderType.GEMINI)
                 return Result.success(transcript)
             } catch (e: CancellationException) {
@@ -453,20 +588,27 @@ class AiRepositoryImpl(
     override suspend fun synthesizeSpeech(
         text: String,
         voiceName: String
-    ): Result<com.qdash.domain.repository.AiSynthesizedAudio> {
+    ): Result<AiSynthesizedAudio> {
         if (isTesting) return Result.failure(UnsupportedOperationException("TTS disabled in tests"))
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) {
+            return Result.failure(AiFailureException.AiServiceFailure("لا يوجد نص قابل للقراءة الصوتية."))
+        }
+        val cacheKey = TtsAudioLruCache.keyOf(voiceName, cleanText)
+        ttsCache.get(cacheKey)?.let { return Result.success(it) }
+
         val apiKey = keyResolver.resolveKey(AiProviderType.GEMINI)
         if (apiKey.isBlank()) {
             return Result.failure(
                 AiFailureException.ConfigurationFailure("مفتاح Google Gemini غير مضبوط لتوليد الصوت.", AiProviderType.GEMINI.displayName)
             )
         }
-        val models = listOf("gemini-3.8-flash-lite-tts", "gemini-3.8-flash-tts", "gemini-3.1-flash-tts-preview")
         var lastErr: Exception? = null
-        for (modelId in models) {
+        for (modelId in TTS_MODEL_ORDER) {
             try {
-                val audio = geminiClient.synthesizeSpeech(apiKey, modelId, text, voiceName)
+                val audio = geminiClient.synthesizeSpeech(apiKey, modelId, cleanText, voiceName)
                 failedAuthFingerprints.remove(AiProviderType.GEMINI)
+                ttsCache.put(cacheKey, audio)
                 return Result.success(audio)
             } catch (e: CancellationException) {
                 throw e
@@ -480,10 +622,83 @@ class AiRepositoryImpl(
         return Result.failure(lastErr ?: AiFailureException.AiServiceFailure("تعذّر توليد الرد الصوتي حالياً."))
     }
 
+    override suspend fun synthesizeSpeechStream(
+        text: String,
+        voiceName: String,
+        onAudioChunk: suspend (bytes: ByteArray, mimeType: String) -> Unit
+    ): Result<Unit> {
+        if (isTesting) return Result.failure(UnsupportedOperationException("TTS disabled in tests"))
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) {
+            return Result.failure(AiFailureException.AiServiceFailure("لا يوجد نص قابل للقراءة الصوتية."))
+        }
+        val cacheKey = TtsAudioLruCache.keyOf(voiceName, cleanText)
+        ttsCache.get(cacheKey)?.let { cached ->
+            onAudioChunk(cached.bytes, cached.mimeType)
+            return Result.success(Unit)
+        }
+
+        val apiKey = keyResolver.resolveKey(AiProviderType.GEMINI)
+        if (apiKey.isBlank()) {
+            return Result.failure(
+                AiFailureException.ConfigurationFailure("مفتاح Google Gemini غير مضبوط لتوليد الصوت.", AiProviderType.GEMINI.displayName)
+            )
+        }
+        var lastErr: Exception? = null
+        for (modelId in TTS_MODEL_ORDER) {
+            var emittedAny = false
+            val capture = ByteArrayOutputStream(32 * 1024)
+            var canCache = true
+            var firstMime = ""
+            var pcmSampleRate = 24_000
+            var allPcm = true
+            try {
+                geminiClient.synthesizeSpeechStream(apiKey, modelId, cleanText, voiceName) { bytes, mime ->
+                    if (!emittedAny) {
+                        firstMime = mime
+                        allPcm = GeminiApiClient.isRawPcmMime(mime)
+                        if (allPcm) pcmSampleRate = GeminiApiClient.extractSampleRate(mime)
+                    } else if (allPcm && !GeminiApiClient.isRawPcmMime(mime)) {
+                        allPcm = false
+                        canCache = false
+                    }
+                    emittedAny = true
+                    if (canCache && capture.size() + bytes.size <= MAX_CACHED_TTS_ENTRY_BYTES) {
+                        capture.write(bytes)
+                    } else {
+                        canCache = false
+                    }
+                    onAudioChunk(bytes, mime)
+                }
+                failedAuthFingerprints.remove(AiProviderType.GEMINI)
+                if (canCache && capture.size() > 0) {
+                    val raw = capture.toByteArray()
+                    val cached = if (allPcm) {
+                        AiSynthesizedAudio(GeminiApiClient.pcm16ToWav(raw, pcmSampleRate, 1), "audio/wav")
+                    } else {
+                        AiSynthesizedAudio(raw, firstMime.ifBlank { "audio/wav" })
+                    }
+                    ttsCache.put(cacheKey, cached)
+                }
+                return Result.success(Unit)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: AiFailureException.AuthFailure) {
+                failedAuthFingerprints[AiProviderType.GEMINI] = keyFingerprint(apiKey)
+                return Result.failure(e)
+            } catch (e: Exception) {
+                if (emittedAny) return Result.success(Unit)
+                lastErr = e
+            }
+        }
+        return Result.failure(lastErr ?: AiFailureException.AiServiceFailure("تعذّر توليد الرد الصوتي حالياً."))
+    }
+
     override fun getProviderKeySources(): Map<AiProviderType, AiKeySource> = keyResolver.allKeySources()
 
     override fun clearProviderAuthCache() {
         failedAuthFingerprints.clear()
+        degradedModelsUntil.clear()
     }
 
     private suspend fun dispatchChat(
@@ -494,8 +709,14 @@ class AiRepositoryImpl(
         userPrompt: String,
         enableTools: Boolean,
         jsonMode: Boolean = false,
+        maxOutputTokens: Int = 2048,
         temperature: Double? = null,
-        onToolCreatedTransaction: (() -> Unit)? = null
+        maxHistoryMessages: Int = 14,
+        maxAssistantHistoryChars: Int = 0,
+        readTimeoutMs: Long? = null,
+        onToolCreatedTransaction: (() -> Unit)? = null,
+        onDatabaseMutated: (() -> Unit)? = null,
+        onPartialText: ((String) -> Unit)? = null
     ): String {
         return when (model.provider) {
             AiProviderType.GEMINI -> geminiClient.generateChat(
@@ -506,8 +727,14 @@ class AiRepositoryImpl(
                 userPrompt = userPrompt,
                 enableTools = enableTools,
                 jsonMode = jsonMode,
+                maxOutputTokens = maxOutputTokens,
                 temperature = temperature,
-                onToolCreatedTransaction = onToolCreatedTransaction
+                maxHistoryMessages = maxHistoryMessages,
+                maxAssistantHistoryChars = maxAssistantHistoryChars,
+                readTimeoutMs = readTimeoutMs,
+                onToolCreatedTransaction = onToolCreatedTransaction,
+                onDatabaseMutated = onDatabaseMutated,
+                onPartialText = onPartialText
             )
             else -> openAiClient.generateChat(
                 apiKey = apiKey,
@@ -517,27 +744,45 @@ class AiRepositoryImpl(
                 userPrompt = userPrompt,
                 enableTools = enableTools,
                 jsonMode = jsonMode,
+                maxTokens = maxOutputTokens,
                 temperature = temperature,
-                onToolCreatedTransaction = onToolCreatedTransaction
+                maxHistoryMessages = maxHistoryMessages,
+                maxAssistantHistoryChars = maxAssistantHistoryChars,
+                onToolCreatedTransaction = onToolCreatedTransaction,
+                onDatabaseMutated = onDatabaseMutated,
+                onPartialText = onPartialText
             )
         }
     }
 
+    private suspend fun <T> executeWithFallback(
+        chain: List<AiModelInfo>,
+        block: suspend (AiModelInfo, String) -> T
+    ): T = executeWithFallbackAware(chain) { model, apiKey, _ -> block(model, apiKey) }
+
     /**
      * Tries each candidate model in order with:
+     * - Deferring recently rate-limited/timed-out models behind healthy fallbacks for 90s
      * - Skipping providers with empty keys
      * - Skipping cached auth-failed providers on fallback (index > 0), while still allowing explicit retry of index 0
      * - Skipping remaining candidates of a provider immediately once it throws AuthFailure in this call
      * - Never swallowing CancellationException
      */
-    private suspend fun <T> executeWithFallback(
+    private suspend fun <T> executeWithFallbackAware(
         chain: List<AiModelInfo>,
-        block: suspend (AiModelInfo, String) -> T
+        block: suspend (AiModelInfo, String, Boolean) -> T
     ): T {
+        val now = System.currentTimeMillis()
+        val (healthy, degraded) = chain.partition { model ->
+            val until = degradedModelsUntil[degradedKey(model)]
+            until == null || now >= until
+        }
+        val ordered = if (healthy.isNotEmpty()) healthy + degraded else chain
+
         val skippedProvidersThisCall = HashSet<AiProviderType>()
         var lastException: Exception? = null
 
-        for ((index, model) in chain.withIndex()) {
+        for ((index, model) in ordered.withIndex()) {
             if (model.provider in skippedProvidersThisCall) continue
             val apiKey = keyResolver.resolveKey(model.provider)
             if (apiKey.isBlank()) {
@@ -555,9 +800,11 @@ class AiRepositoryImpl(
                 continue
             }
 
+            val hasMore = ordered.drop(index + 1).any { it.provider !in skippedProvidersThisCall }
             try {
-                val result = block(model, apiKey)
+                val result = block(model, apiKey, hasMore)
                 failedAuthFingerprints.remove(model.provider)
+                degradedModelsUntil.remove(degradedKey(model))
                 return result
             } catch (e: CancellationException) {
                 throw e
@@ -566,6 +813,16 @@ class AiRepositoryImpl(
                 skippedProvidersThisCall.add(model.provider)
                 lastException = e
                 AiHttpClient.logWarning("AiRepository", "Auth failed for ${model.provider.displayName} (${model.id}): ${e.message}")
+            } catch (e: AiFailureException.RateLimitFailure) {
+                degradedModelsUntil[degradedKey(model)] = System.currentTimeMillis() + DEGRADED_COOLDOWN_MS
+                lastException = e
+                AiHttpClient.logWarning("AiRepository", "Model ${model.id} rate-limited/overloaded (cooldown 90s): ${e.message}")
+            } catch (e: AiFailureException.NetworkFailure) {
+                if (e.cause is SocketTimeoutException) {
+                    degradedModelsUntil[degradedKey(model)] = System.currentTimeMillis() + DEGRADED_COOLDOWN_MS
+                }
+                lastException = e
+                AiHttpClient.logWarning("AiRepository", "Model ${model.id} network/timeout: ${e.message}")
             } catch (e: AiFailureException) {
                 lastException = e
                 AiHttpClient.logWarning("AiRepository", "Model ${model.id} failed: ${e.message}")
@@ -662,12 +919,71 @@ class AiRepositoryImpl(
 
     private fun keyFingerprint(key: String): String = "${key.length}:${key.hashCode()}"
 
+    private fun degradedKey(model: AiModelInfo): String = "${model.provider.name}:${model.apiModelId}"
+
+    private fun providerOrigin(provider: AiProviderType): String? = when (provider) {
+        AiProviderType.GEMINI -> GEMINI_ORIGIN
+        AiProviderType.OPENROUTER -> "https://openrouter.ai/"
+        AiProviderType.OPENCODE -> "https://opencode.ai/"
+        AiProviderType.NVIDIA -> "https://integrate.api.nvidia.com/"
+        AiProviderType.AGENTROUTER -> "https://agentrouter.org/"
+    }
+
     private fun isAuthKnownFailed(provider: AiProviderType, key: String): Boolean =
         failedAuthFingerprints[provider] == keyFingerprint(key)
 
     companion object {
+        private const val GEMINI_ORIGIN = "https://generativelanguage.googleapis.com/"
+        private const val DEGRADED_COOLDOWN_MS = 90_000L
+        private const val MAX_CACHED_TTS_ENTRY_BYTES = 1_048_576
+        private val TTS_MODEL_ORDER = listOf(
+            "gemini-3.8-flash-lite-tts",
+            "gemini-3.8-flash-tts",
+            "gemini-3.1-flash-tts-preview"
+        )
         private val DRAFT_COMMAND_PREFIX = Regex("^(?:أضف|اضف|إضافة|سجّل|سجل|add|insert|record)\\s+")
         private val NUMBER_REGEX = Regex("\\d+(?:[.,]\\d+)?")
+    }
+}
+
+/**
+ * Thread-safe in-memory LRU cache for synthesized TTS audio keyed by `(voiceName, text)`.
+ * Bound by both entry count and total byte size so repeated replies play in 0 ms.
+ */
+internal class TtsAudioLruCache(
+    private val maxEntries: Int = 16,
+    private val maxTotalBytes: Int = 4 * 1024 * 1024
+) {
+    private val map = LinkedHashMap<String, AiSynthesizedAudio>(maxEntries + 1, 0.75f, true)
+    private var currentBytes = 0
+
+    @Synchronized
+    fun get(key: String): AiSynthesizedAudio? = map[key]
+
+    @Synchronized
+    fun put(key: String, audio: AiSynthesizedAudio) {
+        val size = audio.bytes.size
+        if (size <= 0 || size > maxTotalBytes) return
+        map.remove(key)?.let { currentBytes -= it.bytes.size }
+        map[key] = audio
+        currentBytes += size
+        val iter = map.entries.iterator()
+        while ((map.size > maxEntries || currentBytes > maxTotalBytes) && iter.hasNext()) {
+            val eldest = iter.next()
+            currentBytes -= eldest.value.bytes.size
+            iter.remove()
+        }
+    }
+
+    @Synchronized
+    fun size(): Int = map.size
+
+    @Synchronized
+    fun totalBytes(): Int = currentBytes
+
+    companion object {
+        fun keyOf(voiceName: String, text: String): String =
+            "${voiceName.trim().lowercase()}\u0000${text.trim()}"
     }
 }
 

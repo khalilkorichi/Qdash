@@ -55,6 +55,7 @@ enum class AiProviderStatus {
 }
 
 enum class AiThinkingLevel(val apiValue: String) {
+    MINIMAL("MINIMAL"),
     LOW("LOW"),
     MEDIUM("MEDIUM"),
     HIGH("HIGH")
@@ -111,7 +112,7 @@ data class AiCatalogRefreshResult(
  * Verified against live provider catalogs (Gemini v1beta, OpenRouter, OpenCode Zen, NVIDIA NIM, AgentRouter).
  */
 object AiModelCatalog {
-    const val DEFAULT_MODEL_ID = "gemini-4-hydrogen"
+    const val DEFAULT_MODEL_ID = "gemini-3.5-flash-lite"
     const val DEFAULT_FAST_MODEL_ID = "gemini-3.5-flash-lite"
 
     val ALL_MODELS: List<AiModelInfo> = listOf(
@@ -186,7 +187,7 @@ object AiModelCatalog {
             isFreeTier = true,
             isRecommended = true,
             thinkingLevel = AiThinkingLevel.LOW,
-            descriptionAr = "خفيف وسريع جداً — مثالي للتصنيف التلقائي والاقتراحات"
+            descriptionAr = "الافتراضي الأسرع والأكثر توازناً للمحادثة اليومية، الصوت، والأدوات"
         ),
         AiModelInfo(
             id = "gemini-3.1-flash-lite",
@@ -199,7 +200,7 @@ object AiModelCatalog {
             supportsVision = true,
             supportsThinking = true,
             isFreeTier = true,
-            thinkingLevel = AiThinkingLevel.LOW,
+            thinkingLevel = AiThinkingLevel.MINIMAL,
             descriptionAr = "بديل خفيف ومستقر بزمن استجابة منخفض"
         ),
         AiModelInfo(
@@ -227,6 +228,7 @@ object AiModelCatalog {
             supportsVision = true,
             supportsThinking = true,
             isFreeTier = true,
+            thinkingLevel = AiThinkingLevel.LOW,
             descriptionAr = "يتحدث تلقائياً لأحدث نسخة مستقرة من Gemini Flash"
         ),
         AiModelInfo(
@@ -240,6 +242,7 @@ object AiModelCatalog {
             supportsVision = true,
             supportsThinking = true,
             isFreeTier = true,
+            thinkingLevel = AiThinkingLevel.LOW,
             descriptionAr = "يتحدث تلقائياً لأحدث نسخة مستقرة من Flash-Lite"
         ),
         AiModelInfo(
@@ -844,11 +847,11 @@ object AiModelCatalog {
     )
 
     private val GENERAL_FALLBACK_IDS = listOf(
-        "gemini-4-hydrogen",
         "gemini-3.5-flash-lite",
         "gemini-3.1-flash-lite",
-        "gemini-3.8-flash",
         "gemini-2.5-flash-lite",
+        "gemini-4-hydrogen-low",
+        "gemini-3.8-flash",
         "gemma-4-31b-it",
         "openrouter/free",
         "nvidia/nemotron-3.5-lightning:free",
@@ -862,14 +865,21 @@ object AiModelCatalog {
 
     private val FAST_FALLBACK_IDS = listOf(
         "gemini-3.5-flash-lite",
-        "gemini-4-hydrogen-low",
-        "gemini-3.1-flash-lite",
         "gemini-2.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-4-hydrogen-low",
         "gemini-3.8-flash",
         "openrouter/free",
         "scaledown/toolcall-fast:free",
         "opencode/deepseek-v4.1-flash-free",
         "nvidia-nim/nvidia/nemotron-3.5-lightning-30b-a3b"
+    )
+
+    private val VOICE_FAST_IDS = setOf(
+        "gemini-3.5-flash-lite",
+        "gemini-2.5-flash-lite",
+        "gemini-3.1-flash-lite",
+        "gemini-flash-lite-latest"
     )
 
     private val VISION_FALLBACK_IDS = listOf(
@@ -959,6 +969,22 @@ object AiModelCatalog {
         val primary = resolveModel(primaryModelId ?: if (fast) DEFAULT_FAST_MODEL_ID else DEFAULT_MODEL_ID)
         val tail = if (fast) FAST_FALLBACK_IDS else GENERAL_FALLBACK_IDS
         return deduplicate(listOf(primary) + tail.mapNotNull { modelsById[it] })
+    }
+
+    /**
+     * Builds a low-latency fallback chain for interactive voice conversations.
+     * Respects explicit non-Gemini providers and fast Gemini Lite models; routes heavier
+     * Gemini thinking models behind the low-latency Lite chain so spoken replies start quickly.
+     */
+    fun fastVoiceChain(primaryModelId: String?): List<AiModelInfo> {
+        val primary = resolveModel(primaryModelId ?: DEFAULT_FAST_MODEL_ID)
+        val fastModels = FAST_FALLBACK_IDS.mapNotNull { modelsById[it] }
+        val ordered = if (primary.provider != AiProviderType.GEMINI || primary.id in VOICE_FAST_IDS) {
+            listOf(primary) + fastModels
+        } else {
+            fastModels + listOf(primary)
+        }
+        return deduplicate(ordered)
     }
 
     fun visionFallbackChain(preferredModelId: String? = null): List<AiModelInfo> {

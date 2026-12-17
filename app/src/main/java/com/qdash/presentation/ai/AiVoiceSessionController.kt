@@ -2,6 +2,7 @@ package com.qdash.presentation.ai
 
 import android.Manifest
 import android.content.Context
+import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
@@ -10,6 +11,8 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import com.qdash.domain.ai.AiSpeechTextFormatter
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
 import com.qdash.presentation.ai.components.AiAudioRecorder
@@ -28,6 +31,7 @@ internal class AiVoiceSessionController(
     private val viewModel: AiChatViewModel,
     private val scope: CoroutineScope
 ) {
+    private val appContext = context.applicationContext
     private val speechHelper = SpeechRecognizerHelper(context)
     private val audioRecorder = AiAudioRecorder(context)
     private val voiceSpeaker = AiVoiceSpeaker(context)
@@ -36,6 +40,7 @@ internal class AiVoiceSessionController(
     private var transcribeJob: Job? = null
     private var speakJob: Job? = null
     private var autoContinueJob: Job? = null
+    private var activeStreamSession: AiVoiceSpeaker.VoiceStreamSession? = null
     private var usingCloudStt = false
     private var pendingAutoContinue = false
     private var isActiveScreen = true
@@ -43,10 +48,27 @@ internal class AiVoiceSessionController(
 
     private var requestMicPermission: (() -> Unit)? = null
 
+    init {
+        viewModel.warmUpAi()
+        if (!viewModel.uiState.value.voicePreferCloudHd) {
+            voiceSpeaker.warmUpDeviceTts(scope)
+        }
+    }
+
     val isDeviceSttAvailable: Boolean get() = speechHelper.isAvailable()
 
     fun bindPermissionRequester(requester: () -> Unit) {
         requestMicPermission = requester
+    }
+
+    private fun ensureMicAndListen(fromAutoContinue: Boolean) {
+        if (ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            pendingAutoContinue = false
+            beginListening(fromAutoContinue = fromAutoContinue)
+        } else {
+            pendingAutoContinue = fromAutoContinue
+            requestMicPermission?.invoke()
+        }
     }
 
     fun onPermissionResult(granted: Boolean) {
@@ -63,10 +85,10 @@ internal class AiVoiceSessionController(
         when (viewModel.voiceState.value) {
             is AiVoiceState.Listening -> stopListeningAndProcess()
             is AiVoiceState.Speaking -> {
-                // Barge-in: immediately interrupt playback and listen
+                // Barge-in: immediately interrupt LLM stream & playback, then listen
                 stopAudioAndJobs()
-                pendingAutoContinue = false
-                requestMicPermission?.invoke()
+                viewModel.stopGenerating()
+                ensureMicAndListen(fromAutoContinue = false)
             }
             AiVoiceState.Processing, is AiVoiceState.Thinking -> {
                 stopAudioAndJobs()
@@ -74,8 +96,7 @@ internal class AiVoiceSessionController(
                 viewModel.setVoiceIdle()
             }
             AiVoiceState.Idle, is AiVoiceState.Transcribed, is AiVoiceState.Error -> {
-                pendingAutoContinue = false
-                requestMicPermission?.invoke()
+                ensureMicAndListen(fromAutoContinue = false)
             }
         }
     }
@@ -115,6 +136,8 @@ internal class AiVoiceSessionController(
     fun onToggleMute() {
         viewModel.toggleVoiceMuted()
         if (viewModel.uiState.value.isVoiceMuted) {
+            activeStreamSession?.cancel()
+            activeStreamSession = null
             speakJob?.cancel()
             speakJob = null
             autoContinueJob?.cancel()
@@ -149,6 +172,8 @@ internal class AiVoiceSessionController(
         rmsPollJob = null
         transcribeJob?.cancel()
         transcribeJob = null
+        activeStreamSession?.cancel()
+        activeStreamSession = null
         speakJob?.cancel()
         speakJob = null
         autoContinueJob?.cancel()
@@ -209,18 +234,20 @@ internal class AiVoiceSessionController(
             onSuccess = {
                 usingCloudStt = true
                 val isConversation = viewModel.uiState.value.voiceMode == AiVoiceMode.CONVERSATION
-                val silentTimeoutMs = if (fromAutoContinue) 7_500L else 15_000L
+                val silentTimeoutMs = if (fromAutoContinue) 7_000L else 14_000L
                 viewModel.startVoiceListening(clearExistingText = isConversation, usingCloudFallback = true)
                 rmsPollJob?.cancel()
                 rmsPollJob = scope.launch {
                     var peakRms = 0f
+                    var speechStartMs = -1L
                     var quietMs = 0L
                     var elapsedMs = 0L
-                    val stepMs = 100L
+                    val stepMs = 50L
                     while (isActive && gen == generation && audioRecorder.isRecording) {
                         val rms = audioRecorder.readAmplitudeLevel()
                         viewModel.updateVoiceRms(rms)
                         if (rms > peakRms) peakRms = rms
+                        if (speechStartMs < 0L && rms > 0.14f) speechStartMs = elapsedMs
                         if (elapsedMs >= 40_000L) {
                             if (peakRms > 0.14f) stopListeningAndProcess()
                             else {
@@ -237,7 +264,9 @@ internal class AiVoiceSessionController(
                         if (isConversation && peakRms > 0.14f) {
                             if (rms < 0.06f) {
                                 quietMs += stepMs
-                                if (quietMs >= 1_800L) {
+                                val spokenDuration = if (speechStartMs >= 0L) elapsedMs - speechStartMs else elapsedMs
+                                val silenceLimitMs = if (spokenDuration < 600L) 1_300L else 1_050L
+                                if (quietMs >= silenceLimitMs) {
                                     stopListeningAndProcess()
                                     break
                                 }
@@ -310,16 +339,123 @@ internal class AiVoiceSessionController(
     }
 
     private fun submitConversationTurn(spokenText: String) {
+        viewModel.stopGenerating()
         val gen = ++generation
-        viewModel.sendVoiceConversationTurn(spokenText) { reply ->
-            if (!isActiveScreen || gen != generation) return@sendVoiceConversationTurn
-            val state = viewModel.uiState.value
-            if (state.isVoiceMuted || state.voiceMode != AiVoiceMode.CONVERSATION) {
-                viewModel.setVoiceIdle()
-            } else {
-                speakReply(reply, gen, allowAutoContinue = state.voiceAutoContinue)
+        val prefs = viewModel.uiState.value
+        val shouldSpeak = !prefs.isVoiceMuted && prefs.voiceMode == AiVoiceMode.CONVERSATION
+        val bufferLock = Any()
+        var latestReplyText = ""
+        var rawBuffer = ""
+        var consumedLen = 0
+        var isFirstSentence = true
+        var playbackStarted = false
+
+        val streamSession: AiVoiceSpeaker.VoiceStreamSession? = if (shouldSpeak) {
+            voiceSpeaker.openStreamSession(
+                scope = scope,
+                voiceName = prefs.voiceName,
+                speed = prefs.voiceSpeed,
+                preferCloudHd = prefs.voicePreferCloudHd,
+                synthesizeCloudStream = { spoken, voice, onChunk ->
+                    viewModel.synthesizeVoiceReplyStream(spoken, voice, onChunk)
+                },
+                synthesizeCloud = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) },
+                onPlaybackStarted = {
+                    if (gen == generation) {
+                        playbackStarted = true
+                        viewModel.setVoiceSpeaking(latestReplyText, isSynthesizing = false)
+                    }
+                },
+                onInfo = { info ->
+                    if (gen == generation) viewModel.setVoiceInfoBanner(info)
+                }
+            ).also { activeStreamSession = it }
+        } else null
+
+        viewModel.sendVoiceConversationTurn(
+            spokenText = spokenText,
+            onPartialReply = { partial ->
+                if (!isActiveScreen || gen != generation || streamSession == null) return@sendVoiceConversationTurn
+                if (viewModel.uiState.value.isVoiceMuted) return@sendVoiceConversationTurn
+                val normalized = if (partial.contains("[NEXT]")) partial.replace("[NEXT]", "\n\n") else partial
+                val toEnqueue: List<String>
+                synchronized(bufferLock) {
+                    latestReplyText = normalized
+                    if (normalized.length < consumedLen) {
+                        if (!streamSession.hasEnqueuedAny) {
+                            rawBuffer = ""
+                            consumedLen = 0
+                            isFirstSentence = true
+                        } else {
+                            return@sendVoiceConversationTurn
+                        }
+                    }
+                    val delta = normalized.substring(consumedLen)
+                    consumedLen = normalized.length
+                    if (delta.isEmpty()) return@sendVoiceConversationTurn
+                    val (ready, tail) = AiSpeechTextFormatter.extractReadySentences(
+                        buffer = rawBuffer + delta,
+                        isFirst = isFirstSentence
+                    )
+                    toEnqueue = ready
+                    rawBuffer = tail
+                    if (ready.isNotEmpty()) isFirstSentence = false
+                }
+                if (toEnqueue.isNotEmpty()) {
+                    toEnqueue.forEach(streamSession::enqueue)
+                    if (!playbackStarted && viewModel.voiceState.value is AiVoiceState.Thinking) {
+                        viewModel.setVoiceSpeaking(latestReplyText, isSynthesizing = true)
+                    }
+                }
+            },
+            onReplyReady = { reply ->
+                if (!isActiveScreen || gen != generation) {
+                    streamSession?.cancel()
+                    return@sendVoiceConversationTurn
+                }
+                val state = viewModel.uiState.value
+                if (streamSession == null || state.isVoiceMuted || state.voiceMode != AiVoiceMode.CONVERSATION) {
+                    streamSession?.cancel()
+                    if (activeStreamSession === streamSession) activeStreamSession = null
+                    viewModel.setVoiceIdle()
+                    return@sendVoiceConversationTurn
+                }
+                val tailToFlush: String
+                synchronized(bufferLock) {
+                    latestReplyText = reply
+                    val extra = if (reply.length > consumedLen) reply.substring(consumedLen) else ""
+                    consumedLen = reply.length
+                    tailToFlush = (rawBuffer + extra).trim()
+                    rawBuffer = ""
+                }
+                if (tailToFlush.isNotEmpty()) {
+                    streamSession.enqueue(tailToFlush)
+                } else if (!streamSession.hasEnqueuedAny && reply.isNotBlank()) {
+                    streamSession.enqueue(reply)
+                }
+                streamSession.finishInput()
+                viewModel.setVoiceSpeaking(reply, isSynthesizing = !playbackStarted)
+                speakJob?.cancel()
+                speakJob = scope.launch {
+                    val spoke = try {
+                        streamSession.awaitCompletion()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } finally {
+                        if (activeStreamSession === streamSession) activeStreamSession = null
+                    }
+                    if (!isActiveScreen || gen != generation) return@launch
+                    if (!spoke && reply.isNotBlank()) {
+                        viewModel.setVoiceInfoBanner("تعذّر تشغيل الصوت حالياً — تم عرض الرد نصياً.")
+                    }
+                    finishVoiceTurn(spoke, gen, allowAutoContinue = state.voiceAutoContinue)
+                }
+            },
+            onTurnError = {
+                streamSession?.cancel()
+                if (activeStreamSession === streamSession) activeStreamSession = null
             }
-        }
+        )
     }
 
     private fun speakReply(reply: String, gen: Long, allowAutoContinue: Boolean) {
@@ -327,13 +463,15 @@ internal class AiVoiceSessionController(
         viewModel.setVoiceSpeaking(replyText = reply, isSynthesizing = prefs.voicePreferCloudHd)
         speakJob?.cancel()
         speakJob = scope.launch {
-            var spoke = false
-            try {
-                spoke = voiceSpeaker.speak(
+            val spoke = try {
+                voiceSpeaker.speak(
                     rawText = reply,
                     voiceName = prefs.voiceName,
                     speed = prefs.voiceSpeed,
                     preferCloudHd = prefs.voicePreferCloudHd,
+                    synthesizeCloudStream = { spoken, voice, onChunk ->
+                        viewModel.synthesizeVoiceReplyStream(spoken, voice, onChunk)
+                    },
                     synthesizeCloud = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) },
                     onSynthesizing = {
                         if (gen == generation) viewModel.setVoiceSpeaking(reply, isSynthesizing = true)
@@ -349,16 +487,19 @@ internal class AiVoiceSessionController(
                 throw e
             }
             if (!isActiveScreen || gen != generation) return@launch
-            viewModel.setVoiceIdle()
-            val latest = viewModel.uiState.value
-            if (spoke && allowAutoContinue && !latest.isVoiceMuted && latest.voiceMode == AiVoiceMode.CONVERSATION) {
-                autoContinueJob?.cancel()
-                autoContinueJob = scope.launch {
-                    delay(450L)
-                    if (isActiveScreen && gen == generation && viewModel.voiceState.value is AiVoiceState.Idle) {
-                        pendingAutoContinue = true
-                        requestMicPermission?.invoke()
-                    }
+            finishVoiceTurn(spoke, gen, allowAutoContinue)
+        }
+    }
+
+    private fun finishVoiceTurn(spoke: Boolean, gen: Long, allowAutoContinue: Boolean) {
+        viewModel.setVoiceIdle()
+        val latest = viewModel.uiState.value
+        if (spoke && allowAutoContinue && !latest.isVoiceMuted && latest.voiceMode == AiVoiceMode.CONVERSATION) {
+            autoContinueJob?.cancel()
+            autoContinueJob = scope.launch {
+                delay(180L)
+                if (isActiveScreen && gen == generation && viewModel.voiceState.value is AiVoiceState.Idle) {
+                    ensureMicAndListen(fromAutoContinue = true)
                 }
             }
         }

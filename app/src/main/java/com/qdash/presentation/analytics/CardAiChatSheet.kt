@@ -66,6 +66,7 @@ import com.qdash.domain.model.AiChatMessage
 import com.qdash.domain.model.ChatSender
 import com.qdash.presentation.ai.BotAvatar
 import com.qdash.presentation.ai.ChatInputBar
+import com.qdash.presentation.ai.StreamingAiBubble
 import com.qdash.presentation.ai.components.AppErrorBanner
 import com.qdash.presentation.ai.components.MarkdownMessageText
 import com.qdash.presentation.ai.components.rememberAiMessageSpeaker
@@ -132,7 +133,8 @@ fun CardAiChatSheet(
         preferCloudHd = viewModel.voicePreferCloudHd,
         speakingMessageId = speakingMessageId,
         onSpeakingIdChange = { speakingMessageId = it },
-        onSynthesize = { spoken, voice -> viewModel.synthesizeSpeech(spoken, voice) }
+        onSynthesize = { spoken, voice -> viewModel.synthesizeSpeech(spoken, voice) },
+        onSynthesizeStream = viewModel::synthesizeSpeechStream
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { viewModel.inputText.value },
@@ -269,7 +271,7 @@ fun CardAiChatSheet(
                         modelTierLabel = uiState.selectedModelName,
                         modifier = Modifier.align(Alignment.Center)
                     )
-                } else if (uiState.messages.isEmpty()) {
+                } else if (uiState.messages.isEmpty() && !uiState.isLoading) {
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
@@ -324,7 +326,14 @@ fun CardAiChatSheet(
                         }
 
                         if (uiState.isLoading) {
-                            item(key = "card_loading") { CardChatLoadingBubble() }
+                            item(key = "card_loading") {
+                                StreamingAiBubble(
+                                    streamingTextFlow = viewModel.streamingText,
+                                    listState = listState,
+                                    isCompact = true,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
                         }
                     }
                 }

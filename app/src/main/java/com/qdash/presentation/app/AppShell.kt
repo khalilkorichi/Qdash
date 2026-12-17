@@ -416,6 +416,8 @@ private fun MiniChatOverlayHost(
         },
         onTranscribeAudio = { b64 -> aiChatViewModel.transcribeAudioClip(b64) },
         onSynthesizeSpeech = { spoken, voice -> aiChatViewModel.synthesizeVoiceReply(spoken, voice) },
+        onSynthesizeSpeechStream = aiChatViewModel::synthesizeVoiceReplyStream,
+        streamingTextFlow = aiChatViewModel.streamingText,
         preferCloudStt = aiChatState.voicePreferCloudStt,
         voiceName = aiChatState.voiceName,
         voiceSpeed = aiChatState.voiceSpeed,

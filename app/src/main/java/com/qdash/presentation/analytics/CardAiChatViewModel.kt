@@ -55,6 +55,9 @@ class CardAiChatViewModel(
     private val _inputText = MutableStateFlow("")
     val inputText: StateFlow<String> = _inputText.asStateFlow()
 
+    private val _streamingText = MutableStateFlow("")
+    val streamingText: StateFlow<String> = _streamingText.asStateFlow()
+
     private var currentContext: CardAiContext? = null
     private var systemPrompt: String = ""
     private var activeJob: Job? = null
@@ -72,9 +75,11 @@ class CardAiChatViewModel(
 
     fun openSheet(cardContext: CardAiContext) {
         cancelRunningJobs()
+        aiRepository.warmUp(preferencesManager?.selectedAiModel)
         currentContext = cardContext
         systemPrompt = ""
         _inputText.value = ""
+        _streamingText.value = ""
         _uiState.update {
             it.copy(
                 isSheetOpen = true,
@@ -111,17 +116,33 @@ class CardAiChatViewModel(
     private suspend fun runAutoAnalysis(cardId: String) {
         stepJob?.cancel()
         stepJob = viewModelScope.launch {
-            delay(1400)
+            delay(550)
             _uiState.update { if (it.thinkingStep == 1) it.copy(thinkingStep = 2) else it }
         }
+        var lastEmitMs = 0L
+        var revealedStream = false
         try {
             val initialPrompt = "حلل هذه البيانات المالية للبطاقة الحالية واقترح 3 توصيات عملية لترشيد الاستهلاك وتحسين الادخار."
-            val replyText = aiRepository.sendCardMessage(
+            val replyText = aiRepository.sendCardMessageStream(
                 systemPrompt = systemPrompt,
                 history = emptyList(),
-                userMessage = initialPrompt
+                userMessage = initialPrompt,
+                onPartialText = { partial ->
+                    if (currentContext?.cardId != cardId) return@sendCardMessageStream
+                    if (!revealedStream && partial.isNotBlank()) {
+                        revealedStream = true
+                        stepJob?.cancel()
+                        _uiState.update { if (it.thinkingStep < 3) it.copy(thinkingStep = 3) else it }
+                    }
+                    val now = System.currentTimeMillis()
+                    if (partial.isEmpty() || lastEmitMs == 0L || now - lastEmitMs >= 50L) {
+                        lastEmitMs = if (partial.isEmpty()) 0L else now
+                        _streamingText.value = partial
+                    }
+                }
             )
             stepJob?.cancel()
+            _streamingText.value = ""
             if (currentContext?.cardId != cardId) return
             val aiMessage = AiChatMessage(
                 id = System.nanoTime(),
@@ -140,9 +161,11 @@ class CardAiChatViewModel(
             }
         } catch (e: CancellationException) {
             stepJob?.cancel()
+            _streamingText.value = ""
             throw e
         } catch (e: Exception) {
             stepJob?.cancel()
+            _streamingText.value = ""
             if (currentContext?.cardId != cardId) return
             _uiState.update {
                 it.copy(
@@ -209,13 +232,24 @@ class CardAiChatViewModel(
         }
 
         activeJob?.cancel()
+        _streamingText.value = ""
         activeJob = viewModelScope.launch {
+            var lastEmitMs = 0L
             try {
-                val replyText = aiRepository.sendCardMessage(
+                val replyText = aiRepository.sendCardMessageStream(
                     systemPrompt = systemPrompt,
                     history = if (appendUserMessage) historyBeforeSend else historyBeforeSend.dropLastWhile { it.sender == ChatSender.USER },
-                    userMessage = text
+                    userMessage = text,
+                    onPartialText = { partial ->
+                        if (currentContext?.cardId != cardId) return@sendCardMessageStream
+                        val now = System.currentTimeMillis()
+                        if (partial.isEmpty() || lastEmitMs == 0L || now - lastEmitMs >= 50L) {
+                            lastEmitMs = if (partial.isEmpty()) 0L else now
+                            _streamingText.value = partial
+                        }
+                    }
                 )
+                _streamingText.value = ""
                 if (currentContext?.cardId != cardId) return@launch
                 val aiMessage = AiChatMessage(
                     id = System.nanoTime(),
@@ -227,9 +261,11 @@ class CardAiChatViewModel(
                     it.copy(messages = it.messages + aiMessage, isLoading = false, error = null)
                 }
             } catch (e: CancellationException) {
+                _streamingText.value = ""
                 _uiState.update { it.copy(isLoading = false) }
                 throw e
             } catch (e: Exception) {
+                _streamingText.value = ""
                 if (currentContext?.cardId != cardId) return@launch
                 _uiState.update {
                     it.copy(
@@ -253,10 +289,17 @@ class CardAiChatViewModel(
     suspend fun synthesizeSpeech(text: String, voice: String = voiceName): Result<AiSynthesizedAudio> =
         aiRepository.synthesizeSpeech(text, voice)
 
+    suspend fun synthesizeSpeechStream(
+        text: String,
+        voice: String = voiceName,
+        onAudioChunk: suspend (bytes: ByteArray, mimeType: String) -> Unit
+    ): Result<Unit> = aiRepository.synthesizeSpeechStream(text, voice, onAudioChunk)
+
     private fun cancelRunningJobs() {
         activeJob?.cancel()
         activeJob = null
         stepJob?.cancel()
         stepJob = null
+        _streamingText.value = ""
     }
 }

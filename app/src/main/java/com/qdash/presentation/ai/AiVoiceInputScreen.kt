@@ -295,6 +295,7 @@ fun AiVoiceInputScreen(
                     messages = uiState.messages,
                     voiceText = voiceText,
                     lastVoiceReply = uiState.lastVoiceReply,
+                    streamingTextFlow = viewModel.streamingText,
                     onVoiceTextChange = viewModel::setVoiceTextEditable,
                     onQuickPromptClick = controller::onSendQuickPrompt,
                     onReplayLastReply = controller::onReplayLastReply,

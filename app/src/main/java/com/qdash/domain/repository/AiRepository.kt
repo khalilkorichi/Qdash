@@ -49,6 +49,17 @@ interface AiRepository {
         voiceMode: Boolean
     ): String = generateAiResponse(sessionTitle, userPrompt, modelId)
 
+    suspend fun generateAiResponseStream(
+        sessionTitle: String,
+        userPrompt: String,
+        modelId: String,
+        voiceMode: Boolean = false,
+        isNewSession: Boolean = false,
+        onPartialText: (String) -> Unit
+    ): String = generateAiResponse(sessionTitle, userPrompt, modelId, voiceMode).also {
+        if (it.isNotEmpty()) onPartialText(it)
+    }
+
     fun getAllSessionTitles(): Flow<List<String>>
 
     fun getAllSessionSummaries(): Flow<List<AiChatSessionSummary>> =
@@ -60,6 +71,15 @@ interface AiRepository {
     suspend fun deleteSession(sessionTitle: String)
     suspend fun deleteAllSessions() {}
     suspend fun sendCardMessage(systemPrompt: String, history: List<AiChatMessage>, userMessage: String): String
+
+    suspend fun sendCardMessageStream(
+        systemPrompt: String,
+        history: List<AiChatMessage>,
+        userMessage: String,
+        onPartialText: (String) -> Unit
+    ): String = sendCardMessage(systemPrompt, history, userMessage).also {
+        if (it.isNotEmpty()) onPartialText(it)
+    }
 
     /**
      * Isolated, stateless JSON completion for background tasks (Home insights, categorization).
@@ -112,6 +132,18 @@ interface AiRepository {
         text: String,
         voiceName: String = "Kore"
     ): Result<AiSynthesizedAudio> = Result.failure(UnsupportedOperationException("Not implemented"))
+
+    suspend fun synthesizeSpeechStream(
+        text: String,
+        voiceName: String = "Kore",
+        onAudioChunk: suspend (bytes: ByteArray, mimeType: String) -> Unit
+    ): Result<Unit> = synthesizeSpeech(text, voiceName).mapCatching { audio ->
+        onAudioChunk(audio.bytes, audio.mimeType)
+    }
+
+    fun warmUp(modelId: String? = null) {}
+
+    fun invalidateContextCache() {}
 
     fun getProviderKeySources(): Map<AiProviderType, AiKeySource> = emptyMap()
 

@@ -7,26 +7,44 @@ import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.ChatSender
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStreamReader
+import java.util.TreeMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 /**
  * Unified OpenAI-compatible Chat Completions client serving:
  * OpenRouter, OpenCode Zen, NVIDIA NIM, and AgentRouter.
  *
- * Uses only standard, documented request headers and supports multi-round parallel tool calling,
- * JSON extraction, multimodal `image_url` data URIs, and `<think>` tag stripping.
+ * Uses only standard, documented request headers and supports SSE streaming,
+ * multi-round parallel tool calling, cached compatibility quirks, multimodal
+ * `image_url` data URIs, and `<think>` tag stripping.
  */
 class OpenAiCompatibleClient(
     private val httpClient: OkHttpClient,
     private val toolExecutor: AiToolExecutor? = null
 ) {
+    private val fastPingClient: OkHttpClient by lazy {
+        httpClient.newBuilder().callTimeout(18, TimeUnit.SECONDS).readTimeout(18, TimeUnit.SECONDS).build()
+    }
+    private val unsupportedToolsModels = ConcurrentHashMap.newKeySet<String>()
+    private val unsupportedJsonFormatModels = ConcurrentHashMap.newKeySet<String>()
+
+    private fun modelKey(model: AiModelInfo): String = "${model.provider.name}:${model.apiModelId}"
+
     suspend fun generateChat(
         apiKey: String,
         model: AiModelInfo,
@@ -37,10 +55,19 @@ class OpenAiCompatibleClient(
         jsonMode: Boolean = false,
         maxTokens: Int? = null,
         temperature: Double? = null,
-        onToolCreatedTransaction: (() -> Unit)? = null
+        maxHistoryMessages: Int = 14,
+        maxAssistantHistoryChars: Int = 0,
+        onToolCreatedTransaction: (() -> Unit)? = null,
+        onDatabaseMutated: (() -> Unit)? = null,
+        onPartialText: ((String) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         requireKey(apiKey, model.provider)
-        val sanitized = AiHttpClient.sanitizeHistory(history, userPrompt)
+        val sanitized = AiHttpClient.sanitizeHistory(
+            history = history,
+            userPrompt = userPrompt,
+            maxMessages = maxHistoryMessages,
+            maxAssistantChars = maxAssistantHistoryChars
+        )
         val messages = JSONArray()
         if (!systemPrompt.isNullOrBlank()) {
             messages.put(JSONObject().put("role", "system").put("content", systemPrompt))
@@ -51,48 +78,74 @@ class OpenAiCompatibleClient(
         }
         messages.put(JSONObject().put("role", "user").put("content", userPrompt))
 
-        val effectiveMaxTokens = maxTokens ?: if (model.supportsThinking) 4096 else 2048
-        var useTools = enableTools && model.supportsTools && toolExecutor != null
-        var useJsonFormat = jsonMode && model.supportsJsonMode
+        val key = modelKey(model)
+        val effectiveMaxTokens = maxTokens ?: if (model.supportsThinking) 2048 else 1536
+        var useTools = enableTools && model.supportsTools && toolExecutor != null && key !in unsupportedToolsModels
+        var useJsonFormat = jsonMode && model.supportsJsonMode && key !in unsupportedJsonFormatModels
 
         for (round in 0..AiHttpClient.MAX_TOOL_ROUNDS) {
             val includeToolsThisRound = useTools && round < AiHttpClient.MAX_TOOL_ROUNDS
-            val responseJson = postWithRetry(
+            var emittedAny = false
+            val messageObj = executeTurnWithRetry(
                 provider = model.provider,
                 apiKey = apiKey,
-                buildBody = {
+                stream = onPartialText != null,
+                buildBody = { streaming ->
                     buildPayload(
                         apiModelId = model.apiModelId,
                         messages = messages,
                         includeTools = includeToolsThisRound && useTools,
                         jsonMode = useJsonFormat,
                         maxTokens = effectiveMaxTokens,
-                        temperature = temperature
+                        temperature = temperature,
+                        stream = streaming
                     )
                 },
                 canRetryWithoutTools = { includeToolsThisRound && useTools },
-                disableTools = { useTools = false },
+                disableTools = {
+                    useTools = false
+                    unsupportedToolsModels.add(key)
+                },
                 canRetryWithoutJsonFormat = { useJsonFormat },
-                disableJsonFormat = { useJsonFormat = false }
+                disableJsonFormat = {
+                    useJsonFormat = false
+                    unsupportedJsonFormatModels.add(key)
+                },
+                onPartialText = onPartialText?.let { cb ->
+                    { partial ->
+                        emittedAny = true
+                        cb(partial)
+                    }
+                }
             )
 
-            val messageObj = extractFirstMessage(responseJson, model.provider)
             val toolCalls = messageObj.optJSONArray("tool_calls")
-
             if (toolCalls != null && toolCalls.length() > 0 && toolExecutor != null && round < AiHttpClient.MAX_TOOL_ROUNDS) {
+                if (onPartialText != null && emittedAny) onPartialText("")
                 messages.put(JSONObject(messageObj.toString()))
-                for (i in 0 until toolCalls.length()) {
-                    val toolCall = toolCalls.optJSONObject(i) ?: continue
-                    val fnObj = toolCall.optJSONObject("function") ?: continue
-                    val fnName = fnObj.optNonNullString("name") ?: continue
-                    val callId = toolCall.optNonNullString("id") ?: "call_${round}_$i"
-                    val rawArgs = fnObj.optNonNullString("arguments") ?: "{}"
-                    val parsedArgs = try {
-                        JSONObject(rawArgs)
-                    } catch (_: Exception) {
-                        JSONObject()
-                    }
-                    val toolResult = toolExecutor.execute(fnName, parsedArgs, onToolCreatedTransaction)
+
+                val executed = coroutineScope {
+                    (0 until toolCalls.length()).mapNotNull { i ->
+                        val toolCall = toolCalls.optJSONObject(i) ?: return@mapNotNull null
+                        val fnObj = toolCall.optJSONObject("function") ?: return@mapNotNull null
+                        val fnName = fnObj.optNonNullString("name") ?: return@mapNotNull null
+                        val callId = toolCall.optNonNullString("id") ?: "call_${round}_$i"
+                        val rawArgs = fnObj.optNonNullString("arguments") ?: "{}"
+                        val parsedArgs = try {
+                            JSONObject(rawArgs)
+                        } catch (_: Exception) {
+                            JSONObject()
+                        }
+                        async {
+                            val toolResult = toolExecutor.execute(fnName, parsedArgs, onToolCreatedTransaction)
+                            if (fnName in AiToolExecutor.MUTATING_TOOLS && toolResult.optString("status") == "success") {
+                                onDatabaseMutated?.invoke()
+                            }
+                            Triple(callId, fnName, toolResult)
+                        }
+                    }.awaitAll()
+                }
+                for ((callId, fnName, toolResult) in executed) {
                     messages.put(JSONObject().apply {
                         put("role", "tool")
                         put("tool_call_id", callId)
@@ -137,7 +190,8 @@ class OpenAiCompatibleClient(
             includeTools = false,
             jsonMode = false,
             maxTokens = if (model.supportsThinking) 2048 else 1024,
-            temperature = 0.1
+            temperature = 0.1,
+            stream = false
         )
         val (code, body) = executeRaw(httpClient, model.provider, apiKey, payload)
         if (code !in 200..299) {
@@ -151,10 +205,6 @@ class OpenAiCompatibleClient(
 
     suspend fun pingModel(apiKey: String, model: AiModelInfo): Long = withContext(Dispatchers.IO) {
         requireKey(apiKey, model.provider)
-        val fastClient = httpClient.newBuilder()
-            .callTimeout(18, TimeUnit.SECONDS)
-            .readTimeout(18, TimeUnit.SECONDS)
-            .build()
         val messages = JSONArray().put(JSONObject().put("role", "user").put("content", "Reply OK"))
         val payload = buildPayload(
             apiModelId = model.apiModelId,
@@ -162,10 +212,11 @@ class OpenAiCompatibleClient(
             includeTools = false,
             jsonMode = false,
             maxTokens = if (model.supportsThinking) 256 else 32,
-            temperature = 0.0
+            temperature = 0.0,
+            stream = false
         )
         val start = System.currentTimeMillis()
-        val (code, body) = executeRaw(fastClient, model.provider, apiKey, payload)
+        val (code, body) = executeRaw(fastPingClient, model.provider, apiKey, payload)
         if (code !in 200..299) {
             throw AiHttpClient.classifyHttpError(model.provider, code, body)
         }
@@ -176,30 +227,170 @@ class OpenAiCompatibleClient(
         System.currentTimeMillis() - start
     }
 
-    private suspend fun postWithRetry(
+    private suspend fun executeTurnWithRetry(
         provider: AiProviderType,
         apiKey: String,
-        buildBody: () -> JSONObject,
+        stream: Boolean,
+        buildBody: (Boolean) -> JSONObject,
         canRetryWithoutTools: () -> Boolean,
         disableTools: () -> Unit,
         canRetryWithoutJsonFormat: () -> Boolean,
-        disableJsonFormat: () -> Unit
+        disableJsonFormat: () -> Unit,
+        onPartialText: ((String) -> Unit)?
     ): JSONObject {
+        var useStream = stream
         while (true) {
-            val (code, body) = executeRaw(httpClient, provider, apiKey, buildBody())
-            if (code in 200..299) {
-                return JSONObject(body)
+            if (useStream) {
+                when (val outcome = executeStreamTurn(provider, apiKey, buildBody(true), onPartialText)) {
+                    is StreamOutcome.Success -> return outcome.message
+                    is StreamOutcome.HttpError -> {
+                        if (canRetryWithoutTools() && AiHttpClient.isToolsUnsupportedError(outcome.code, outcome.body)) {
+                            disableTools()
+                            continue
+                        }
+                        if (canRetryWithoutJsonFormat() && (outcome.code == 400 || outcome.code == 422) && outcome.body.lowercase().contains("response_format")) {
+                            disableJsonFormat()
+                            continue
+                        }
+                        if ((outcome.code == 400 || outcome.code == 422) && outcome.body.lowercase().contains("stream")) {
+                            useStream = false
+                            continue
+                        }
+                        throw AiHttpClient.classifyHttpError(provider, outcome.code, outcome.body)
+                    }
+                }
+            } else {
+                val (code, body) = executeRaw(httpClient, provider, apiKey, buildBody(false))
+                if (code in 200..299) {
+                    return extractFirstMessage(JSONObject(body), provider)
+                }
+                if (canRetryWithoutTools() && AiHttpClient.isToolsUnsupportedError(code, body)) {
+                    disableTools()
+                    continue
+                }
+                if (canRetryWithoutJsonFormat() && (code == 400 || code == 422) && body.lowercase().contains("response_format")) {
+                    disableJsonFormat()
+                    continue
+                }
+                throw AiHttpClient.classifyHttpError(provider, code, body)
             }
-            if (canRetryWithoutTools() && AiHttpClient.isToolsUnsupportedError(code, body)) {
-                disableTools()
-                continue
-            }
-            if (canRetryWithoutJsonFormat() && (code == 400 || code == 422) && body.lowercase().contains("response_format")) {
-                disableJsonFormat()
-                continue
-            }
-            throw AiHttpClient.classifyHttpError(provider, code, body)
         }
+    }
+
+    private sealed interface StreamOutcome {
+        data class Success(val message: JSONObject) : StreamOutcome
+        data class HttpError(val code: Int, val body: String) : StreamOutcome
+    }
+
+    private suspend fun executeStreamTurn(
+        provider: AiProviderType,
+        apiKey: String,
+        payload: JSONObject,
+        onPartialText: ((String) -> Unit)?
+    ): StreamOutcome {
+        val request = buildRequest(provider, apiKey, payload, acceptSse = true)
+        return try {
+            httpClient.newCall(request).awaitResponse().use { response ->
+                val code = response.code
+                val respBody = response.body
+                if (code !in 200..299 || respBody == null) {
+                    return StreamOutcome.HttpError(code, respBody?.string().orEmpty())
+                }
+                val contentType = response.header("Content-Type").orEmpty().lowercase()
+                if (contentType.contains("application/json")) {
+                    val msg = extractFirstMessage(JSONObject(respBody.string()), provider)
+                    return StreamOutcome.Success(msg)
+                }
+                val rawContent = StringBuilder()
+                val toolCallsByIndex = TreeMap<Int, ToolCallBuilder>()
+                var lastVisibleLen = 0
+                BufferedReader(InputStreamReader(respBody.byteStream(), Charsets.UTF_8)).use { reader ->
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val line = reader.readLine() ?: break
+                        val data = AiHttpClient.extractSseData(line) ?: continue
+                        val json = try {
+                            JSONObject(data)
+                        } catch (_: Exception) {
+                            continue
+                        }
+                        val delta = json.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                        val deltaContent = delta.opt("content")
+                        if (deltaContent is String && deltaContent.isNotEmpty()) {
+                            rawContent.append(deltaContent)
+                            if (toolCallsByIndex.isEmpty() && onPartialText != null) {
+                                val visible = AiHttpClient.stripReasoningTags(rawContent.toString())
+                                if (visible.length > lastVisibleLen) {
+                                    lastVisibleLen = visible.length
+                                    onPartialText(visible)
+                                }
+                            }
+                        }
+                        val tcArr = delta.optJSONArray("tool_calls")
+                        if (tcArr != null) {
+                            for (i in 0 until tcArr.length()) {
+                                val tc = tcArr.optJSONObject(i) ?: continue
+                                val idx = tc.optInt("index", i)
+                                val builder = toolCallsByIndex.getOrPut(idx) { ToolCallBuilder() }
+                                tc.optNonNullString("id")?.let { builder.id = it }
+                                tc.optJSONObject("function")?.let { fn ->
+                                    fn.optNonNullString("name")?.let { builder.name = it }
+                                    val argsFrag = fn.opt("arguments")
+                                    if (argsFrag is String) builder.arguments.append(argsFrag)
+                                }
+                            }
+                        }
+                    }
+                }
+                val message = JSONObject().put("role", "assistant")
+                if (rawContent.isNotEmpty()) message.put("content", rawContent.toString())
+                if (toolCallsByIndex.isNotEmpty()) {
+                    val arr = JSONArray()
+                    for ((_, b) in toolCallsByIndex) {
+                        arr.put(JSONObject().apply {
+                            put("id", b.id)
+                            put("type", "function")
+                            put("function", JSONObject().put("name", b.name).put("arguments", b.arguments.toString()))
+                        })
+                    }
+                    message.put("tool_calls", arr)
+                }
+                StreamOutcome.Success(message)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiFailureException) {
+            throw e
+        } catch (e: IOException) {
+            throw AiFailureException.NetworkFailure("فشل الاتصال بخادم ${provider.displayName}: ${e.localizedMessage}", e)
+        }
+    }
+
+    private class ToolCallBuilder {
+        var id: String = ""
+        var name: String = ""
+        val arguments = StringBuilder()
+    }
+
+    private fun buildRequest(
+        provider: AiProviderType,
+        apiKey: String,
+        payload: JSONObject,
+        acceptSse: Boolean
+    ): Request {
+        val url = "${provider.baseUrl}/chat/completions"
+        val builder = Request.Builder()
+            .url(url)
+            .header("Authorization", "Bearer $apiKey")
+            .header("Content-Type", "application/json")
+            .header("User-Agent", AiHttpClient.USER_AGENT)
+            .post(payload.toString().toRequestBody(AiHttpClient.JSON_MEDIA_TYPE))
+        if (acceptSse) builder.header("Accept", "text/event-stream")
+        if (provider == AiProviderType.OPENROUTER) {
+            builder.header("HTTP-Referer", AiHttpClient.OPENROUTER_REFERER)
+            builder.header("X-Title", AiHttpClient.OPENROUTER_TITLE)
+        }
+        return builder.build()
     }
 
     private suspend fun executeRaw(
@@ -208,21 +399,9 @@ class OpenAiCompatibleClient(
         apiKey: String,
         payload: JSONObject
     ): Pair<Int, String> {
-        val url = "${provider.baseUrl}/chat/completions"
-        val builder = Request.Builder()
-            .url(url)
-            .header("Authorization", "Bearer $apiKey")
-            .header("Content-Type", "application/json")
-            .header("User-Agent", AiHttpClient.USER_AGENT)
-            .post(payload.toString().toRequestBody(AiHttpClient.JSON_MEDIA_TYPE))
-
-        if (provider == AiProviderType.OPENROUTER) {
-            builder.header("HTTP-Referer", AiHttpClient.OPENROUTER_REFERER)
-            builder.header("X-Title", AiHttpClient.OPENROUTER_TITLE)
-        }
-
+        val request = buildRequest(provider, apiKey, payload, acceptSse = false)
         return try {
-            client.newCall(builder.build()).awaitResponse().use { response ->
+            client.newCall(request).awaitResponse().use { response ->
                 response.code to (response.body?.string().orEmpty())
             }
         } catch (e: CancellationException) {
@@ -241,11 +420,13 @@ class OpenAiCompatibleClient(
         includeTools: Boolean,
         jsonMode: Boolean,
         maxTokens: Int,
-        temperature: Double?
+        temperature: Double?,
+        stream: Boolean
     ): JSONObject = JSONObject().apply {
         put("model", apiModelId)
         put("messages", messages)
         put("max_tokens", maxTokens)
+        if (stream) put("stream", true)
         if (temperature != null) put("temperature", temperature)
         if (jsonMode) put("response_format", JSONObject().put("type", "json_object"))
         if (includeTools && toolExecutor != null) {

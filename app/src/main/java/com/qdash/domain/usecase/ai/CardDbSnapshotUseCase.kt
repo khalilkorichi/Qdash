@@ -3,9 +3,11 @@ package com.qdash.domain.usecase.ai
 import com.qdash.domain.model.CardDbSnapshot
 import com.qdash.domain.model.CardAiContextType
 import com.qdash.domain.repository.*
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
-import kotlinx.coroutines.Dispatchers
 
 class CardDbSnapshotUseCase(
     private val transactionRepository: TransactionRepository,
@@ -19,19 +21,23 @@ class CardDbSnapshotUseCase(
         periodEnd: Long,
         cardType: CardAiContextType
     ): CardDbSnapshot = withContext(Dispatchers.IO) {
-        val txs = transactionRepository.getAllTransactions().first()
-            .filter { it.date in periodStart..periodEnd }
-        val accounts = accountRepository.getAllAccounts().first()
-        val budgets = budgetGoalRepository.getAllBudgetGoals().first()
-        val savings = savingRepository.getAllSavingGoals().first()
-        val categories = categoryRepository.getAllCategories().first()
-        
-        CardDbSnapshot(
-            transactions = txs,
-            accounts = accounts,
-            budgets = budgets,
-            savings = savings,
-            categories = categories
-        )
+        coroutineScope {
+            val txsDef = async {
+                transactionRepository.getAllTransactions().first()
+                    .filter { it.date in periodStart..periodEnd }
+            }
+            val accountsDef = async { accountRepository.getAllAccounts().first() }
+            val budgetsDef = async { budgetGoalRepository.getAllBudgetGoals().first() }
+            val savingsDef = async { savingRepository.getAllSavingGoals().first() }
+            val categoriesDef = async { categoryRepository.getAllCategories().first() }
+
+            CardDbSnapshot(
+                transactions = txsDef.await(),
+                accounts = accountsDef.await(),
+                budgets = budgetsDef.await(),
+                savings = savingsDef.await(),
+                categories = categoriesDef.await()
+            )
+        }
     }
 }

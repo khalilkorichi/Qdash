@@ -140,7 +140,8 @@ fun AiChatScreen(
         preferCloudHd = uiState.voicePreferCloudHd,
         speakingMessageId = uiState.speakingMessageId,
         onSpeakingIdChange = viewModel::setSpeakingMessageId,
-        onSynthesize = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) }
+        onSynthesize = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) },
+        onSynthesizeStream = viewModel::synthesizeVoiceReplyStream
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { viewModel.inputText.value },
@@ -149,6 +150,8 @@ fun AiChatScreen(
         onTextUpdated = viewModel::setInputText,
         onBeforeStart = speaker.stop
     )
+
+    LaunchedEffect(Unit) { viewModel.warmUpAi() }
 
     LaunchedEffect(initialMessage) {
         if (!initialMessage.isNullOrBlank()) viewModel.preFillMessage(initialMessage)
@@ -267,7 +270,10 @@ fun AiChatScreen(
                                     modifier = Modifier.fillMaxSize().padding(16.dp),
                                     contentAlignment = Alignment.BottomCenter
                                 ) {
-                                    TypingIndicator(visible = true, modifier = Modifier.fillMaxWidth())
+                                    StreamingAiBubble(
+                                        streamingTextFlow = viewModel.streamingText,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
                                 }
                             } else {
                                 AiChatEmptyState(
@@ -284,6 +290,7 @@ fun AiChatScreen(
                                 categories = uiState.categories,
                                 isAiTyping = uiState.isAiTyping,
                                 listState = listState,
+                                streamingTextFlow = viewModel.streamingText,
                                 speakingMessageId = uiState.speakingMessageId,
                                 onToggleSpeak = { msg -> speaker.toggle(msg.id, msg.text) },
                                 onConfirmDraft = viewModel::confirmDraft,

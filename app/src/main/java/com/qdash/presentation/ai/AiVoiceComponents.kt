@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qdash.domain.ai.AiVoiceOption
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
@@ -95,6 +96,7 @@ import com.qdash.ui.designsystem.components.AppCircleIconButton
 import com.qdash.ui.designsystem.tokens.ColorTokens
 import com.qdash.ui.designsystem.tokens.ShapeTokens
 import com.qdash.ui.theme.LocalIsDarkTheme
+import kotlinx.coroutines.flow.StateFlow
 import kotlin.math.PI
 import kotlin.math.sin
 
@@ -356,6 +358,7 @@ internal fun VoiceTranscriptPanel(
     messages: List<AiChatMessage>,
     voiceText: String,
     lastVoiceReply: String,
+    streamingTextFlow: StateFlow<String>? = null,
     onVoiceTextChange: (String) -> Unit,
     onQuickPromptClick: (String) -> Unit,
     onReplayLastReply: () -> Unit,
@@ -419,7 +422,7 @@ internal fun VoiceTranscriptPanel(
     val hasTransientRow = (state is AiVoiceState.Listening && voiceText.isNotBlank()) ||
         state is AiVoiceState.Processing ||
         state is AiVoiceState.Thinking ||
-        (state is AiVoiceState.Speaking && state.isSynthesizing)
+        state is AiVoiceState.Speaking
 
     LaunchedEffect(recentMessages.size, hasTransientRow, voiceText) {
         val total = recentMessages.size + if (hasTransientRow) 1 else 0
@@ -496,40 +499,12 @@ internal fun VoiceTranscriptPanel(
                     }
                     if (hasTransientRow) {
                         item(key = "voice_transient") {
-                            val label = when {
-                                state is AiVoiceState.Listening && voiceText.isNotBlank() -> voiceText
-                                state is AiVoiceState.Processing -> "جارٍ فهم كلامك..."
-                                state is AiVoiceState.Thinking -> "يفكر قداشّ في الرد..."
-                                state is AiVoiceState.Speaking && state.isSynthesizing -> "جارٍ تجهيز الصوت..."
-                                else -> ""
-                            }
-                            if (label.isNotBlank()) {
-                                Surface(
-                                    shape = ShapeTokens.Lg,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        if (state !is AiVoiceState.Listening) {
-                                            CircularProgressIndicator(
-                                                modifier = Modifier.size(14.dp),
-                                                strokeWidth = 2.dp
-                                            )
-                                        }
-                                        Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            textAlign = TextAlign.Start,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
+                            VoiceTransientRow(
+                                state = state,
+                                voiceText = voiceText,
+                                lastPersistedAiText = recentMessages.lastOrNull()?.takeIf { !it.isUser }?.text,
+                                streamingTextFlow = streamingTextFlow
+                            )
                         }
                     }
                 }
@@ -561,6 +536,89 @@ internal fun VoiceTranscriptPanel(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun VoiceTransientRow(
+    state: AiVoiceState,
+    voiceText: String,
+    lastPersistedAiText: String?,
+    streamingTextFlow: StateFlow<String>?
+) {
+    val streamed = if (streamingTextFlow != null && (state is AiVoiceState.Thinking || state is AiVoiceState.Speaking)) {
+        streamingTextFlow.collectAsStateWithLifecycle().value.trim()
+    } else ""
+
+    if (streamed.isNotEmpty() && streamed != lastPersistedAiText) {
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.End
+            ) {
+                Text(
+                    text = if (state is AiVoiceState.Speaking && state.isSynthesizing) "قداشّ · يجهّز الصوت..." else "قداشّ",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
+                )
+                Surface(
+                    shape = RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp, bottomStart = 16.dp, bottomEnd = 4.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    modifier = Modifier.widthIn(max = 320.dp)
+                ) {
+                    Text(
+                        text = streamed,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            lineHeight = 21.sp,
+                            textDirection = TextDirection.ContentOrRtl
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                    )
+                }
+            }
+        }
+        return
+    }
+
+    val label = when {
+        state is AiVoiceState.Listening && voiceText.isNotBlank() -> voiceText
+        state is AiVoiceState.Processing -> "جارٍ فهم كلامك..."
+        state is AiVoiceState.Thinking -> "يفكر قداشّ في الرد..."
+        state is AiVoiceState.Speaking && state.isSynthesizing -> "جارٍ تجهيز الصوت..."
+        else -> ""
+    }
+    if (label.isNotBlank()) {
+        Surface(
+            shape = ShapeTokens.Lg,
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Row(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (state !is AiVoiceState.Listening) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(14.dp),
+                        strokeWidth = 2.dp
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Start,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

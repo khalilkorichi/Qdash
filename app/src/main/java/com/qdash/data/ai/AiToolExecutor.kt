@@ -1,5 +1,6 @@
 package com.qdash.data.ai
 
+import com.qdash.core.utils.FormatterUtils
 import com.qdash.data.categorization.AlgerianKeywordDictionary
 import com.qdash.data.categorization.KeywordMatcher
 import com.qdash.domain.model.Category
@@ -11,11 +12,12 @@ import com.qdash.domain.repository.AccountRepository
 import com.qdash.domain.repository.CategoryRepository
 import com.qdash.domain.repository.TransactionRepository
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
-import java.util.Date
 import java.util.Locale
 
 /**
@@ -28,31 +30,39 @@ class AiToolExecutor(
 ) {
     private val keywordMatcher = KeywordMatcher()
 
-    fun buildGeminiFunctionDeclarations(): JSONArray = JSONArray().apply {
-        for (spec in TOOL_SPECS) {
-            put(JSONObject().apply {
-                put("name", spec.name)
-                put("description", spec.description)
-                if (spec.properties.isNotEmpty()) {
-                    put("parameters", buildSchema(spec, uppercaseTypes = true))
-                }
-            })
+    private val cachedGeminiDeclarations: JSONArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        JSONArray().apply {
+            for (spec in TOOL_SPECS) {
+                put(JSONObject().apply {
+                    put("name", spec.name)
+                    put("description", spec.description)
+                    if (spec.properties.isNotEmpty()) {
+                        put("parameters", buildSchema(spec, uppercaseTypes = true))
+                    }
+                })
+            }
         }
     }
 
-    fun buildOpenAiToolsJson(): JSONArray = JSONArray().apply {
-        for (spec in TOOL_SPECS) {
-            put(JSONObject().apply {
-                put("type", "function")
-                put("function", JSONObject().apply {
-                    put("name", spec.name)
-                    put("description", spec.description)
-                    // Always include an explicit object schema for strict OpenAI-compatible gateways
-                    put("parameters", buildSchema(spec, uppercaseTypes = false))
+    private val cachedOpenAiTools: JSONArray by lazy(LazyThreadSafetyMode.PUBLICATION) {
+        JSONArray().apply {
+            for (spec in TOOL_SPECS) {
+                put(JSONObject().apply {
+                    put("type", "function")
+                    put("function", JSONObject().apply {
+                        put("name", spec.name)
+                        put("description", spec.description)
+                        // Always include an explicit object schema for strict OpenAI-compatible gateways
+                        put("parameters", buildSchema(spec, uppercaseTypes = false))
+                    })
                 })
-            })
+            }
         }
     }
+
+    fun buildGeminiFunctionDeclarations(): JSONArray = cachedGeminiDeclarations
+
+    fun buildOpenAiToolsJson(): JSONArray = cachedOpenAiTools
 
     suspend fun execute(
         name: String,
@@ -100,11 +110,12 @@ class AiToolExecutor(
         val days = args.optInt("days", 0).coerceIn(0, 3650)
         val cutoff = if (days > 0) System.currentTimeMillis() - days * 86_400_000L else 0L
 
-        val categories = categoryRepository.getAllCategories().first().associateBy { it.id }
-        val accounts = accountRepository.getAllAccounts().first().associateBy { it.id }
-        val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-
-        val all = transactionRepository.getAllTransactions().first()
+        val (categories, accounts, all) = coroutineScope {
+            val catDef = async { categoryRepository.getAllCategories().first().associateBy { it.id } }
+            val accDef = async { accountRepository.getAllAccounts().first().associateBy { it.id } }
+            val txDef = async { transactionRepository.getAllTransactions().first() }
+            Triple(catDef.await(), accDef.await(), txDef.await())
+        }
         val filtered = all
             .asSequence()
             .filter { cutoff == 0L || it.date >= cutoff }
@@ -125,7 +136,7 @@ class AiToolExecutor(
                 put("categoryId", tr.categoryId ?: JSONObject.NULL)
                 put("categoryName", categories[tr.categoryId]?.name ?: "")
                 put("note", tr.note ?: "")
-                put("date", dateFormat.format(Date(tr.date)))
+                put("date", FormatterUtils.formatIsoDateTime(tr.date, '-').substring(0, 10))
             })
         }
         return JSONObject()
@@ -387,6 +398,13 @@ class AiToolExecutor(
     )
 
     companion object {
+        val MUTATING_TOOLS: Set<String> = setOf(
+            "create_transaction",
+            "create_category",
+            "update_transaction",
+            "delete_transaction"
+        )
+
         private val TOOL_SPECS = listOf(
             ToolSpec(
                 name = "get_accounts",

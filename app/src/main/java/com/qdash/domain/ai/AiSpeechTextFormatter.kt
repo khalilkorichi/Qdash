@@ -105,4 +105,96 @@ object AiSpeechTextFormatter {
         if (current.isNotEmpty()) chunks.add(current.toString().trim())
         return chunks
     }
+
+    /**
+     * Splits spoken text with a compact leading chunk for faster time-to-first-audio
+     * when using non-streaming synthesis or chunked TTS fallback.
+     */
+    fun splitForStreaming(
+        spokenText: String,
+        firstChunkMaxChars: Int = 110,
+        nextChunkMaxChars: Int = 260
+    ): List<String> {
+        val clean = spokenText.trim()
+        if (clean.isEmpty()) return emptyList()
+        if (clean.length <= firstChunkMaxChars) return listOf(clean)
+
+        val firstEnd = findPreferredBreak(clean, firstChunkMaxChars)
+        if (firstEnd <= 0 || firstEnd >= clean.length) {
+            return splitIntoChunks(clean, nextChunkMaxChars)
+        }
+        val head = clean.substring(0, firstEnd).trim()
+        val tail = clean.substring(firstEnd).trim()
+        val result = mutableListOf<String>()
+        if (head.isNotEmpty()) result.add(head)
+        if (tail.isNotEmpty()) result.addAll(splitIntoChunks(tail, nextChunkMaxChars))
+        return result
+    }
+
+    /**
+     * Extracts complete sentences from a growing LLM-stream [buffer] so TTS synthesis can
+     * start while the rest of the reply is still streaming. Returns `(readySentences, tail)`.
+     */
+    fun extractReadySentences(
+        buffer: String,
+        isFirst: Boolean,
+        minFirstChars: Int = 18,
+        minNextChars: Int = 20,
+        commaSplitChars: Int = 95
+    ): Pair<List<String>, String> {
+        if (buffer.isBlank()) return emptyList<String>() to buffer
+        val ready = mutableListOf<String>()
+        var start = 0
+        var firstPending = isFirst
+        var i = 0
+        while (i < buffer.length) {
+            val ch = buffer[i]
+            val isDecimalDot = ch == '.' &&
+                i > 0 && i + 1 < buffer.length &&
+                buffer[i - 1].isDigit() && buffer[i + 1].isDigit()
+            val isSentenceEnd = (!isDecimalDot && (ch == '.' || ch == '؟' || ch == '!')) || ch == '\n'
+            if (isSentenceEnd) {
+                val end = i + 1
+                val segment = buffer.substring(start, end).trim()
+                val minLen = if (firstPending) minFirstChars else minNextChars
+                if (segment.length >= minLen) {
+                    ready.add(segment)
+                    start = end
+                    firstPending = false
+                }
+            }
+            i++
+        }
+        var tail = buffer.substring(start)
+        if (firstPending && tail.trim().length >= commaSplitChars) {
+            val trimmedStart = tail.indexOfFirst { !it.isWhitespace() }.coerceAtLeast(0)
+            val slice = tail.substring(trimmedStart)
+            val commaIdx = slice.lastIndexOfAny(charArrayOf('،', '؛', ',', ';'))
+            if (commaIdx >= minFirstChars) {
+                val segment = slice.substring(0, commaIdx + 1).trim()
+                if (segment.isNotEmpty()) {
+                    ready.add(segment)
+                    tail = slice.substring(commaIdx + 1)
+                }
+            }
+        }
+        return ready to tail
+    }
+
+    private fun findPreferredBreak(text: String, maxChars: Int): Int {
+        val limit = minOf(maxChars, text.length)
+        for (i in limit - 1 downTo limit / 3) {
+            val ch = text[i]
+            if (ch == '.' || ch == '؟' || ch == '!') {
+                val isDecimal = ch == '.' && i > 0 && i + 1 < text.length &&
+                    text[i - 1].isDigit() && text[i + 1].isDigit()
+                if (!isDecimal) return i + 1
+            }
+        }
+        for (i in limit - 1 downTo limit / 2) {
+            if (text[i] == '،' || text[i] == '؛' || text[i] == ',') return i + 1
+        }
+        val space = text.lastIndexOf(' ', limit - 1)
+        return if (space > limit / 3) space else limit
+    }
 }

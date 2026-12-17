@@ -63,6 +63,7 @@ import com.qdash.presentation.ai.AiModelInfo
 import com.qdash.presentation.ai.BotAvatar
 import com.qdash.presentation.ai.ChatInputBar
 import com.qdash.presentation.ai.DraftField
+import com.qdash.presentation.ai.StreamingAiBubble
 import com.qdash.presentation.ai.TypingIndicator
 import com.qdash.ui.designsystem.components.AppCircleIconButton
 import com.qdash.ui.designsystem.tokens.ShapeTokens
@@ -142,6 +143,8 @@ fun MiniChatOverlay(
     onVoiceAssistantClick: (() -> Unit)? = null,
     onTranscribeAudio: (suspend (String) -> Result<String>)? = null,
     onSynthesizeSpeech: (suspend (String, String) -> Result<AiSynthesizedAudio>)? = null,
+    onSynthesizeSpeechStream: CloudTtsStreamer? = null,
+    streamingTextFlow: StateFlow<String>? = null,
     preferCloudStt: Boolean = false,
     voiceName: String = "Kore",
     voiceSpeed: Float = 1.0f,
@@ -163,7 +166,8 @@ fun MiniChatOverlay(
         preferCloudHd = preferCloudHdTts,
         speakingMessageId = speakingMessageId,
         onSpeakingIdChange = { speakingMessageId = it },
-        onSynthesize = onSynthesizeSpeech
+        onSynthesize = onSynthesizeSpeech,
+        onSynthesizeStream = onSynthesizeSpeechStream
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { inputTextFlow.value },
@@ -409,7 +413,16 @@ fun MiniChatOverlay(
 
                         if (isLoading) {
                             item(key = "mini_loading") {
-                                TypingIndicator(visible = true, modifier = Modifier.fillMaxWidth())
+                                if (streamingTextFlow != null) {
+                                    StreamingAiBubble(
+                                        streamingTextFlow = streamingTextFlow,
+                                        listState = listState,
+                                        isCompact = true,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    TypingIndicator(visible = true, modifier = Modifier.fillMaxWidth())
+                                }
                             }
                         }
                     }

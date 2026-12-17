@@ -9,7 +9,6 @@ import com.qdash.domain.ai.AiProviderStatus
 import com.qdash.domain.ai.AiProviderType
 import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.AiVoiceState
-import com.qdash.domain.model.ChatSender
 import com.qdash.domain.repository.AccountRepository
 import com.qdash.domain.repository.AiRepository
 import com.qdash.domain.repository.CategoryRepository
@@ -22,6 +21,7 @@ import com.qdash.domain.usecase.ai.GetWalletDistributionUseCase
 import com.qdash.domain.usecase.transfer.TransferBetweenAccountsUseCase
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -51,6 +51,10 @@ class AiChatViewModel(
 
     private val _inputText = MutableStateFlow("")
     val inputText: StateFlow<String> = _inputText.asStateFlow()
+
+    // Kept outside AiChatUiState so streaming tokens only recompose the active streaming bubble.
+    private val _streamingText = MutableStateFlow("")
+    val streamingText: StateFlow<String> = _streamingText.asStateFlow()
 
     internal val pendingDraftIds = mutableSetOf<String>()
 
@@ -139,9 +143,15 @@ class AiChatViewModel(
         generateProactiveInsights()
     }
 
+    fun warmUpAi() {
+        aiRepository.warmUp(_uiState.value.selectedModelId)
+    }
+
     fun selectModel(modelId: String) {
         preferencesManager.selectedAiModel = modelId
-        _uiState.update { it.copy(selectedModelId = preferencesManager.selectedAiModel, error = null) }
+        val selected = preferencesManager.selectedAiModel
+        _uiState.update { it.copy(selectedModelId = selected, error = null) }
+        aiRepository.warmUp(selected)
     }
 
     /**
@@ -213,6 +223,7 @@ class AiChatViewModel(
     fun selectSession(sessionTitle: String) {
         sendMessageJob?.cancel()
         sendMessageJob = null
+        _streamingText.value = ""
         didRestoreLastSession = true
         preferencesManager.lastActiveAiSessionTitle = if (sessionTitle == NEW_SESSION_TITLE) "" else sessionTitle
         _uiState.update {
@@ -225,6 +236,9 @@ class AiChatViewModel(
             )
         }
         loadSessionMessages(sessionTitle)
+        if (sessionTitle == NEW_SESSION_TITLE && _uiState.value.proactiveInsights.isEmpty()) {
+            generateProactiveInsights()
+        }
     }
 
     fun createNewSession() {
@@ -262,121 +276,13 @@ class AiChatViewModel(
             ) { dbMessages, accounts, categories ->
                 Triple(dbMessages, accounts, categories)
             }.distinctUntilChanged().collectLatest { (dbMessages, accounts, categories) ->
-                val previousById = _uiState.value.messages.associateBy { it.id }
-                val categoriesById = categories.associateBy { it.id }
-                val accountsById = accounts.associateBy { it.id }
-                var lastUserPrompt: String? = null
-                var turnSmartBoxAssigned = false
-
-                val uiMessages = dbMessages.map { msg ->
-                    val isAiMessage = msg.sender == ChatSender.AI
-                    if (!isAiMessage) {
-                        lastUserPrompt = msg.message
-                        turnSmartBoxAssigned = false
-                    }
-
-                    val msgIdStr = msg.id.toString()
-                    val prev = previousById[msgIdStr]
-                    val rawMessage = msg.message
-                    val formattedText = if (rawMessage.contains("[NEXT]")) {
-                        rawMessage.replace("[NEXT]", "\n\n").trim()
-                    } else {
-                        rawMessage.trim()
-                    }
-
-                    if (!isAiMessage && prev != null && prev.isUser && prev.timestamp == msg.timestamp && prev.text == formattedText) {
-                        return@map prev
-                    }
-
-                    val boxType = if (isAiMessage && !turnSmartBoxAssigned) {
-                        parser.resolveSmartBoxType(lastUserPrompt, rawMessage, accounts)
-                    } else SmartBoxType.NONE
-
-                    val isDraftConfirmed = msg.draftStatus == "CONFIRMED"
-                    val isDraftCancelled = msg.draftStatus == "CANCELLED"
-
-                    if (isAiMessage && boxType == SmartBoxType.NONE && prev != null && !prev.isUser &&
-                        prev.timestamp == msg.timestamp &&
-                        prev.isConfirmed == isDraftConfirmed &&
-                        prev.isCancelled == isDraftCancelled &&
-                        prev.text == formattedText &&
-                        prev.draftTransaction == null &&
-                        prev.transferDraftState == null &&
-                        prev.walletSnapshot == null &&
-                        prev.recentActivitySummary == null &&
-                        prev.walletDistributionSuggestion == null &&
-                        prev.lowBalanceAlertState == null &&
-                        prev.selectedAccountDetailsState == null
-                    ) {
-                        return@map prev
-                    }
-
-                    val draftTx = if (boxType == SmartBoxType.TRANSACTION_DRAFT) {
-                        parser.parseDraftTransactionFromText(rawMessage, accounts, categories)
-                            ?: lastUserPrompt?.let { parser.parseDraftTransactionFromText(it, accounts, categories) }
-                    } else null
-
-                    val transferDraft = if (boxType == SmartBoxType.TRANSFER_DRAFT) {
-                        parser.parseTransferDraftFromText(rawMessage, accounts)
-                            ?: lastUserPrompt?.let { parser.parseTransferDraftFromText(it, accounts) }
-                    } else null
-
-                    val walletSnapshot = if (boxType == SmartBoxType.WALLET_BALANCE) parser.buildWalletSnapshot(accounts) else null
-                    val recentActivity = if (boxType == SmartBoxType.RECENT_ACTIVITY) parser.getRecentActivitySummary() else null
-                    val walletDistribution = if (boxType == SmartBoxType.WALLET_DISTRIBUTION) parser.getWalletDistributionSuggestion() else null
-                    val lowBalanceAlert = if (boxType == SmartBoxType.LOW_BALANCE_ALERT) parser.evaluateLowBalanceAlerts() else null
-                    val selectedAccountDetails = if (boxType == SmartBoxType.SELECTED_ACCOUNT) {
-                        parser.buildSelectedAccountDetails(lastUserPrompt ?: rawMessage, accounts)
-                    } else null
-
-                    val quickImpactPreview = if (isAiMessage && draftTx != null && !isDraftConfirmed && !isDraftCancelled) {
-                        parser.getQuickImpactPreview(draftTx.amount, draftTx.type, draftTx.categoryId, draftTx.accountId)
-                            .takeIf { it.budgetLimit != null || it.goalName != null || it.debtName != null }
-                    } else null
-
-                    if (draftTx != null || transferDraft != null || walletSnapshot != null ||
-                        recentActivity != null || walletDistribution != null ||
-                        lowBalanceAlert != null || selectedAccountDetails != null
-                    ) {
-                        turnSmartBoxAssigned = true
-                    }
-
-                    val keepEdits = prev != null && !isDraftConfirmed && !isDraftCancelled
-                    val resolvedCategoryId = (if (keepEdits) prev.editedCategoryId else null) ?: draftTx?.categoryId
-                    val resolvedAccountId = (if (keepEdits) prev.editedAccountId else null) ?: draftTx?.accountId
-                    AiChatMessage(
-                        id = msgIdStr,
-                        text = formattedText,
-                        isUser = !isAiMessage,
-                        timestamp = msg.timestamp,
-                        draftTransaction = draftTx,
-                        editedAmount = if (keepEdits) prev.editedAmount else null,
-                        editedType = if (keepEdits) prev.editedType else null,
-                        editedNote = if (keepEdits) prev.editedNote else null,
-                        editedCategoryId = if (keepEdits) prev.editedCategoryId else null,
-                        editedAccountId = if (keepEdits) prev.editedAccountId else null,
-                        categoryName = resolvedCategoryId?.let { categoriesById[it]?.name } ?: "غير محدد",
-                        accountName = resolvedAccountId?.let { accountsById[it]?.name } ?: "غير محدد",
-                        isConfirmed = isDraftConfirmed,
-                        isCancelled = isDraftCancelled,
-                        walletSnapshot = walletSnapshot,
-                        recentActivitySummary = recentActivity,
-                        walletDistributionSuggestion = walletDistribution,
-                        lowBalanceAlertState = lowBalanceAlert,
-                        transferDraftState = transferDraft,
-                        selectedAccountDetailsState = selectedAccountDetails,
-                        quickImpactPreviewState = quickImpactPreview,
-                        editedTransferAmount = if (keepEdits) prev.editedTransferAmount else null,
-                        editedTransferFromAccountId = if (keepEdits) prev.editedTransferFromAccountId else null,
-                        editedTransferToAccountId = if (keepEdits) prev.editedTransferToAccountId else null,
-                        editedTransferNote = if (keepEdits) prev.editedTransferNote else null,
-                        transferFromAccountName = transferDraft?.fromAccountId?.let { accountsById[it]?.name } ?: "غير محدد",
-                        transferToAccountName = transferDraft?.toAccountId?.let { accountsById[it]?.name } ?: "غير محدد",
-                        isTransferConfirmed = isDraftConfirmed,
-                        isTransferCancelled = isDraftCancelled,
-                        editedLowBalanceLimit = prev?.editedLowBalanceLimit
-                    )
-                }
+                val uiMessages = AiChatMessageMapper.map(
+                    dbMessages = dbMessages,
+                    previousMessages = _uiState.value.messages,
+                    accounts = accounts,
+                    categories = categories,
+                    parser = parser
+                )
                 _uiState.update { it.copy(messages = uiMessages) }
             }
         }
@@ -398,7 +304,9 @@ class AiChatViewModel(
     }
 
     fun toggleMiniChat() {
-        _uiState.update { it.copy(isMiniChatOpen = !it.isMiniChatOpen) }
+        val opening = !_uiState.value.isMiniChatOpen
+        _uiState.update { it.copy(isMiniChatOpen = opening) }
+        if (opening) warmUpAi()
     }
 
     fun setInputText(text: String) {
@@ -413,12 +321,14 @@ class AiChatViewModel(
     fun stopGenerating() {
         sendMessageJob?.cancel()
         sendMessageJob = null
+        _streamingText.value = ""
         _uiState.update { it.copy(isLoading = false, isAiTyping = false) }
     }
 
     fun sendMessage(
         text: String = _inputText.value,
         voiceMode: Boolean = false,
+        onPartialReply: ((String) -> Unit)? = null,
         onReplyReady: ((String) -> Unit)? = null,
         onError: ((AiErrorState) -> Unit)? = null
     ) {
@@ -427,6 +337,7 @@ class AiChatViewModel(
 
         didRestoreLastSession = true
         _inputText.value = ""
+        _streamingText.value = ""
         _uiState.update {
             it.copy(isLoading = true, isAiTyping = true, error = null, lastFailedText = null)
         }
@@ -434,10 +345,9 @@ class AiChatViewModel(
         val activeModelId = _uiState.value.selectedModelId
         sendMessageJob = viewModelScope.launch {
             var sessionTitle = _uiState.value.currentSessionTitle
-            if (sessionTitle == NEW_SESSION_TITLE) {
-                val existingTitles = runCatching { aiRepository.getAllSessionTitles().first() }
-                    .getOrDefault(_uiState.value.sessions)
-                sessionTitle = buildUniqueSessionTitle(trimmedText, existingTitles)
+            val isNewSession = sessionTitle == NEW_SESSION_TITLE
+            if (isNewSession) {
+                sessionTitle = buildUniqueSessionTitle(trimmedText, _uiState.value.sessions)
                 preferencesManager.lastActiveAiSessionTitle = sessionTitle
                 _uiState.update { it.copy(currentSessionTitle = sessionTitle) }
                 loadSessionMessages(sessionTitle)
@@ -445,9 +355,35 @@ class AiChatViewModel(
                 preferencesManager.lastActiveAiSessionTitle = sessionTitle
             }
 
+            var lastUiEmitMs = 0L
             try {
-                val reply = aiRepository.generateAiResponse(sessionTitle, trimmedText, activeModelId, voiceMode = voiceMode)
+                val reply = aiRepository.generateAiResponseStream(
+                    sessionTitle = sessionTitle,
+                    userPrompt = trimmedText,
+                    modelId = activeModelId,
+                    voiceMode = voiceMode,
+                    isNewSession = isNewSession,
+                    onPartialText = { partial ->
+                        onPartialReply?.invoke(partial)
+                        if (_uiState.value.currentSessionTitle != sessionTitle) return@generateAiResponseStream
+                        val nowMs = System.currentTimeMillis()
+                        if (partial.isEmpty() || lastUiEmitMs == 0L || nowMs - lastUiEmitMs >= STREAM_UI_THROTTLE_MS) {
+                            lastUiEmitMs = if (partial.isEmpty()) 0L else nowMs
+                            _streamingText.value = partial
+                        }
+                    }
+                )
                 if (_uiState.value.currentSessionTitle == sessionTitle) {
+                    if (reply.isNotEmpty()) _streamingText.value = reply
+                    // Notify voice/listeners immediately (0 ms wait) before yielding for Room row emission
+                    onReplyReady?.invoke(reply)
+                    val waitDeadline = System.currentTimeMillis() + 180L
+                    while (System.currentTimeMillis() < waitDeadline) {
+                        val last = _uiState.value.messages.lastOrNull()
+                        if (last != null && !last.isUser && last.text == reply) break
+                        delay(16L)
+                    }
+                    _streamingText.value = ""
                     _uiState.update { state ->
                         val model = AiModelCatalog.resolveModel(activeModelId)
                         state.copy(
@@ -456,13 +392,13 @@ class AiChatViewModel(
                             providerStatuses = state.providerStatuses + (model.provider to AiProviderStatus.CONNECTED)
                         )
                     }
-                    onReplyReady?.invoke(reply)
                 }
-                generateProactiveInsights()
             } catch (e: CancellationException) {
+                _streamingText.value = ""
                 _uiState.update { it.copy(isLoading = false, isAiTyping = false) }
                 throw e
             } catch (e: Exception) {
+                _streamingText.value = ""
                 val errorState = e.toAiErrorState()
                 if (_uiState.value.currentSessionTitle == sessionTitle) {
                     val model = AiModelCatalog.resolveModel(activeModelId)
@@ -514,6 +450,7 @@ class AiChatViewModel(
 
     companion object {
         const val NEW_SESSION_TITLE = "محادثة جديدة"
+        private const val STREAM_UI_THROTTLE_MS = 50L
 
         internal fun buildUniqueSessionTitle(prompt: String, existingSessions: List<String>): String =
             AiSessionTitleFormatter.buildUnique(prompt, existingSessions, NEW_SESSION_TITLE)

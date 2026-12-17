@@ -88,6 +88,8 @@ fun AiChatViewModel.sendVoiceMessage(text: String) {
 
 fun AiChatViewModel.sendVoiceConversationTurn(
     spokenText: String,
+    onPartialReply: ((String) -> Unit)? = null,
+    onTurnError: (() -> Unit)? = null,
     onReplyReady: (String) -> Unit
 ) {
     val trimmed = spokenText.trim()
@@ -101,11 +103,13 @@ fun AiChatViewModel.sendVoiceConversationTurn(
     sendMessage(
         text = trimmed,
         voiceMode = true,
+        onPartialReply = onPartialReply,
         onReplyReady = { reply ->
             _uiState.update { it.copy(lastVoiceReply = reply) }
             onReplyReady(reply)
         },
         onError = { err ->
+            onTurnError?.invoke()
             setVoiceError(err.message, canRetry = err.canRetry)
         }
     )
@@ -157,6 +161,12 @@ suspend fun AiChatViewModel.synthesizeVoiceReply(
     text: String,
     voiceName: String = _uiState.value.voiceName
 ): Result<AiSynthesizedAudio> = aiRepository.synthesizeSpeech(text, voiceName)
+
+suspend fun AiChatViewModel.synthesizeVoiceReplyStream(
+    text: String,
+    voiceName: String = _uiState.value.voiceName,
+    onAudioChunk: suspend (bytes: ByteArray, mimeType: String) -> Unit
+): Result<Unit> = aiRepository.synthesizeSpeechStream(text, voiceName, onAudioChunk)
 
 fun AiChatViewModel.renameSession(oldTitle: String, rawNewTitle: String) {
     viewModelScope.launch {

@@ -1,6 +1,7 @@
 package com.qdash.presentation.ai.components
 
 import android.Manifest
+import android.content.pm.PackageManager
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -14,6 +15,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
 import com.qdash.domain.repository.AiSynthesizedAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -147,13 +149,7 @@ fun rememberInlineDictationState(
         isTranscribing = false
     }
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        if (!granted) {
-            Toast.makeText(context, "يرجى منح إذن الميكروفون للاستخدام الصوتي.", Toast.LENGTH_SHORT).show()
-            return@rememberLauncherForActivityResult
-        }
+    fun startAfterPermissionGranted() {
         latestOnBeforeStart()
         val useCloud = (latestPreferCloud || !speechHelper.isAvailable()) && latestTranscribe != null
         if (useCloud) {
@@ -180,6 +176,16 @@ fun rememberInlineDictationState(
         }
     }
 
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        if (!granted) {
+            Toast.makeText(context, "يرجى منح إذن الميكروفون للاستخدام الصوتي.", Toast.LENGTH_SHORT).show()
+            return@rememberLauncherForActivityResult
+        }
+        startAfterPermissionGranted()
+    }
+
     DisposableEffect(speechHelper, audioRecorder) {
         onDispose {
             transcribeJob?.cancel()
@@ -193,8 +199,13 @@ fun rememberInlineDictationState(
         isTranscribing = isTranscribing,
         toggle = {
             if (isTranscribing) return@InlineDictationState
-            if (isDictating) stopAndTranscribe()
-            else permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            if (isDictating) {
+                stopAndTranscribe()
+            } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                startAfterPermissionGranted()
+            } else {
+                permissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
         },
         cancel = ::cancel
     )
@@ -216,7 +227,8 @@ fun rememberAiMessageSpeaker(
     preferCloudHd: Boolean,
     speakingMessageId: String?,
     onSpeakingIdChange: (String?) -> Unit,
-    onSynthesize: (suspend (String, String) -> Result<AiSynthesizedAudio>)?
+    onSynthesize: (suspend (String, String) -> Result<AiSynthesizedAudio>)?,
+    onSynthesizeStream: CloudTtsStreamer? = null
 ): AiMessageSpeakerState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -228,6 +240,7 @@ fun rememberAiMessageSpeaker(
     val latestSpeakingId by rememberUpdatedState(speakingMessageId)
     val latestOnSpeakingIdChange by rememberUpdatedState(onSpeakingIdChange)
     val latestOnSynthesize by rememberUpdatedState(onSynthesize)
+    val latestOnSynthesizeStream by rememberUpdatedState(onSynthesizeStream)
 
     val activeRef = remember { arrayOfNulls<String>(1) }
     var speakJob by remember { mutableStateOf<Job?>(null) }
@@ -257,6 +270,7 @@ fun rememberAiMessageSpeaker(
                     voiceName = latestVoiceName,
                     speed = latestSpeed,
                     preferCloudHd = latestPreferHd,
+                    synthesizeCloudStream = latestOnSynthesizeStream,
                     synthesizeCloud = latestOnSynthesize,
                     onInfo = { info ->
                         if (info != null) Toast.makeText(context, info, Toast.LENGTH_SHORT).show()

@@ -59,6 +59,7 @@ fun AiChatViewModel.confirmDraft(messageId: String) {
             messageId.toLongOrNull()?.let { dbId ->
                 aiRepository.updateDraftStatus(dbId, "CONFIRMED")
             }
+            aiRepository.invalidateContextCache()
             _uiState.update { state ->
                 state.copy(
                     error = null,
@@ -167,6 +168,7 @@ fun AiChatViewModel.confirmTransfer(messageId: String) {
                 messageId.toLongOrNull()?.let { dbId ->
                     aiRepository.updateDraftStatus(dbId, "CONFIRMED")
                 }
+                aiRepository.invalidateContextCache()
                 _uiState.update { state ->
                     state.copy(
                         error = null,
@@ -238,6 +240,7 @@ fun AiChatViewModel.duplicateTransaction(transaction: Transaction) {
             occurredAt = System.currentTimeMillis()
         )
         transactionRepository.insertTransaction(copy)
+        aiRepository.invalidateContextCache()
         generateProactiveInsights()
     }
 }

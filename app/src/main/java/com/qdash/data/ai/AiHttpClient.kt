@@ -7,14 +7,17 @@ import com.qdash.domain.model.ChatSender
 import kotlinx.coroutines.suspendCancellableCoroutine
 import okhttp3.Call
 import okhttp3.Callback
+import okhttp3.ConnectionPool
 import okhttp3.Dns
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
+import okhttp3.Request
 import okhttp3.Response
 import org.json.JSONObject
 import java.io.IOException
 import java.net.Inet4Address
 import java.net.InetAddress
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -29,13 +32,17 @@ internal object AiHttpClient {
     private val THINK_BLOCK_REGEX = Regex("<think>[\\s\\S]*?</think>\\s*", RegexOption.IGNORE_CASE)
     private val UNCLOSED_THINK_REGEX = Regex("<think>[\\s\\S]*$", RegexOption.IGNORE_CASE)
     private val CODE_FENCE_REGEX = Regex("^```(?:json)?\\s*|\\s*```$", setOf(RegexOption.IGNORE_CASE, RegexOption.MULTILINE))
+    private val lastWarmUpByOrigin = ConcurrentHashMap<String, Long>()
+    private const val WARMUP_TTL_MS = 180_000L
 
     fun createDefaultClient(): OkHttpClient {
         return OkHttpClient.Builder()
-            .connectTimeout(15, TimeUnit.SECONDS)
-            .writeTimeout(20, TimeUnit.SECONDS)
-            .readTimeout(45, TimeUnit.SECONDS)
-            .callTimeout(60, TimeUnit.SECONDS)
+            .connectionPool(ConnectionPool(8, 5, TimeUnit.MINUTES))
+            .retryOnConnectionFailure(true)
+            .connectTimeout(8, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(35, TimeUnit.SECONDS)
+            .callTimeout(45, TimeUnit.SECONDS)
             .dns(object : Dns {
                 override fun lookup(hostname: String): List<InetAddress> {
                     val addresses = Dns.SYSTEM.lookup(hostname)
@@ -44,6 +51,46 @@ internal object AiHttpClient {
                 }
             })
             .build()
+    }
+
+    /**
+     * Pre-warms DNS, TCP, and TLS/HTTP2 sockets for [originUrl] with a zero-quota HEAD request
+     * (no API key sent), throttled to at most once every 3 minutes per origin.
+     */
+    fun warmUpOrigin(client: OkHttpClient, originUrl: String) {
+        val now = System.currentTimeMillis()
+        val prev = lastWarmUpByOrigin[originUrl]
+        if (prev != null && now - prev < WARMUP_TTL_MS) return
+        if (prev == null) {
+            if (lastWarmUpByOrigin.putIfAbsent(originUrl, now) != null) return
+        } else {
+            if (!lastWarmUpByOrigin.replace(originUrl, prev, now)) return
+        }
+        try {
+            val req = Request.Builder()
+                .url(originUrl)
+                .head()
+                .header("User-Agent", USER_AGENT)
+                .build()
+            client.newCall(req).enqueue(object : Callback {
+                override fun onFailure(call: Call, e: IOException) {
+                    lastWarmUpByOrigin.remove(originUrl, now)
+                }
+
+                override fun onResponse(call: Call, response: Response) {
+                    response.close()
+                }
+            })
+        } catch (_: Throwable) {
+            lastWarmUpByOrigin.remove(originUrl, now)
+        }
+    }
+
+    fun extractSseData(line: String): String? {
+        if (!line.startsWith("data:")) return null
+        val data = line.substring(5).trim()
+        if (data.isEmpty() || data == "[DONE]") return null
+        return data
     }
 
     fun classifyHttpError(provider: AiProviderType, code: Int, body: String): AiFailureException {
@@ -106,6 +153,13 @@ internal object AiHttpClient {
         }
     }
 
+    fun isMinimalThinkingUnsupportedError(code: Int, body: String): Boolean {
+        if (code != 400 && code != 422) return false
+        val lower = body.lowercase()
+        return lower.contains("minimal") && lower.contains("thinking") &&
+            (lower.contains("not support") || lower.contains("unsupported") || lower.contains("invalid"))
+    }
+
     fun isThinkingUnsupportedError(code: Int, body: String): Boolean {
         if (code != 400 && code != 422) return false
         val lower = body.lowercase()
@@ -151,7 +205,8 @@ internal object AiHttpClient {
     fun sanitizeHistory(
         history: List<AiChatMessage>,
         userPrompt: String,
-        maxMessages: Int = 14
+        maxMessages: Int = 14,
+        maxAssistantChars: Int = 0
     ): List<AiChatMessage> {
         val trimmedPrompt = userPrompt.trim()
         val recent = history
@@ -166,8 +221,13 @@ internal object AiHttpClient {
             }
 
         val merged = mutableListOf<AiChatMessage>()
-        for (msg in recent) {
-            if (merged.isEmpty() && msg.sender == ChatSender.AI) continue
+        for (rawMsg in recent) {
+            if (merged.isEmpty() && rawMsg.sender == ChatSender.AI) continue
+            val msg = if (maxAssistantChars > 0 && rawMsg.sender == ChatSender.AI && rawMsg.message.length > maxAssistantChars) {
+                rawMsg.copy(message = rawMsg.message.take(maxAssistantChars).trimEnd() + "…")
+            } else {
+                rawMsg
+            }
             val last = merged.lastOrNull()
             if (last != null && last.sender == msg.sender) {
                 merged[merged.lastIndex] = last.copy(message = "${last.message.trim()}\n\n${msg.message.trim()}")

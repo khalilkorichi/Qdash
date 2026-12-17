@@ -3,32 +3,81 @@ package com.qdash.data.ai
 import android.util.Base64
 import com.qdash.domain.ai.AiModelInfo
 import com.qdash.domain.ai.AiProviderType
+import com.qdash.domain.ai.AiThinkingLevel
 import com.qdash.domain.model.AiChatMessage
 import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.ChatSender
 import com.qdash.domain.repository.AiSynthesizedAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedReader
 import java.io.IOException
+import java.io.InputStreamReader
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import kotlin.coroutines.coroutineContext
 
 /**
  * Gemini v1beta REST client supporting:
- * - Gemini 3/4 `thinkingLevel` and Gemini 2.5 `thinkingBudget` (with auto-fallback on 400)
+ * - True SSE streaming for both text chat and low-latency PCM TTS (`:streamGenerateContent?alt=sse`)
+ * - Gemini 3/4 `thinkingLevel` and Gemini 2.5 `thinkingBudget` (with cached auto-fallback on 400)
  * - Filtering out internal `thought: true` parts from visible responses
  * - Multi-round & parallel function calling while preserving raw `thoughtSignature` parts
- * - Stateless JSON mode, multimodal vision (`inlineData`), and single-model latency ping
+ * - Stateless JSON mode, multimodal vision (`inlineData`), fast STT, and single-model latency ping
  */
 class GeminiApiClient(
     private val httpClient: OkHttpClient,
     private val toolExecutor: AiToolExecutor? = null
 ) {
+    private val fastPingClient: OkHttpClient by lazy {
+        httpClient.newBuilder().readTimeout(12, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
+    }
+    private val audioClient: OkHttpClient by lazy {
+        httpClient.newBuilder().readTimeout(16, TimeUnit.SECONDS).callTimeout(24, TimeUnit.SECONDS).build()
+    }
+    private val ttsClient: OkHttpClient by lazy {
+        httpClient.newBuilder().readTimeout(16, TimeUnit.SECONDS).callTimeout(32, TimeUnit.SECONDS).build()
+    }
+    private val streamVoiceClient: OkHttpClient by lazy {
+        httpClient.newBuilder().readTimeout(8, TimeUnit.SECONDS).callTimeout(28, TimeUnit.SECONDS).build()
+    }
+    private val streamPrimaryClient: OkHttpClient by lazy {
+        httpClient.newBuilder().readTimeout(12, TimeUnit.SECONDS).callTimeout(40, TimeUnit.SECONDS).build()
+    }
+    private val streamDeepClient: OkHttpClient by lazy {
+        httpClient.newBuilder().readTimeout(30, TimeUnit.SECONDS).callTimeout(55, TimeUnit.SECONDS).build()
+    }
+
+    private val unsupportedThinkingModels = ConcurrentHashMap.newKeySet<String>()
+    private val unsupportedMinimalModels = ConcurrentHashMap.newKeySet<String>()
+    private val unsupportedToolsModels = ConcurrentHashMap.newKeySet<String>()
+    private val unsupportedSystemModels = ConcurrentHashMap.newKeySet<String>()
+
+    private fun clientForTimeout(readTimeoutMs: Long?): OkHttpClient = when {
+        readTimeoutMs == null -> httpClient
+        readTimeoutMs <= 8_000L -> streamVoiceClient
+        readTimeoutMs <= 12_000L -> streamPrimaryClient
+        readTimeoutMs <= 30_000L -> streamDeepClient
+        else -> httpClient
+    }
+
+    private data class CompatibilityFlags(
+        val thinking: Boolean,
+        val downgradeMinimalToLow: Boolean,
+        val tools: Boolean,
+        val system: Boolean
+    )
+
     suspend fun generateChat(
         apiKey: String,
         model: AiModelInfo,
@@ -37,80 +86,103 @@ class GeminiApiClient(
         userPrompt: String,
         enableTools: Boolean = false,
         jsonMode: Boolean = false,
-        maxOutputTokens: Int = 4096,
+        maxOutputTokens: Int = 2048,
         temperature: Double? = null,
-        onToolCreatedTransaction: (() -> Unit)? = null
+        maxHistoryMessages: Int = 14,
+        maxAssistantHistoryChars: Int = 0,
+        readTimeoutMs: Long? = null,
+        onToolCreatedTransaction: (() -> Unit)? = null,
+        onDatabaseMutated: (() -> Unit)? = null,
+        onPartialText: ((String) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         requireKey(apiKey)
-        val sanitized = AiHttpClient.sanitizeHistory(history, userPrompt)
+        val sanitized = AiHttpClient.sanitizeHistory(
+            history = history,
+            userPrompt = userPrompt,
+            maxMessages = maxHistoryMessages,
+            maxAssistantChars = maxAssistantHistoryChars
+        )
         val contents = JSONArray()
         for (msg in sanitized) {
             contents.put(textContent(if (msg.sender == ChatSender.USER) "user" else "model", msg.message))
         }
         contents.put(textContent("user", userPrompt))
 
-        var useThinking = true
-        var useTools = enableTools && model.supportsTools && toolExecutor != null
-        var useSystemInstruction = !systemPrompt.isNullOrBlank()
+        val apiId = model.apiModelId
+        var flags = CompatibilityFlags(
+            thinking = apiId !in unsupportedThinkingModels,
+            downgradeMinimalToLow = apiId in unsupportedMinimalModels,
+            tools = enableTools && model.supportsTools && toolExecutor != null && apiId !in unsupportedToolsModels,
+            system = !systemPrompt.isNullOrBlank() && apiId !in unsupportedSystemModels
+        )
+        val activeClient = clientForTimeout(readTimeoutMs)
 
         for (round in 0..AiHttpClient.MAX_TOOL_ROUNDS) {
-            val payload = buildPayload(
-                contents = contents,
-                systemPrompt = if (useSystemInstruction) systemPrompt else null,
-                model = model,
-                includeThinking = useThinking,
-                includeTools = useTools && round < AiHttpClient.MAX_TOOL_ROUNDS,
-                jsonMode = jsonMode,
-                maxOutputTokens = maxOutputTokens,
-                temperature = temperature
-            )
+            val allowToolsThisRound = round < AiHttpClient.MAX_TOOL_ROUNDS
+            var currentFlags = flags
 
-            val responseJson = executeWithCompatibilityRetry(
+            fun buildForFlags(f: CompatibilityFlags): JSONObject {
+                val adjustedContents = if (!f.system && !systemPrompt.isNullOrBlank()) {
+                    prependSystemToFirstUser(contents, systemPrompt)
+                } else contents
+                return buildPayload(
+                    contents = adjustedContents,
+                    systemPrompt = if (f.system) systemPrompt else null,
+                    model = model,
+                    includeThinking = f.thinking,
+                    downgradeMinimalToLow = f.downgradeMinimalToLow,
+                    includeTools = f.tools && allowToolsThisRound,
+                    jsonMode = jsonMode,
+                    maxOutputTokens = maxOutputTokens,
+                    temperature = temperature
+                )
+            }
+
+            val turnResult: TurnResult = executeTurnWithRetry(
+                client = activeClient,
                 apiKey = apiKey,
-                apiModelId = model.apiModelId,
-                payload = payload,
-                allowThinkingRetry = useThinking,
-                allowToolsRetry = useTools,
-                allowSystemRetry = useSystemInstruction,
-                rebuild = { nextThinking, nextTools, nextSystem ->
-                    useThinking = nextThinking
-                    useTools = nextTools
-                    useSystemInstruction = nextSystem
-                    val adjustedContents = if (!nextSystem && !systemPrompt.isNullOrBlank()) {
-                        prependSystemToFirstUser(contents, systemPrompt)
-                    } else contents
-                    buildPayload(
-                        contents = adjustedContents,
-                        systemPrompt = if (nextSystem) systemPrompt else null,
-                        model = model,
-                        includeThinking = nextThinking,
-                        includeTools = nextTools && round < AiHttpClient.MAX_TOOL_ROUNDS,
-                        jsonMode = jsonMode,
-                        maxOutputTokens = maxOutputTokens,
-                        temperature = temperature
-                    )
-                }
+                apiModelId = apiId,
+                initialFlags = currentFlags,
+                modelUsesMinimal = model.thinkingLevel == AiThinkingLevel.MINIMAL,
+                stream = onPartialText != null,
+                buildBody = ::buildForFlags,
+                onFlagsUpdated = { updated ->
+                    currentFlags = updated
+                    flags = updated
+                },
+                onPartialText = onPartialText
             )
 
-            val contentObj = extractFirstCandidateContent(responseJson)
-            val parsed = parseContentParts(contentObj)
-
-            if (parsed.functionCalls.isNotEmpty() && toolExecutor != null && round < AiHttpClient.MAX_TOOL_ROUNDS) {
+            if (turnResult.functionCalls.isNotEmpty() && toolExecutor != null && round < AiHttpClient.MAX_TOOL_ROUNDS) {
+                if (onPartialText != null && turnResult.emittedAnyText) {
+                    onPartialText("")
+                }
                 // Preserve exact model content object (including thoughtSignature required by Gemini 3/4)
-                val modelTurn = JSONObject(contentObj.toString()).apply {
+                val modelTurn = JSONObject(turnResult.modelContent.toString()).apply {
                     if (!has("role")) put("role", "model")
                 }
                 contents.put(modelTurn)
 
+                val executed = coroutineScope {
+                    turnResult.functionCalls.mapNotNull { call ->
+                        val fnName = call.optNonNullString("name") ?: return@mapNotNull null
+                        val fnArgs = call.optJSONObject("args") ?: JSONObject()
+                        val callId = call.optNonNullString("id")
+                        async {
+                            val toolResult = toolExecutor.execute(fnName, fnArgs, onToolCreatedTransaction)
+                            if (fnName in AiToolExecutor.MUTATING_TOOLS && toolResult.optString("status") == "success") {
+                                onDatabaseMutated?.invoke()
+                            }
+                            Triple(fnName, callId, toolResult)
+                        }
+                    }.awaitAll()
+                }
                 val responseParts = JSONArray()
-                for (call in parsed.functionCalls) {
-                    val fnName = call.optNonNullString("name") ?: continue
-                    val fnArgs = call.optJSONObject("args") ?: JSONObject()
-                    val toolResult = toolExecutor.execute(fnName, fnArgs, onToolCreatedTransaction)
+                for ((fnName, callId, toolResult) in executed) {
                     responseParts.put(JSONObject().apply {
                         put("functionResponse", JSONObject().apply {
                             put("name", fnName)
-                            call.optNonNullString("id")?.let { put("id", it) }
+                            if (callId != null) put("id", callId)
                             put("response", JSONObject().put("result", toolResult))
                         })
                     })
@@ -119,7 +191,7 @@ class GeminiApiClient(
                 continue
             }
 
-            val visibleText = parsed.text.trim()
+            val visibleText = turnResult.visibleText.trim()
             if (visibleText.isEmpty()) {
                 throw AiFailureException.AiServiceFailure("تلقيت استجابة فارغة من Google Gemini.")
             }
@@ -127,6 +199,165 @@ class GeminiApiClient(
         }
 
         throw AiFailureException.AiServiceFailure("تجاوز المساعد الحد الأقصى لخطوات تنفيذ الأدوات.")
+    }
+
+    private data class TurnResult(
+        val modelContent: JSONObject,
+        val visibleText: String,
+        val functionCalls: List<JSONObject>,
+        val emittedAnyText: Boolean
+    )
+
+    private suspend fun executeTurnWithRetry(
+        client: OkHttpClient,
+        apiKey: String,
+        apiModelId: String,
+        initialFlags: CompatibilityFlags,
+        modelUsesMinimal: Boolean,
+        stream: Boolean,
+        buildBody: (CompatibilityFlags) -> JSONObject,
+        onFlagsUpdated: (CompatibilityFlags) -> Unit,
+        onPartialText: ((String) -> Unit)?
+    ): TurnResult {
+        var flags = initialFlags
+        var useStream = stream
+        while (true) {
+            val payload = buildBody(flags)
+            if (useStream) {
+                when (val outcome = executeStreamTurn(client, apiKey, apiModelId, payload, onPartialText)) {
+                    is StreamOutcome.Success -> return outcome.result
+                    is StreamOutcome.HttpError -> {
+                        val next = nextCompatibilityFlags(apiModelId, flags, modelUsesMinimal, outcome.code, outcome.body)
+                        if (next != null) {
+                            flags = next
+                            onFlagsUpdated(next)
+                            continue
+                        }
+                        if (outcome.code == 400 && outcome.body.lowercase().contains("stream")) {
+                            useStream = false
+                            continue
+                        }
+                        throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, outcome.code, outcome.body)
+                    }
+                }
+            } else {
+                val (code, body) = executeRaw(client, apiKey, apiModelId, payload)
+                if (code in 200..299) {
+                    val contentObj = extractFirstCandidateContent(JSONObject(body))
+                    val parsed = parseContentParts(contentObj)
+                    return TurnResult(contentObj, parsed.text, parsed.functionCalls, emittedAnyText = false)
+                }
+                val next = nextCompatibilityFlags(apiModelId, flags, modelUsesMinimal, code, body)
+                if (next != null) {
+                    flags = next
+                    onFlagsUpdated(next)
+                    continue
+                }
+                throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, code, body)
+            }
+        }
+    }
+
+    private fun nextCompatibilityFlags(
+        apiModelId: String,
+        flags: CompatibilityFlags,
+        modelUsesMinimal: Boolean,
+        code: Int,
+        body: String
+    ): CompatibilityFlags? {
+        if (flags.thinking && modelUsesMinimal && !flags.downgradeMinimalToLow &&
+            AiHttpClient.isMinimalThinkingUnsupportedError(code, body)
+        ) {
+            unsupportedMinimalModels.add(apiModelId)
+            return flags.copy(downgradeMinimalToLow = true)
+        }
+        if (flags.thinking && AiHttpClient.isThinkingUnsupportedError(code, body)) {
+            unsupportedThinkingModels.add(apiModelId)
+            return flags.copy(thinking = false)
+        }
+        if (flags.tools && AiHttpClient.isToolsUnsupportedError(code, body)) {
+            unsupportedToolsModels.add(apiModelId)
+            return flags.copy(tools = false)
+        }
+        if (flags.system && AiHttpClient.isSystemInstructionUnsupportedError(code, body)) {
+            unsupportedSystemModels.add(apiModelId)
+            return flags.copy(system = false)
+        }
+        return null
+    }
+
+    private sealed interface StreamOutcome {
+        data class Success(val result: TurnResult) : StreamOutcome
+        data class HttpError(val code: Int, val body: String) : StreamOutcome
+    }
+
+    private suspend fun executeStreamTurn(
+        client: OkHttpClient,
+        apiKey: String,
+        apiModelId: String,
+        payload: JSONObject,
+        onPartialText: ((String) -> Unit)?
+    ): StreamOutcome {
+        val url = "${AiProviderType.GEMINI.baseUrl}/models/$apiModelId:streamGenerateContent?alt=sse"
+        val request = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey)
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .header("User-Agent", AiHttpClient.USER_AGENT)
+            .post(payload.toString().toRequestBody(AiHttpClient.JSON_MEDIA_TYPE))
+            .build()
+
+        return try {
+            client.newCall(request).awaitResponse().use { response ->
+                val code = response.code
+                val respBody = response.body
+                if (code !in 200..299 || respBody == null) {
+                    return StreamOutcome.HttpError(code, respBody?.string().orEmpty())
+                }
+                val acc = StreamTurnAccumulator()
+                var emittedAny = false
+                BufferedReader(InputStreamReader(respBody.byteStream(), Charsets.UTF_8)).use { reader ->
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val line = reader.readLine() ?: break
+                        val data = AiHttpClient.extractSseData(line) ?: continue
+                        val eventJson = try {
+                            JSONObject(data)
+                        } catch (_: Exception) {
+                            continue
+                        }
+                        val grew = acc.appendEvent(eventJson)
+                        if (grew && acc.functionCalls.isEmpty() && onPartialText != null) {
+                            emittedAny = true
+                            onPartialText(acc.visibleText())
+                        }
+                    }
+                }
+                if (!acc.sawAnyCandidate) {
+                    val blockMsg = acc.blockReason?.let { "تم حجب الرد بسبب سياسة المحتوى ($it)." }
+                        ?: "لم يتم إنشاء استجابة بواسطة Google Gemini."
+                    throw AiFailureException.AiServiceFailure(blockMsg)
+                }
+                val modelContent = JSONObject()
+                    .put("role", "model")
+                    .put("parts", acc.rawParts)
+                StreamOutcome.Success(
+                    TurnResult(
+                        modelContent = modelContent,
+                        visibleText = acc.visibleText(),
+                        functionCalls = acc.functionCalls,
+                        emittedAnyText = emittedAny
+                    )
+                )
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiFailureException) {
+            throw e
+        } catch (e: IOException) {
+            throw AiFailureException.NetworkFailure("فشل الاتصال بخادم Google Gemini: ${e.localizedMessage}", e)
+        }
     }
 
     suspend fun generateVisionJson(
@@ -149,61 +380,57 @@ class GeminiApiClient(
                 })
             }
         )
-        val payload = buildPayload(
-            contents = contents,
-            systemPrompt = null,
-            model = model,
-            includeThinking = true,
-            includeTools = false,
-            jsonMode = true,
-            maxOutputTokens = 1024,
-            temperature = 0.1
+        val apiId = model.apiModelId
+        val initialFlags = CompatibilityFlags(
+            thinking = apiId !in unsupportedThinkingModels,
+            downgradeMinimalToLow = apiId in unsupportedMinimalModels,
+            tools = false,
+            system = false
         )
-        val responseJson = executeWithCompatibilityRetry(
+        val result = executeTurnWithRetry(
+            client = httpClient,
             apiKey = apiKey,
-            apiModelId = model.apiModelId,
-            payload = payload,
-            allowThinkingRetry = true,
-            allowToolsRetry = false,
-            allowSystemRetry = false,
-            rebuild = { nextThinking, _, _ ->
+            apiModelId = apiId,
+            initialFlags = initialFlags,
+            modelUsesMinimal = model.thinkingLevel == AiThinkingLevel.MINIMAL,
+            stream = false,
+            buildBody = { f ->
                 buildPayload(
                     contents = contents,
                     systemPrompt = null,
                     model = model,
-                    includeThinking = nextThinking,
+                    includeThinking = f.thinking,
+                    downgradeMinimalToLow = f.downgradeMinimalToLow,
                     includeTools = false,
                     jsonMode = true,
                     maxOutputTokens = 1024,
                     temperature = 0.1
                 )
-            }
+            },
+            onFlagsUpdated = {},
+            onPartialText = null
         )
-        val parsed = parseContentParts(extractFirstCandidateContent(responseJson))
-        parsed.text.trim().ifEmpty {
+        result.visibleText.trim().ifEmpty {
             throw AiFailureException.AiServiceFailure("لم يُرجع النموذج نصاً لتحليل الصورة.")
         }
     }
 
     suspend fun pingModel(apiKey: String, model: AiModelInfo): Long = withContext(Dispatchers.IO) {
         requireKey(apiKey)
-        val fastClient = httpClient.newBuilder()
-            .callTimeout(15, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
-            .build()
         val contents = JSONArray().put(textContent("user", "Reply OK"))
         val payload = buildPayload(
             contents = contents,
             systemPrompt = null,
             model = model,
             includeThinking = false,
+            downgradeMinimalToLow = false,
             includeTools = false,
             jsonMode = false,
             maxOutputTokens = 64,
             temperature = 0.0
         )
         val start = System.currentTimeMillis()
-        val raw = postGenerate(fastClient, apiKey, model.apiModelId, payload)
+        val raw = postGenerate(fastPingClient, apiKey, model.apiModelId, payload)
         val parsed = parseContentParts(extractFirstCandidateContent(JSONObject(raw)))
         if (parsed.text.isBlank()) {
             throw AiFailureException.AiServiceFailure("استجابة فارغة أثناء الفحص.")
@@ -215,13 +442,11 @@ class GeminiApiClient(
         apiKey: String,
         apiModelId: String,
         audioBase64: String,
-        mimeType: String
+        mimeType: String,
+        thinkingLevel: String? = null,
+        thinkingBudget: Int? = null
     ): String = withContext(Dispatchers.IO) {
         requireKey(apiKey)
-        val audioClient = httpClient.newBuilder()
-            .readTimeout(35, TimeUnit.SECONDS)
-            .callTimeout(45, TimeUnit.SECONDS)
-            .build()
         val parts = JSONArray()
             .put(
                 JSONObject().put(
@@ -232,19 +457,32 @@ class GeminiApiClient(
             .put(
                 JSONObject().put(
                     "text",
-                    "استمع إلى هذا التسجيل الصوتي واكتب نص الكلام حرفياً بدقة كما قيل (بالعربية أو الدارجة الجزائرية أو الفرنسية/الأرقام). أرجع النص المنطوق فقط بدون أي شرح أو علامات تنصيص أو إضافات. إذا كان الصوت صامتاً أو غير مفهوم أرجع نصاً فارغاً."
+                    "اكتب الكلام المنطوق حرفياً فقط (عربية/دارجة/فرنسية/أرقام) بدون شرح أو تنصيص. إذا كان صامتاً أرجع نصاً فارغاً."
                 )
             )
+        val genConfig = JSONObject()
+            .put("temperature", 0.0)
+            .put("maxOutputTokens", 256)
+        if (apiModelId !in unsupportedThinkingModels) {
+            when {
+                thinkingLevel != null -> genConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
+                thinkingBudget != null -> genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", thinkingBudget))
+            }
+        }
         val payload = JSONObject()
             .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            .put(
-                "generationConfig",
-                JSONObject()
-                    .put("temperature", 0.0)
-                    .put("maxOutputTokens", 512)
-            )
-        val raw = postGenerate(audioClient, apiKey, apiModelId, payload)
-        val parsed = parseContentParts(extractFirstCandidateContent(JSONObject(raw)))
+            .put("generationConfig", genConfig)
+        val (code, body) = executeRaw(audioClient, apiKey, apiModelId, payload)
+        val finalBody = if (code !in 200..299 && AiHttpClient.isThinkingUnsupportedError(code, body)) {
+            unsupportedThinkingModels.add(apiModelId)
+            genConfig.remove("thinkingConfig")
+            postGenerate(audioClient, apiKey, apiModelId, payload)
+        } else if (code !in 200..299) {
+            throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, code, body)
+        } else {
+            body
+        }
+        val parsed = parseContentParts(extractFirstCandidateContent(JSONObject(finalBody)))
         parsed.text.trim().trim('"', '«', '»')
     }
 
@@ -255,10 +493,6 @@ class GeminiApiClient(
         voiceName: String = "Kore"
     ): AiSynthesizedAudio = withContext(Dispatchers.IO) {
         requireKey(apiKey)
-        val ttsClient = httpClient.newBuilder()
-            .readTimeout(30, TimeUnit.SECONDS)
-            .callTimeout(40, TimeUnit.SECONDS)
-            .build()
         val cleanText = text.trim()
         if (cleanText.isEmpty()) {
             throw AiFailureException.AiServiceFailure("لا يوجد نص قابل للقراءة الصوتية.")
@@ -284,41 +518,76 @@ class GeminiApiClient(
         throw AiFailureException.AiServiceFailure("لم يحتوي رد Gemini على ملف صوتي قابل للتشغيل.")
     }
 
-    private suspend fun executeWithCompatibilityRetry(
+    /**
+     * Streams TTS audio chunks from `:streamGenerateContent?alt=sse` (typically 24 kHz mono PCM16LE)
+     * as soon as they arrive so playback starts in ~300–450 ms instead of waiting for full synthesis.
+     * Sends [text] strictly verbatim via [buildTtsPayload].
+     */
+    suspend fun synthesizeSpeechStream(
         apiKey: String,
         apiModelId: String,
-        payload: JSONObject,
-        allowThinkingRetry: Boolean,
-        allowToolsRetry: Boolean,
-        allowSystemRetry: Boolean,
-        rebuild: (Boolean, Boolean, Boolean) -> JSONObject
-    ): JSONObject {
-        var thinking = allowThinkingRetry
-        var tools = allowToolsRetry
-        var system = allowSystemRetry
-        var currentPayload = payload
+        text: String,
+        voiceName: String = "Kore",
+        onAudioChunk: suspend (ByteArray, String) -> Unit
+    ) = withContext(Dispatchers.IO) {
+        requireKey(apiKey)
+        val cleanText = text.trim()
+        if (cleanText.isEmpty()) {
+            throw AiFailureException.AiServiceFailure("لا يوجد نص قابل للقراءة الصوتية.")
+        }
+        val payload = buildTtsPayload(cleanText, voiceName)
+        val url = "${AiProviderType.GEMINI.baseUrl}/models/$apiModelId:streamGenerateContent?alt=sse"
+        val request = Request.Builder()
+            .url(url)
+            .header("x-goog-api-key", apiKey)
+            .header("Content-Type", "application/json")
+            .header("Accept", "text/event-stream")
+            .header("User-Agent", AiHttpClient.USER_AGENT)
+            .post(payload.toString().toRequestBody(AiHttpClient.JSON_MEDIA_TYPE))
+            .build()
 
-        while (true) {
-            val (code, body) = executeRaw(httpClient, apiKey, apiModelId, currentPayload)
-            if (code in 200..299) {
-                return JSONObject(body)
+        try {
+            ttsClient.newCall(request).awaitResponse().use { response ->
+                val code = response.code
+                val respBody = response.body
+                if (code !in 200..299 || respBody == null) {
+                    throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, code, respBody?.string().orEmpty())
+                }
+                var emittedChunks = 0
+                BufferedReader(InputStreamReader(respBody.byteStream(), Charsets.UTF_8)).use { reader ->
+                    while (true) {
+                        coroutineContext.ensureActive()
+                        val line = reader.readLine() ?: break
+                        val data = AiHttpClient.extractSseData(line) ?: continue
+                        val eventJson = try {
+                            JSONObject(data)
+                        } catch (_: Exception) {
+                            continue
+                        }
+                        val candidates = eventJson.optJSONArray("candidates") ?: continue
+                        if (candidates.length() == 0) continue
+                        val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: continue
+                        for (i in 0 until parts.length()) {
+                            val inline = parts.optJSONObject(i)?.optJSONObject("inlineData") ?: continue
+                            val dataB64 = inline.optNonNullString("data") ?: continue
+                            val mime = inline.optNonNullString("mimeType") ?: "audio/l16;rate=24000"
+                            val decoded = Base64.decode(dataB64, Base64.DEFAULT)
+                            if (decoded.isEmpty()) continue
+                            emittedChunks++
+                            onAudioChunk(decoded, mime)
+                        }
+                    }
+                }
+                if (emittedChunks == 0) {
+                    throw AiFailureException.AiServiceFailure("لم يُرجع نموذج الصوت أي بيانات صوتية.")
+                }
             }
-            if (thinking && AiHttpClient.isThinkingUnsupportedError(code, body)) {
-                thinking = false
-                currentPayload = rebuild(thinking, tools, system)
-                continue
-            }
-            if (tools && AiHttpClient.isToolsUnsupportedError(code, body)) {
-                tools = false
-                currentPayload = rebuild(thinking, tools, system)
-                continue
-            }
-            if (system && AiHttpClient.isSystemInstructionUnsupportedError(code, body)) {
-                system = false
-                currentPayload = rebuild(thinking, tools, system)
-                continue
-            }
-            throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, code, body)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AiFailureException) {
+            throw e
+        } catch (e: IOException) {
+            throw AiFailureException.NetworkFailure("فشل الاتصال بخادم Google Gemini: ${e.localizedMessage}", e)
         }
     }
 
@@ -365,6 +634,7 @@ class GeminiApiClient(
         systemPrompt: String?,
         model: AiModelInfo,
         includeThinking: Boolean,
+        downgradeMinimalToLow: Boolean,
         includeTools: Boolean,
         jsonMode: Boolean,
         maxOutputTokens: Int,
@@ -383,8 +653,12 @@ class GeminiApiClient(
                 if (temperature != null) put("temperature", temperature)
                 if (jsonMode) put("responseMimeType", "application/json")
                 if (includeThinking) {
+                    val effectiveLevel = when {
+                        model.thinkingLevel == AiThinkingLevel.MINIMAL && downgradeMinimalToLow -> AiThinkingLevel.LOW
+                        else -> model.thinkingLevel
+                    }
                     val thinkingObj = when {
-                        model.thinkingLevel != null -> JSONObject().put("thinkingLevel", model.thinkingLevel.apiValue)
+                        effectiveLevel != null -> JSONObject().put("thinkingLevel", effectiveLevel.apiValue)
                         model.thinkingBudget != null -> JSONObject().put("thinkingBudget", model.thinkingBudget)
                         else -> null
                     }
@@ -426,6 +700,45 @@ class GeminiApiClient(
         val text: String,
         val functionCalls: List<JSONObject>
     )
+
+    internal class StreamTurnAccumulator {
+        private val visibleBuilder = StringBuilder()
+        val rawParts = JSONArray()
+        val functionCalls = mutableListOf<JSONObject>()
+        var sawAnyCandidate: Boolean = false
+            private set
+        var blockReason: String? = null
+            private set
+
+        fun appendEvent(eventJson: JSONObject): Boolean {
+            val candidates = eventJson.optJSONArray("candidates")
+            if (candidates == null || candidates.length() == 0) {
+                blockReason = blockReason ?: eventJson.optJSONObject("promptFeedback")?.optNonNullString("blockReason")
+                return false
+            }
+            sawAnyCandidate = true
+            val parts = candidates.optJSONObject(0)?.optJSONObject("content")?.optJSONArray("parts") ?: return false
+            var grew = false
+            for (i in 0 until parts.length()) {
+                val part = parts.optJSONObject(i) ?: continue
+                rawParts.put(part)
+                if (part.optBoolean("thought", false)) continue
+                val fc = part.optJSONObject("functionCall")
+                if (fc != null) {
+                    functionCalls.add(fc)
+                }
+                // Preserve exact whitespace on token fragments (do NOT use optNonNullString which trims!)
+                val rawText = part.opt("text")
+                if (rawText is String && rawText.isNotEmpty()) {
+                    visibleBuilder.append(rawText)
+                    grew = true
+                }
+            }
+            return grew
+        }
+
+        fun visibleText(): String = visibleBuilder.toString()
+    }
 
     companion object {
         internal fun extractFirstCandidateContent(responseJson: JSONObject): JSONObject {
@@ -502,6 +815,11 @@ class GeminiApiClient(
         internal fun extractSampleRate(mimeType: String, defaultRate: Int = 24_000): Int =
             RATE_REGEX.find(mimeType)?.groupValues?.getOrNull(1)?.toIntOrNull()?.takeIf { it in 8_000..96_000 }
                 ?: defaultRate
+
+        internal fun isRawPcmMime(mimeType: String): Boolean {
+            val lower = mimeType.lowercase()
+            return lower.startsWith("audio/l16") || lower.startsWith("audio/pcm")
+        }
 
         /**
          * Wraps raw little-endian 16-bit PCM bytes into a standard 44-byte RIFF/WAV container
