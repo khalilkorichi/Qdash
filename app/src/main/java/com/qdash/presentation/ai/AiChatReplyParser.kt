@@ -1,5 +1,6 @@
 package com.qdash.presentation.ai
 
+import com.qdash.domain.ai.AlgerianCurrencyParser
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.AccountType
 import com.qdash.domain.model.Category
@@ -234,9 +235,9 @@ class AiChatReplyParser(
             val name = account.name.trim().lowercase()
             if (name.length >= 2) add(name)
             when (account.type) {
-                AccountType.BARIDIMOB -> addAll(listOf("بريدي موب", "baridimob"))
-                AccountType.CCP -> addAll(listOf("ccp", "سي سي بي", "البريد", "بريد"))
-                AccountType.CASH -> addAll(listOf("كاش", "نقدي", "نقدا", "نقداً", "نقد", "cash"))
+                AccountType.BARIDIMOB -> addAll(listOf("بريدي موب", "بريديموب", "baridimob"))
+                AccountType.CCP -> addAll(listOf("ccp", "سي سي بي", "البريد", "بريد", "البوسط", "البوسطة", "لابوسط", "la poste", "الذهبية", "dahabia"))
+                AccountType.CASH -> addAll(listOf("كاش", "نقدي", "نقدا", "نقداً", "نقد", "جيبي", "الجيب", "اسبيس", "espece", "espèce", "cash"))
                 AccountType.BANK -> addAll(listOf("بنك", "البنك", "bank"))
                 AccountType.SAVINGS -> addAll(listOf("توفير", "ادخار", "التوفير", "الادخار", "savings"))
                 AccountType.WALLET -> addAll(listOf("محفظة", "wallet"))
@@ -255,6 +256,11 @@ class AiChatReplyParser(
         if (lower.contains("خلصت") && (lower.contains("شهرية") || lower.contains("راتب") || lower.contains("الشهرية") || lower.contains("من العمل"))) {
             return true
         }
+        if ((lower.contains("ضيف") || lower.contains("حط")) &&
+            (lower.contains("في المحفظة") || lower.contains("في الحساب") || lower.contains("في الرصيد") || lower.contains("في الكونت") || lower.contains("في بريدي"))
+        ) {
+            return true
+        }
         return false
     }
 
@@ -264,9 +270,17 @@ class AiChatReplyParser(
             val idx = normalized.indexOf(keyword)
             if (idx >= 0) {
                 var rest = normalized.substring(idx + keyword.length).trim()
-                // Strip leading amount + currency if user wrote "صرفت 500 دج قهوة"
-                rest = LEADING_AMOUNT_REGEX.replaceFirst(rest, "").trim()
-                rest = rest.removePrefix("على ").removePrefix("في ").removePrefix("في\u00A0").removePrefix("لـ").trim()
+                // Strip leading amount + currency (including spoken Algerian centimes) if user wrote "صرفت 500 دج قهوة" or "صرفت خمسين ألف قهوة"
+                rest = rest.removePrefix("مصروفاً ").removePrefix("مصروفا ").removePrefix("مصروف ")
+                    .removePrefix("دخلاً ").removePrefix("دخلا ").removePrefix("دخل ")
+                    .removePrefix("مبلغ ").removePrefix("بـ").trim()
+                val leadingMention = AlgerianCurrencyParser.extractMentions(rest).firstOrNull { it.startIndex <= 2 }
+                rest = if (leadingMention != null) {
+                    rest.substring(leadingMention.endIndex).trim()
+                } else {
+                    LEADING_AMOUNT_REGEX.replaceFirst(rest, "").trim()
+                }
+                rest = rest.removePrefix("على ").removePrefix("في ").removePrefix("في\u00A0").removePrefix("لـ").removePrefix("تاع ").trim()
                 val endMatch = NOTE_STOP_REGEX.find(rest)
                 val rawNote = (if (endMatch != null) rest.substring(0, endMatch.range.first) else rest).trim()
                 if (rawNote.length >= 2) return rawNote.take(48)
@@ -286,21 +300,11 @@ class AiChatReplyParser(
     }
 
     companion object {
-        private val MILLION_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:مليون|ملاين|ملايين)(?!\s*(?:دج|دينار|da|dzd))""", RegexOption.IGNORE_CASE)
-        private val MILLION_DZD_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:مليون|ملاين|ملايين)\s*(?:دج|دينار|da|dzd)""", RegexOption.IGNORE_CASE)
-        private val THOUSAND_DZD_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:الف|ألف|الاف|آلاف)\s*(?:دج|دينار|da|dzd)""", RegexOption.IGNORE_CASE)
-        private val THOUSAND_CENTIME_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:الف|ألف|الاف|آلاف)""")
-        private val FRANC_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:فرنك|فرانك|سنتيم)""")
-        private val DORO_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:دورو)""")
-        private val DZD_REGEX = Regex("""(\d+(?:\.\d+)?)\s*(?:دج|د\.ج|دينار|da|dzd)""", RegexOption.IGNORE_CASE)
-        private val GENERIC_NUMBER_REGEX = Regex("""(?<![.\d/:-])(\d+(?:\.\d+)?)(?![.\d/:-])""")
-        private val THOUSANDS_SEP_REGEX = Regex("""(\d)[,،](\d{3})(?!\d)""")
         private val FROM_REGEX = Regex("""(?:^|\s)(?:من|from)\s+""", RegexOption.IGNORE_CASE)
         private val TO_REGEX = Regex("""(?:^|\s)(?:إلى|الى|لـ|to)\s+""", RegexOption.IGNORE_CASE)
-        private val TRANSFER_INTENT_REGEX = Regex("""(?:^|\s)(?:حوّل|حول|تحويل|انقل|نقل\s+مبلغ|مسودة\s+تحويل|transfer)(?:\s|$)""", RegexOption.IGNORE_CASE)
+        private val TRANSFER_INTENT_REGEX = Regex("""(?:^|\s)(?:حوّل|حول|تحويل|انقل|نقل\s+مبلغ|مسودة\s+تحويل|ابعث|ابعت|فيري|فيرمون|virement|transfer)(?:\s|$)""", RegexOption.IGNORE_CASE)
         private val LEADING_AMOUNT_REGEX = Regex("""^(?:مصروف(?:اً|ا)?|دخل(?:اً|ا)?|مبلغ|بـ|ب\s+)?\s*\d+(?:\.\d+)?\s*(?:دج|د\.ج|دينار|da|dzd|ألف|الف|آلاف|الاف|مليون|ملايين|فرنك|دورو)?\s*""", RegexOption.IGNORE_CASE)
         private val NOTE_STOP_REGEX = Regex("""[.\n,،؛!]|(?:\s+(?:بـ|بمبلغ|بقيمة|من\s+حساب|في\s+حساب))|(?:\s+\d)""")
-        private val LIST_BULLET_PREFIX_REGEX = Regex("""^\s*\d+[.):]\s+""", RegexOption.MULTILINE)
 
         private val ACTIVITY_MARKERS = listOf(
             "آخر المعاملات", "آخر معاملات", "آخر حركة", "آخر الحركات", "النشاط الأخير",
@@ -323,16 +327,20 @@ class AiChatReplyParser(
             "رصيد حساب", "رصيد الحساب", "تفاصيل حساب", "معلومات عن حساب", "بيانات الحساب"
         )
         private val DRAFT_TRIGGER_KEYWORDS = listOf(
-            "مسودة", "سجل", "سجّل", "أضف", "اضف", "شريت", "اشتريت",
-            "صرفت", "دفعت", "دخلت", "أودعت", "اودعت", "استلمت", "قبضت", "خلصت",
-            "فرنك", "دورو", "دج", "دينار"
+            "مسودة", "سجل", "سجّل", "قيّد", "قيد", "أضف", "اضف", "ضيف", "ضيفلي", "زيد", "زيدلي",
+            "شريت", "اشتريت", "صرفت", "دفعت", "سلكت", "مديت", "عطيت", "خسرت", "قضيت", "فليكسيت",
+            "دخلت", "دخللي", "دخلولي", "دخلتلي", "جاتني", "وصلتني", "أودعت", "اودعت", "استلمت", "قبضت", "خلصت", "تخلصت",
+            "حط", "حطلي", "حطيت", "نحي", "نحيت", "جبدت", "خرجت", "بعت",
+            "سنتيم", "سونتيم", "مليون", "ملايين", "ملاين", "لاف", "فرنك", "دورو", "دج", "دينار"
         )
         private val INCOME_STRONG_KEYWORDS = listOf(
-            "راتب", "الراتب", "شهرية", "الشهرية", "مدخول", "دخل", "وارد",
-            "أودعت", "اودعت", "استلمت", "قبضت", "خلصوني", "ربحت", "منحة", "بريم", "income"
+            "راتب", "الراتب", "شهرية", "الشهرية", "مدخول", "دخل", "وارد", "دخلولي", "دخلتلي",
+            "جاتني", "وصلتني", "أودعت", "اودعت", "استلمت", "قبضت", "خلصوني", "تخلصت",
+            "بعت", "رجعولي", "ردولي", "ربحت", "أرباح", "منحة", "رابال", "بريم", "كوميسيون", "خلاص الشهر", "income"
         )
         private val NOTE_KEYWORDS = listOf(
-            "شريت", "اشتريت", "صرفت", "دفعت", "خلصت", "سجّل", "سجل", "أضف", "اضف",
+            "شريت", "اشتريت", "صرفت", "دفعت", "سلكت", "مديت", "عطيت", "خسرت", "قضيت", "خلصت",
+            "فليكسيت", "حطيت", "جبدت", "بعت", "سجّل", "سجل", "قيّد", "قيد", "أضف", "اضف", "زيدلي", "زيد",
             "لشراء", "مقابل", "بخصوص", "شراء"
         )
         private val KEYWORD_GROUPS = listOf(
@@ -344,63 +352,12 @@ class AiChatReplyParser(
             listOf("راتب", "منح", "عمل") to listOf("شهرية", "راتب", "بريم", "فريلانس", "بريكول", "منحة", "مردودية")
         )
 
-        fun normalizeArabicDigits(input: String): String {
-            val sb = StringBuilder(input.length)
-            for (ch in input) {
-                when (ch) {
-                    in '٠'..'٩' -> sb.append(('0'.code + (ch.code - '٠'.code)).toChar())
-                    in '۰'..'۹' -> sb.append(('0'.code + (ch.code - '۰'.code)).toChar())
-                    else -> sb.append(ch)
-                }
-            }
-            return sb.toString()
-        }
+        fun normalizeArabicDigits(input: String): String = AlgerianCurrencyParser.normalizeDigits(input)
 
         /**
-         * Parses Algerian Darija (centimes-based) and standard DZD amounts into Dinars (DZD).
+         * Parses Algerian Darja (centimes-based) and standard DZD amounts into Dinars (DZD).
          * Respects explicit "دينار/دج" suffixes so "5 آلاف دينار" parses as 5,000 DZD (not 50 DZD).
          */
-        fun parseDarijaAmountStatic(text: String): Double? {
-            val digits = normalizeArabicDigits(text)
-            var clean = digits
-            while (THOUSANDS_SEP_REGEX.containsMatchIn(clean)) {
-                clean = THOUSANDS_SEP_REGEX.replace(clean, "$1$2")
-            }
-            clean = clean.trim()
-
-            // Explicit DZD multipliers first
-            MILLION_DZD_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 1_000_000.0 }
-            THOUSAND_DZD_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 1_000.0 }
-
-            // Explicit DZD amount (e.g. "500 دج", "12500.5 دينار")
-            DZD_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() }
-
-            // Algerian centime units (1 مليون = 10,000 دج, 1 ألف = 10 دج)
-            MILLION_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 10_000.0 }
-            if (clean.contains("مليونين") || clean.contains("زوج ملاين") || clean.contains("زوج ملايين")) {
-                return 20_000.0
-            }
-            if (clean.contains("مليون")) return 10_000.0
-
-            THOUSAND_CENTIME_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 10.0 }
-            if (clean.contains("عشرة الاف") || clean.contains("عشرة آلاف") || clean.contains("عشرتلاف") || clean.contains("عشرتالاف")) {
-                return 100.0
-            }
-            if (clean.contains("عشرين الف") || clean.contains("عشرين ألف")) return 200.0
-            if (clean.contains("خمسين الف") || clean.contains("خمسين ألف")) return 500.0
-            if (clean.contains("مية الف") || clean.contains("مية ألف") || clean.contains("مائة ألف") || clean.contains("مئة ألف")) {
-                return 1_000.0
-            }
-
-            FRANC_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() / 100.0 }
-            DORO_REGEX.find(clean)?.let { return it.groupValues[1].toDouble() * 0.05 }
-
-            // Strip markdown numbered list prefixes & years before generic fallback
-            val withoutListBullets = clean.replace(LIST_BULLET_PREFIX_REGEX, "")
-            val generic = GENERIC_NUMBER_REGEX.findAll(withoutListBullets)
-                .mapNotNull { it.groupValues[1].toDoubleOrNull() }
-                .firstOrNull { it > 0.0 && it !in 2020.0..2035.0 }
-            return generic
-        }
+        fun parseDarijaAmountStatic(text: String): Double? = AlgerianCurrencyParser.parseFirstAmountDzd(text)
     }
 }

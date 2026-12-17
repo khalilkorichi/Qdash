@@ -283,6 +283,8 @@ class CardAiChatViewModel(
     val voicePreferCloudHd: Boolean get() = preferencesManager?.voicePreferCloudHd ?: true
     val voicePreferCloudStt: Boolean get() = preferencesManager?.voicePreferCloudStt ?: false
     val voiceSmartReader: Boolean get() = preferencesManager?.voiceSmartReader ?: true
+    val voiceCurrencyMode: com.qdash.domain.ai.AiSpokenCurrencyMode
+        get() = com.qdash.domain.ai.AiSpokenCurrencyMode.fromKey(preferencesManager?.voiceCurrencyMode)
 
     suspend fun transcribeAudio(audioBase64: String): Result<String> =
         aiRepository.transcribeAudio(audioBase64, "audio/mp4")

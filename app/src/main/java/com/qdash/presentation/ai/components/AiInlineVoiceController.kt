@@ -17,6 +17,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.qdash.domain.ai.AiSpeechReadingMode
+import com.qdash.domain.ai.AiSpokenCurrencyMode
 import com.qdash.domain.repository.AiSynthesizedAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
@@ -230,7 +231,8 @@ fun rememberAiMessageSpeaker(
     onSpeakingIdChange: (String?) -> Unit,
     onSynthesize: (suspend (String, String) -> Result<AiSynthesizedAudio>)?,
     onSynthesizeStream: CloudTtsStreamer? = null,
-    readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED
+    readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
+    currencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME
 ): AiMessageSpeakerState {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -244,6 +246,7 @@ fun rememberAiMessageSpeaker(
     val latestOnSynthesize by rememberUpdatedState(onSynthesize)
     val latestOnSynthesizeStream by rememberUpdatedState(onSynthesizeStream)
     val latestReadingMode by rememberUpdatedState(readingMode)
+    val latestCurrencyMode by rememberUpdatedState(currencyMode)
 
     val activeRef = remember { arrayOfNulls<String>(1) }
     var speakJob by remember { mutableStateOf<Job?>(null) }
@@ -274,6 +277,7 @@ fun rememberAiMessageSpeaker(
                     speed = latestSpeed,
                     preferCloudHd = latestPreferHd,
                     readingMode = latestReadingMode,
+                    currencyMode = latestCurrencyMode,
                     synthesizeCloudStream = latestOnSynthesizeStream,
                     synthesizeCloud = latestOnSynthesize,
                     onInfo = { info ->

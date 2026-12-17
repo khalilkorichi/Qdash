@@ -380,6 +380,14 @@ class PreferencesManager(context: Context) {
         get() = mainPrefs.getBoolean("voice_smart_reader", true)
         set(value) = mainPrefs.edit().putBoolean("voice_smart_reader", value).apply()
 
+    var voiceCurrencyMode: String
+        get() = mainPrefs.getString("voice_currency_mode", "CENTIME") ?: "CENTIME"
+        set(value) = mainPrefs.edit().putString("voice_currency_mode", value.ifBlank { "CENTIME" }).apply()
+
+    var voiceDialectStyle: String
+        get() = mainPrefs.getString("voice_dialect_style", "ALGERIAN_AUTO") ?: "ALGERIAN_AUTO"
+        set(value) = mainPrefs.edit().putString("voice_dialect_style", value.ifBlank { "ALGERIAN_AUTO" }).apply()
+
     var notificationPermissionHandled: Boolean
         get() = mainPrefs.getBoolean("notification_permission_handled", false)
         set(value) = mainPrefs.edit().putBoolean("notification_permission_handled", value).apply()

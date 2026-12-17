@@ -22,8 +22,11 @@ import com.qdash.domain.ai.AiModelCatalog
 import com.qdash.domain.ai.AiModelInfo
 import com.qdash.domain.ai.AiProviderStatus
 import com.qdash.domain.ai.AiProviderType
+import com.qdash.domain.ai.AiSpokenCurrencyMode
 import com.qdash.domain.ai.AiSystemPromptBuilder
 import com.qdash.domain.ai.AiThinkingLevel
+import com.qdash.domain.ai.AiVoiceDialectStyle
+import com.qdash.domain.ai.AlgerianCurrencyParser
 import com.qdash.domain.model.AiChatMessage
 import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.ChatSender
@@ -135,7 +138,7 @@ class AiRepositoryImpl(
 
     override suspend fun generateResponse(prompt: String, modelId: String): AiResponse {
         val normalized = normalizeDigits(prompt.trim()).lowercase()
-        if (shouldInterceptAsDraft(normalized)) {
+        if (shouldInterceptAsDraft(prompt.trim(), normalized)) {
             buildLocalDraftResponse(prompt.trim(), normalized)?.let { return it }
         }
 
@@ -147,13 +150,14 @@ class AiRepositoryImpl(
         val dbContext = withContext(Dispatchers.IO) { dbContextBuilder.build(compact = compact) }
         val systemPrompt = AiSystemPromptBuilder.buildChatPrompt(dbContext, toolsEnabled = false)
         val chain = AiModelCatalog.fallbackChainFor(modelId)
+        val promptForModel = AlgerianCurrencyParser.annotatePromptForModel(prompt)
         val reply = executeWithFallback(chain) { model, apiKey ->
             dispatchChat(
                 apiKey = apiKey,
                 model = model,
                 systemPrompt = systemPrompt,
                 history = emptyList(),
-                userPrompt = prompt,
+                userPrompt = promptForModel,
                 enableTools = false
             )
         }
@@ -253,7 +257,12 @@ class AiRepositoryImpl(
         val compactContext = !AiDatabaseContextBuilder.needsFullContext(userPrompt)
         val (history, userTimestamp, prefetchedDbContext) = coroutineScope {
             val dbContextDef = if (!isTesting) {
-                async(Dispatchers.IO) { dbContextBuilder.build(compact = compactContext) }
+                async(Dispatchers.IO) {
+                    dbContextBuilder.build(
+                        compact = compactContext,
+                        includeColloquialCentimes = voiceMode
+                    )
+                }
             } else null
 
             val existingHistory = if (isNewSession) emptyList() else getMessagesBySession(sessionTitle).first()
@@ -294,6 +303,9 @@ class AiRepositoryImpl(
             val maxHistory = if (voiceMode) 6 else 10
             val maxAssistantChars = if (voiceMode) 360 else 700
             val maxTokens = if (voiceMode) 512 else 2048
+            val spokenCurrencyMode = AiSpokenCurrencyMode.fromKey(preferencesManager?.voiceCurrencyMode)
+            val voiceDialectStyle = AiVoiceDialectStyle.fromKey(preferencesManager?.voiceDialectStyle)
+            val promptForModel = AlgerianCurrencyParser.annotatePromptForModel(userPrompt)
             var emittedFromPreviousAttempt = false
             executeWithFallbackAware(chain) { model, apiKey, hasMoreCandidates ->
                 if (emittedFromPreviousAttempt && onPartialText != null) {
@@ -304,7 +316,9 @@ class AiRepositoryImpl(
                 val systemPrompt = AiSystemPromptBuilder.buildChatPrompt(
                     dbContext = prefetchedDbContext,
                     toolsEnabled = model.supportsTools,
-                    voiceMode = voiceMode
+                    voiceMode = voiceMode,
+                    spokenCurrencyMode = spokenCurrencyMode,
+                    voiceDialectStyle = voiceDialectStyle
                 )
                 val readTimeoutMs = when {
                     voiceMode && hasMoreCandidates -> 8_000L
@@ -317,7 +331,7 @@ class AiRepositoryImpl(
                     model = model,
                     systemPrompt = systemPrompt,
                     history = history,
-                    userPrompt = userPrompt,
+                    userPrompt = promptForModel,
                     enableTools = model.supportsTools,
                     maxOutputTokens = maxTokens,
                     maxHistoryMessages = maxHistory,
@@ -412,6 +426,7 @@ class AiRepositoryImpl(
         val preferredModelId = preferencesManager?.selectedAiModel ?: AiModelCatalog.DEFAULT_MODEL_ID
         val chain = AiModelCatalog.fallbackChainFor(preferredModelId)
         var emittedPrev = false
+        val cardPromptForModel = AlgerianCurrencyParser.annotatePromptForModel(userMessage)
         return executeWithFallbackAware(chain) { model, apiKey, hasMore ->
             if (emittedPrev && onPartialText != null) {
                 onPartialText("")
@@ -422,7 +437,7 @@ class AiRepositoryImpl(
                 model = model,
                 systemPrompt = systemPrompt,
                 history = history,
-                userPrompt = userMessage,
+                userPrompt = cardPromptForModel,
                 enableTools = false,
                 maxHistoryMessages = 8,
                 maxAssistantHistoryChars = 600,
@@ -849,22 +864,28 @@ class AiRepositoryImpl(
         )
     }
 
-    private fun shouldInterceptAsDraft(normalized: String): Boolean {
+    private fun shouldInterceptAsDraft(originalPrompt: String, normalized: String): Boolean {
         if (normalized.contains("suggestnewcategory") || normalized.contains("\"categoryid\"") || normalized.contains("json")) {
             return false
         }
         if (normalized.contains("سجل المعاملات") || normalized.contains("سجل الإنفاق") || normalized.contains("سجل العمليات")) {
             return false
         }
-        return DRAFT_COMMAND_PREFIX.containsMatchIn(normalized) && NUMBER_REGEX.containsMatchIn(normalized)
+        return DRAFT_COMMAND_PREFIX.containsMatchIn(normalized) &&
+            (AlgerianCurrencyParser.parseFirstAmountDzd(originalPrompt) != null || NUMBER_REGEX.containsMatchIn(normalized))
     }
 
     private suspend fun buildLocalDraftResponse(originalPrompt: String, normalized: String): AiResponse? {
-        val amount = NUMBER_REGEX.find(normalized)?.value?.replace(',', '.')?.toDoubleOrNull()
+        val amount = AlgerianCurrencyParser.parseFirstAmountDzd(originalPrompt)
+            ?: NUMBER_REGEX.find(normalized)?.value?.replace(',', '.')?.toDoubleOrNull()
         if (amount == null || !amount.isFinite() || amount <= 0.0) return null
 
         val isIncome = normalized.contains("دخل") || normalized.contains("مدخول") ||
-            normalized.contains("راتب") || normalized.contains("شهرية") || normalized.contains("income")
+            normalized.contains("راتب") || normalized.contains("شهرية") ||
+            normalized.contains("رابال") || normalized.contains("منحة") ||
+            normalized.contains("بريم") || normalized.contains("خلصوني") ||
+            normalized.contains("تخلصت") || normalized.contains("جاتني") ||
+            normalized.contains("وصلتني") || normalized.contains("income")
         val txType = if (isIncome) TransactionType.INCOME else TransactionType.EXPENSE
 
         val accounts = accountRepository.getAllAccounts().first()
@@ -893,8 +914,12 @@ class AiRepositoryImpl(
             date = System.currentTimeMillis(),
             occurredAt = System.currentTimeMillis()
         )
+        val formattedDzd = AlgerianCurrencyParser.formatDzdCompact(amount)
+        val colloquial = com.qdash.core.utils.AmountConversionEngine.getAlgerianColloquialWords(amount)
+        val isDzdAccount = account.currency.isBlank() || account.currency.equals("DZD", ignoreCase = true) || account.currency == "دج"
+        val amountLabel = if (isDzdAccount && amount >= 1.0) "**$formattedDzd** ($colloquial)" else "**$formattedDzd**"
         return AiResponse(
-            replyText = "لقد قمت بإنشاء مسودة لمعاملة بقيمة **$amount دج**. هل تريد تأكيد تسجيلها؟",
+            replyText = "لقد قمت بإنشاء مسودة لمعاملة بقيمة $amountLabel. هل تريد تأكيد تسجيلها؟",
             draftTransaction = draft,
             categoryName = finalCategory?.name ?: "غير محدد",
             accountName = account.name
@@ -959,7 +984,7 @@ class AiRepositoryImpl(
             "gemini-3.8-flash-tts",
             "gemini-3.1-flash-tts-preview"
         )
-        private val DRAFT_COMMAND_PREFIX = Regex("^(?:أضف|اضف|إضافة|سجّل|سجل|add|insert|record)\\s+")
+        private val DRAFT_COMMAND_PREFIX = Regex("^(?:أضف|اضف|إضافة|ضيفلي|ضيف|سجّل|سجل|قيّد|قيد|زيدلي|زيد|حطلي|حط|نحيلي|نحي|add|insert|record)\\s+")
         private val NUMBER_REGEX = Regex("\\d+(?:[.,]\\d+)?")
     }
 }

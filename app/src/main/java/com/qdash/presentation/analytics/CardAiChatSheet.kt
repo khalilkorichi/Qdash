@@ -136,7 +136,8 @@ fun CardAiChatSheet(
         onSpeakingIdChange = { speakingMessageId = it },
         onSynthesize = { spoken, voice -> viewModel.synthesizeSpeech(spoken, voice) },
         onSynthesizeStream = viewModel::synthesizeSpeechStream,
-        readingMode = if (viewModel.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL
+        readingMode = if (viewModel.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL,
+        currencyMode = viewModel.voiceCurrencyMode
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { viewModel.inputText.value },

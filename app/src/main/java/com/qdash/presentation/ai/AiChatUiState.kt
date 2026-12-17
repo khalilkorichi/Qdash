@@ -6,6 +6,8 @@ import com.qdash.domain.ai.AiKeySource
 import com.qdash.domain.ai.AiModelCatalog
 import com.qdash.domain.ai.AiProviderStatus
 import com.qdash.domain.ai.AiProviderType
+import com.qdash.domain.ai.AiSpokenCurrencyMode
+import com.qdash.domain.ai.AiVoiceDialectStyle
 import com.qdash.domain.ai.AiModelAvailability as DomainAiModelAvailability
 import com.qdash.domain.ai.AiModelInfo as DomainAiModelInfo
 import com.qdash.domain.model.Account
@@ -90,6 +92,8 @@ data class AiChatUiState(
     val voicePreferCloudHd: Boolean = true,
     val voicePreferCloudStt: Boolean = false,
     val voiceSmartReader: Boolean = true,
+    val voiceCurrencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME,
+    val voiceDialectStyle: AiVoiceDialectStyle = AiVoiceDialectStyle.ALGERIAN_AUTO,
     val isVoiceMuted: Boolean = false,
     val speakingMessageId: String? = null,
     val lastVoiceReply: String = "",
@@ -100,7 +104,9 @@ internal object AiSessionTitleFormatter {
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val QUESTION_PARTICLES = listOf(
         "هل يمكنني ", "هل يمكن ", "هل ", "كيف يمكنني ", "كيف يمكن ", "كيف ",
-        "أين ", "ما هي ", "ما هو ", "ما ", "كم ", "لماذا "
+        "أين ", "ما هي ", "ما هو ", "ما ", "كم ", "لماذا ",
+        "شحال راهو ", "شحال راهي ", "شحال راهم ", "شحال راه ", "شحال ",
+        "قداش راهو ", "قداش راهي ", "قداش ", "واش راهو ", "واش راهي ", "واش "
     )
 
     fun buildUnique(prompt: String, existingSessions: List<String>, defaultTitle: String): String {

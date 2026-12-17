@@ -104,6 +104,21 @@ class AiChatReplyParserTest {
         assertNotNull(salary)
         assertEquals(TransactionType.INCOME, salary!!.type)
         assertFalse(salary.isDebit)
+
+        val spokenGroceries = parser.parseDraftTransactionFromText("شريت قضيان بمليون ونص", accounts, categories)
+        assertNotNull(spokenGroceries)
+        assertEquals(15_000.0, spokenGroceries!!.amount, 0.01)
+        assertEquals(TransactionType.EXPENSE, spokenGroceries.type)
+
+        val spokenSalary = parser.parseDraftTransactionFromText("جاتني الشهرية ست ملايين", accounts, categories)
+        assertNotNull(spokenSalary)
+        assertEquals(60_000.0, spokenSalary!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, spokenSalary.type)
+
+        val walletDeposit = parser.parseDraftTransactionFromText("ضيف في المحفظة عشرة ملايين", accounts, categories)
+        assertNotNull(walletDeposit)
+        assertEquals(100_000.0, walletDeposit!!.amount, 0.01)
+        assertEquals(TransactionType.INCOME, walletDeposit.type)
     }
 
     @Test
@@ -129,6 +144,8 @@ class AiChatReplyParserTest {
 
         val sameAsDefault = AiChatViewModel.buildUniqueSessionTitle(AiChatViewModel.NEW_SESSION_TITLE, emptyList())
         assertNotEquals(AiChatViewModel.NEW_SESSION_TITLE, sameAsDefault)
+
+        assertEquals("رصيدي", AiChatViewModel.buildUniqueSessionTitle("شحال راهو رصيدي؟", emptyList()))
     }
 
     @Test

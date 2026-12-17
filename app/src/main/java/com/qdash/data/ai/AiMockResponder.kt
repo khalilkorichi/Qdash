@@ -1,5 +1,6 @@
 package com.qdash.data.ai
 
+import com.qdash.domain.ai.AlgerianCurrencyParser
 import com.qdash.domain.model.AccountType
 import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.Transaction
@@ -86,7 +87,9 @@ internal class AiMockResponder(
         }
 
         if (ADD_INTENT_REGEX.containsMatchIn(normalized)) {
-            val amount = NUMBER_REGEX.find(normalized)?.value?.toDoubleOrNull() ?: 150.0
+            val amount = AlgerianCurrencyParser.parseFirstAmountDzd(prompt)
+                ?: NUMBER_REGEX.find(normalized)?.value?.toDoubleOrNull()
+                ?: 150.0
             val accounts = accountRepository.getAllAccounts().first()
             val categories = categoryRepository.getAllCategories().first()
             val accountId = accounts.firstOrNull()?.id ?: return "ليس لديك أي حسابات مسجلة حالياً."

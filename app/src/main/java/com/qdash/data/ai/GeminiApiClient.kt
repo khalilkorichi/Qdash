@@ -4,6 +4,7 @@ import android.util.Base64
 import com.qdash.domain.ai.AiModelInfo
 import com.qdash.domain.ai.AiProviderType
 import com.qdash.domain.ai.AiThinkingLevel
+import com.qdash.domain.ai.AlgerianDialectGuide
 import com.qdash.domain.model.AiChatMessage
 import com.qdash.domain.model.AiFailureException
 import com.qdash.domain.model.ChatSender
@@ -457,7 +458,7 @@ class GeminiApiClient(
             .put(
                 JSONObject().put(
                     "text",
-                    "اكتب الكلام المنطوق حرفياً فقط (عربية/دارجة/فرنسية/أرقام) بدون شرح أو تنصيص. إذا كان صامتاً أرجع نصاً فارغاً."
+                    AlgerianDialectGuide.STT_PROMPT_ALGERIAN
                 )
             )
         val genConfig = JSONObject()
@@ -483,7 +484,7 @@ class GeminiApiClient(
             body
         }
         val parsed = parseContentParts(extractFirstCandidateContent(JSONObject(finalBody)))
-        parsed.text.trim().trim('"', '«', '»')
+        AlgerianDialectGuide.normalizeAsrTranscript(parsed.text)
     }
 
     suspend fun synthesizeSpeech(

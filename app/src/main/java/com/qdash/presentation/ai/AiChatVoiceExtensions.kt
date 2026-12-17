@@ -1,6 +1,8 @@
 package com.qdash.presentation.ai
 
 import androidx.lifecycle.viewModelScope
+import com.qdash.domain.ai.AiSpokenCurrencyMode
+import com.qdash.domain.ai.AiVoiceDialectStyle
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
 import com.qdash.domain.repository.AiSynthesizedAudio
@@ -147,6 +149,16 @@ fun AiChatViewModel.setVoicePreferCloudStt(prefer: Boolean) {
 fun AiChatViewModel.setVoiceSmartReader(enabled: Boolean) {
     preferencesManager.voiceSmartReader = enabled
     _uiState.update { it.copy(voiceSmartReader = enabled) }
+}
+
+fun AiChatViewModel.setVoiceCurrencyMode(mode: AiSpokenCurrencyMode) {
+    preferencesManager.voiceCurrencyMode = mode.key
+    _uiState.update { it.copy(voiceCurrencyMode = mode) }
+}
+
+fun AiChatViewModel.setVoiceDialectStyle(style: AiVoiceDialectStyle) {
+    preferencesManager.voiceDialectStyle = style.key
+    _uiState.update { it.copy(voiceDialectStyle = style) }
 }
 
 fun AiChatViewModel.toggleVoiceMuted() {

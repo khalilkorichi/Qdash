@@ -86,6 +86,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.qdash.domain.ai.AiSpokenCurrencyMode
+import com.qdash.domain.ai.AiVoiceDialectStyle
 import com.qdash.domain.ai.AiVoiceOption
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
@@ -102,8 +104,9 @@ import kotlin.math.sin
 
 private val VOICE_QUICK_PROMPTS = listOf(
     "شحال راهو رصيدي؟",
-    "لخّص مصاريفي هاد الشهر",
-    "سجّل مصروف 500 دج قهوة"
+    "شحال صرفت هاد الشهر؟",
+    "سجّل خمسين ألف قضيان",
+    "سجّل 500 دج قهوة"
 )
 
 private val VOICE_SPEED_OPTIONS = listOf(
@@ -797,8 +800,12 @@ internal fun VoiceSettingsSheet(
     preferCloudHd: Boolean,
     preferCloudStt: Boolean,
     smartReader: Boolean = true,
+    currencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME,
+    dialectStyle: AiVoiceDialectStyle = AiVoiceDialectStyle.ALGERIAN_AUTO,
     onSelectVoice: (String) -> Unit,
     onSelectSpeed: (Float) -> Unit,
+    onSelectCurrencyMode: (AiSpokenCurrencyMode) -> Unit = {},
+    onSelectDialectStyle: (AiVoiceDialectStyle) -> Unit = {},
     onToggleAutoContinue: (Boolean) -> Unit,
     onTogglePreferCloudHd: (Boolean) -> Unit,
     onTogglePreferCloudStt: (Boolean) -> Unit,
@@ -923,6 +930,22 @@ internal fun VoiceSettingsSheet(
                 }
             }
 
+            VoicePillSelectorSection(
+                title = "وحدة نطق المبالغ",
+                subtitle = "طريقة نطق مبالغ الدينار الجزائري في المساعد الصوتي وقراءة الرسائل",
+                options = AiSpokenCurrencyMode.entries.map { it to it.labelAr },
+                selected = currencyMode,
+                onSelect = onSelectCurrencyMode
+            )
+
+            VoicePillSelectorSection(
+                title = "أسلوب الحديث (جزائري فقط)",
+                subtitle = "يركّز حصرياً على الدارجة الجزائرية دون المغربية أو التونسية",
+                options = AiVoiceDialectStyle.entries.map { it to it.labelAr },
+                selected = dialectStyle,
+                onSelect = onSelectDialectStyle
+            )
+
             HorizontalDivider(thickness = 0.75.dp, color = MaterialTheme.colorScheme.outline)
 
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -945,11 +968,65 @@ internal fun VoiceSettingsSheet(
                     onCheckedChange = onTogglePreferCloudHd
                 )
                 VoiceSettingToggleRow(
-                    title = "دقة ذكية للدارجة (سحابي)",
-                    subtitle = "تحويل التسجيل الصوتي سحابياً لفهم أفضل للهجة الجزائرية",
+                    title = "دقة ذكية للدارجة الجزائرية (سحابي)",
+                    subtitle = "تحويل التسجيل الصوتي سحابياً لفهم أدق للهجة الجزائرية ومبالغ السنتيم",
                     checked = preferCloudStt,
                     onCheckedChange = onTogglePreferCloudStt
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> VoicePillSelectorSection(
+    title: String,
+    subtitle: String,
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold),
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.Start
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(lineHeight = 16.sp),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Start
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            options.forEach { (value, label) ->
+                val isSelected = value == selected
+                Surface(
+                    onClick = { onSelect(value) },
+                    shape = ShapeTokens.Full,
+                    color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(
+                        1.dp,
+                        if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline
+                    ),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (isSelected) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp)
+                    )
+                }
             }
         }
     }

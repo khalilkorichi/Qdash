@@ -53,6 +53,7 @@ import com.qdash.domain.ai.AiKeySource
 import com.qdash.domain.ai.AiProviderStatus
 import com.qdash.domain.ai.AiProviderType
 import com.qdash.domain.ai.AiSpeechReadingMode
+import com.qdash.domain.ai.AiSpokenCurrencyMode
 import com.qdash.domain.model.Account
 import com.qdash.domain.model.Category
 import com.qdash.domain.model.Transaction
@@ -151,6 +152,7 @@ fun MiniChatOverlay(
     voiceSpeed: Float = 1.0f,
     preferCloudHdTts: Boolean = true,
     readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
+    currencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME,
     currentSessionTitle: String? = null,
     modifier: Modifier = Modifier
 ) {
@@ -170,7 +172,8 @@ fun MiniChatOverlay(
         onSpeakingIdChange = { speakingMessageId = it },
         onSynthesize = onSynthesizeSpeech,
         onSynthesizeStream = onSynthesizeSpeechStream,
-        readingMode = readingMode
+        readingMode = readingMode,
+        currencyMode = currencyMode
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { inputTextFlow.value },

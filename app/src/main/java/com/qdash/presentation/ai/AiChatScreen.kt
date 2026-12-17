@@ -143,7 +143,8 @@ fun AiChatScreen(
         onSpeakingIdChange = viewModel::setSpeakingMessageId,
         onSynthesize = { spoken, voice -> viewModel.synthesizeVoiceReply(spoken, voice) },
         onSynthesizeStream = viewModel::synthesizeVoiceReplyStream,
-        readingMode = if (uiState.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL
+        readingMode = if (uiState.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL,
+        currencyMode = uiState.voiceCurrencyMode
     )
     val dictation = rememberInlineDictationState(
         currentTextProvider = { viewModel.inputText.value },

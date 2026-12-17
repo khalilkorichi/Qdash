@@ -1,5 +1,6 @@
 package com.qdash.data.ai
 
+import com.qdash.core.utils.AmountConversionEngine
 import com.qdash.core.utils.FormatterUtils
 import com.qdash.data.local.dao.SalaryDistributionDao
 import com.qdash.data.local.entities.SalaryDistributionEntity
@@ -26,6 +27,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import java.util.PriorityQueue
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Builds an accurate, token-efficient, multi-currency financial snapshot for the AI assistant.
@@ -44,20 +46,19 @@ class AiDatabaseContextBuilder(
 ) {
     private data class CachedSnapshot(val text: String, val expiresAtMs: Long)
 
-    @Volatile
-    private var fullCache: CachedSnapshot? = null
-
-    @Volatile
-    private var compactCache: CachedSnapshot? = null
+    private val snapshotCache = ConcurrentHashMap<Int, CachedSnapshot>()
 
     fun invalidate() {
-        fullCache = null
-        compactCache = null
+        snapshotCache.clear()
     }
 
-    suspend fun build(compact: Boolean = false): String {
+    suspend fun build(
+        compact: Boolean = false,
+        includeColloquialCentimes: Boolean = false
+    ): String {
         val now = clockMs()
-        val cached = if (compact) compactCache else fullCache
+        val cacheKey = (if (compact) 1 else 0) or (if (includeColloquialCentimes) 2 else 0)
+        val cached = snapshotCache[cacheKey]
         if (cached != null && now < cached.expiresAtMs) {
             return cached.text
         }
@@ -90,6 +91,7 @@ class AiDatabaseContextBuilder(
                 renderSnapshot(
                     now = now,
                     compact = compact,
+                    includeColloquialCentimes = includeColloquialCentimes,
                     allAccounts = allAccounts,
                     categories = categories,
                     allTransactions = allTransactions,
@@ -101,8 +103,7 @@ class AiDatabaseContextBuilder(
                 )
             }
             if (snapshot.isNotEmpty()) {
-                val entry = CachedSnapshot(snapshot, now + CACHE_TTL_MS)
-                if (compact) compactCache = entry else fullCache = entry
+                snapshotCache[cacheKey] = CachedSnapshot(snapshot, now + CACHE_TTL_MS)
             }
             snapshot
         } catch (e: CancellationException) {
@@ -116,6 +117,7 @@ class AiDatabaseContextBuilder(
     private fun renderSnapshot(
         now: Long,
         compact: Boolean,
+        includeColloquialCentimes: Boolean,
         allAccounts: List<com.qdash.domain.model.Account>,
         categories: List<Category>,
         allTransactions: List<Transaction>,
@@ -157,7 +159,9 @@ class AiDatabaseContextBuilder(
                     !acc.isActive -> " [مستبعد]"
                     else -> ""
                 }
-                "- ${acc.name} (${acc.type.name}, ID:${acc.id}): ${acc.balance} ${acc.currency}$flags"
+                val isDzd = acc.currency.isBlank() || acc.currency.equals("DZD", ignoreCase = true) || acc.currency.equals("DA", ignoreCase = true) || acc.currency == "دج"
+                val centimeHint = if (includeColloquialCentimes && isDzd) " (${colloquialHint(acc.balance)})" else ""
+                "- ${acc.name} (${acc.type.name}, ID:${acc.id}): ${acc.balance} ${acc.currency}$centimeHint$flags"
             }
         }
 
@@ -247,12 +251,13 @@ class AiDatabaseContextBuilder(
             ?.let { "\nالأظرف المالية:\n$it" }
             .orEmpty()
 
-        return buildString(if (compact) 640 else 1280) {
+        fun hint(amount: Double): String = if (includeColloquialCentimes) " (${colloquialHint(amount)})" else ""
+        return buildString(if (compact) 760 else 1440) {
             append("سياق المحفظة — ").append(dayName).append(' ').append(nowIsoDateTime).append('\n')
-            append("إجمالي الرصيد النشط: ").append(valuation.grossAssetsDzd).append(" DZD\n")
-            append("التدفقات: اليوم (").append(todayIso).append(") مصاريف=").append(todayExpense).append(" دج")
-            append(" | الشهر: دخل=").append(monthIncome).append(" مصاريف=").append(monthExpense)
-            append(" صافي=").append(monthIncome - monthExpense).append(" دج")
+            append("إجمالي الرصيد النشط: ").append(valuation.grossAssetsDzd).append(" DZD").append(hint(valuation.grossAssetsDzd)).append('\n')
+            append("التدفقات: اليوم (").append(todayIso).append(") مصاريف=").append(todayExpense).append(" دج").append(hint(todayExpense))
+            append(" | الشهر: دخل=").append(monthIncome).append(hint(monthIncome)).append(" مصاريف=").append(monthExpense).append(hint(monthExpense))
+            append(" صافي=").append(monthIncome - monthExpense).append(" دج").append(hint(monthIncome - monthExpense))
             append(" | 30 يوم: دخل=").append(income30).append(" مصاريف=").append(expense30).append(" دج")
             append(" | عدد المعاملات: ").append(allTransactions.size).append("\n\n")
             append("الحسابات:\n").append(accountsStr).append("\n\n")
@@ -298,6 +303,11 @@ class AiDatabaseContextBuilder(
         }
     }
 
+    private fun colloquialHint(amountDzd: Double): String {
+        val words = AmountConversionEngine.getAlgerianColloquialWords(kotlin.math.abs(amountDzd))
+        return if (amountDzd < 0.0 && words != "صفر سنتيم") "ناقص $words" else words
+    }
+
     companion object {
         private const val CACHE_TTL_MS = 8_000L
         private const val THIRTY_DAYS_MS = 30L * 24 * 60 * 60 * 1000
@@ -310,8 +320,12 @@ class AiDatabaseContextBuilder(
         }
 
         private val FULL_CONTEXT_KEYWORDS = listOf(
-            "أضف", "اضف", "إضافة", "سجّل", "سجل", "صرف", "صرفت", "شريت", "اشتريت", "دفعت", "خلصت",
-            "دخلت", "قبضت", "راتب", "شهرية", "حوّل", "حول", "تحويل", "عدّل", "عدل", "احذف", "حذف",
+            "أضف", "اضف", "إضافة", "ضيف", "ضيفلي", "سجّل", "سجل", "قيّد", "قيد", "زيد", "زيدلي",
+            "صرف", "صرفت", "شريت", "اشتريت", "دفعت", "خلصت", "سلكت", "مديت", "عطيت",
+            "خسرت", "قضيت", "فليكسيت", "حط ", "حطلي", "حطيت", "نحي ", "نحيلي", "نحيت", "جبدت", "خرجت", "بعت",
+            "دخلت", "دخللي", "دخلولي", "دخلتلي", "جاتني", "وصلتني", "تخلصت", "خلصوني", "قبضت",
+            "راتب", "شهرية", "رابال", "منحة", "بريم",
+            "حوّل", "حول", "تحويل", "ابعث", "ابعت", "فيري", "عدّل", "عدل", "احذف", "حذف",
             "فئة", "فئات", "تصنيف", "ميزانية", "بقالة", "قضيان", "add", "record", "category", "budget", "delete", "update", "transfer"
         )
 

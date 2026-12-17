@@ -81,7 +81,8 @@ object AiSpeechTextFormatter {
 
     // Currency / quantitative answer detection (to avoid dropping a heading that IS the answer itself)
     private val AMOUNT_WITH_UNIT = Regex(
-        "(?:[\\d٠-٩]+(?:[.,٬٫][\\d٠-٩]+)*\\s*(?:د\\.ج|دج|DZD|DA|EUR|USD|GBP|CAD|SAR|AED|TND|€|\\$|%|دينار|يورو|دولار|بالمئة|بالمائة|سنتيم|مليون))",
+        "(?:[\\d٠-٩]+(?:[.,٬٫][\\d٠-٩]+)*\\s*(?:د\\.ج|دج|DZD|DA|EUR|USD|GBP|CAD|SAR|AED|TND|€|\\$|%|دينار|يورو|دولار|بالمئة|بالمائة|سنتيم|سونتيم|فرنك|دورو|مليون|ملايين|ملاين|مليار|ملاير|لاف|ألف|الف|آلاف|الاف))|" +
+            "(?:(?<![\\p{L}])(?:مليون|مليونين|ملايين|ملاين|مليار|مليارين|ملاير|سنتيم|سونتيم|فرنك|دورو)(?![\\p{L}]))",
         RegexOption.IGNORE_CASE
     )
     private val DUPLICATE_CURRENCY_PAREN = Regex(
@@ -108,7 +109,6 @@ object AiSpeechTextFormatter {
     private val EMPTY_PARENS = Regex("\\(\\s*\\)")
     private val TRAILING_ZERO_DECIMAL = Regex("(?<=[\\d٠-٩])[.٫][0٠]+(?![\\d٠-٩])")
 
-    private val DZD_REGEX = Regex("(?<![\\p{L}])(?:د\\.ج|دج|DZD|DA)(?![\\p{L}])", RegexOption.IGNORE_CASE)
     private val EUR_REGEX = Regex("(?<![\\p{L}])EUR(?![\\p{L}])|€", RegexOption.IGNORE_CASE)
     private val USD_REGEX = Regex("(?<![\\p{L}])USD(?![\\p{L}])|\\$", RegexOption.IGNORE_CASE)
     private val CCP_REGEX = Regex("(?<![\\p{L}])CCP(?![\\p{L}])", RegexOption.IGNORE_CASE)
@@ -135,15 +135,16 @@ object AiSpeechTextFormatter {
         markdown: String,
         maxChars: Int = DEFAULT_MAX_SPOKEN_CHARS,
         mode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
-        fallbackToRawIfEmpty: Boolean = true
+        fallbackToRawIfEmpty: Boolean = true,
+        currencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.DINAR
     ): String {
         if (markdown.isBlank()) return ""
         val preprocessed = preprocess(markdown)
-        val primary = formatLines(preprocessed, focused = mode == AiSpeechReadingMode.FOCUSED)
+        val primary = formatLines(preprocessed, focused = mode == AiSpeechReadingMode.FOCUSED, currencyMode = currencyMode)
         val resolved = if (primary.isNotEmpty() || mode == AiSpeechReadingMode.FULL || !fallbackToRawIfEmpty) {
             primary
         } else {
-            formatLines(preprocessed, focused = false)
+            formatLines(preprocessed, focused = false, currencyMode = currencyMode)
         }
         return clipAtBoundary(resolved, maxChars)
     }
@@ -161,7 +162,7 @@ object AiSpeechTextFormatter {
         return text
     }
 
-    private fun formatLines(text: String, focused: Boolean): String {
+    private fun formatLines(text: String, focused: Boolean, currencyMode: AiSpokenCurrencyMode): String {
         val rawLines = text.split("\n")
         val kept = mutableListOf<String>()
         val seenNormalized = HashSet<String>()
@@ -175,7 +176,7 @@ object AiSpeechTextFormatter {
             if (isTableRow) {
                 if (focused) continue
                 val cells = PIPE.replace(trimmed.trim('|'), "، ").trim()
-                appendCleaned(cells, focused = false, isQuote = false, kept = kept, seen = seenNormalized)
+                appendCleaned(cells, focused = false, isQuote = false, currencyMode = currencyMode, kept = kept, seen = seenNormalized)
                 continue
             }
 
@@ -184,7 +185,7 @@ object AiSpeechTextFormatter {
             if (headingMatch != null) {
                 val headingBody = headingMatch.groupValues[1].trim()
                 if (focused && !isStandaloneAnswerHeading(headingBody)) continue
-                appendCleaned(headingBody, focused = focused, isQuote = false, kept = kept, seen = seenNormalized)
+                appendCleaned(headingBody, focused = focused, isQuote = false, currencyMode = currencyMode, kept = kept, seen = seenNormalized)
                 continue
             }
 
@@ -193,7 +194,7 @@ object AiSpeechTextFormatter {
             if (quoteMatch != null) {
                 val quoteBody = quoteMatch.groupValues[1].trim()
                 if (quoteBody.isNotEmpty()) {
-                    appendCleaned(quoteBody, focused = focused, isQuote = true, kept = kept, seen = seenNormalized)
+                    appendCleaned(quoteBody, focused = focused, isQuote = true, currencyMode = currencyMode, kept = kept, seen = seenNormalized)
                 }
                 continue
             }
@@ -213,7 +214,7 @@ object AiSpeechTextFormatter {
             }
 
             if (focused && isSkippedLine(body)) continue
-            appendCleaned(body, focused = focused, isQuote = false, kept = kept, seen = seenNormalized)
+            appendCleaned(body, focused = focused, isQuote = false, currencyMode = currencyMode, kept = kept, seen = seenNormalized)
         }
 
         if (kept.isEmpty()) return ""
@@ -254,6 +255,7 @@ object AiSpeechTextFormatter {
         raw: String,
         focused: Boolean,
         isQuote: Boolean,
+        currencyMode: AiSpokenCurrencyMode,
         kept: MutableList<String>,
         seen: MutableSet<String>
     ) {
@@ -284,7 +286,7 @@ object AiSpeechTextFormatter {
 
         // Natural numeric & unit pronunciation
         line = TRAILING_ZERO_DECIMAL.replace(line, "")
-        line = DZD_REGEX.replace(line, "دينار جزائري")
+        line = AlgerianCurrencyParser.replaceSpokenDzdAmounts(line, currencyMode)
         line = EUR_REGEX.replace(line, " يورو ")
         line = USD_REGEX.replace(line, " دولار ")
         line = CCP_REGEX.replace(line, "سي سي بي")

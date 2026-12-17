@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.ai.AiSpeechTextFormatter
+import com.qdash.domain.ai.AlgerianDialectGuide
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
 import com.qdash.presentation.ai.components.AiAudioRecorder
@@ -325,7 +326,7 @@ internal class AiVoiceSessionController(
     }
 
     private fun handleTranscriptReady(rawText: String, gen: Long) {
-        val text = rawText.trim()
+        val text = AlgerianDialectGuide.normalizeAsrTranscript(rawText)
         if (text.isBlank()) {
             viewModel.setVoiceIdle()
             return
@@ -344,6 +345,7 @@ internal class AiVoiceSessionController(
         val gen = ++generation
         val prefs = viewModel.uiState.value
         val readingMode = if (prefs.voiceSmartReader) AiSpeechReadingMode.FOCUSED else AiSpeechReadingMode.FULL
+        val currencyMode = prefs.voiceCurrencyMode
         val shouldSpeak = !prefs.isVoiceMuted && prefs.voiceMode == AiVoiceMode.CONVERSATION
         val bufferLock = Any()
         var latestReplyText = ""
@@ -359,6 +361,7 @@ internal class AiVoiceSessionController(
                 speed = prefs.voiceSpeed,
                 preferCloudHd = prefs.voicePreferCloudHd,
                 readingMode = readingMode,
+                currencyMode = currencyMode,
                 synthesizeCloudStream = { spoken, voice, onChunk ->
                     viewModel.synthesizeVoiceReplyStream(spoken, voice, onChunk)
                 },
@@ -441,7 +444,8 @@ internal class AiVoiceSessionController(
                     val fallbackSpoken = AiSpeechTextFormatter.toSpokenArabic(
                         markdown = reply,
                         mode = readingMode,
-                        fallbackToRawIfEmpty = true
+                        fallbackToRawIfEmpty = true,
+                        currencyMode = currencyMode
                     )
                     streamSession.enqueuePreformatted(fallbackSpoken)
                 }
@@ -483,6 +487,7 @@ internal class AiVoiceSessionController(
                     speed = prefs.voiceSpeed,
                     preferCloudHd = prefs.voicePreferCloudHd,
                     readingMode = readingMode,
+                    currencyMode = prefs.voiceCurrencyMode,
                     synthesizeCloudStream = { spoken, voice, onChunk ->
                         viewModel.synthesizeVoiceReplyStream(spoken, voice, onChunk)
                     },

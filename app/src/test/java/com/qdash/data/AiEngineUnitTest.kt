@@ -286,6 +286,8 @@ class AiEngineUnitTest {
             onToolCreatedTransaction = { callbackCount++ }
         )
         assertEquals("success", okRes.getString("status"))
+        assertEquals(350.0, okRes.getDouble("amount"), 0.01)
+        assertEquals("خمسة وثلاثين ألف سنتيم", okRes.getString("amountCentimesWords"))
         assertEquals(1, callbackCount)
         assertEquals(1, insertedTxs.size)
         assertNotNull(insertedTxs.first().categoryId)

@@ -1,5 +1,6 @@
 package com.qdash.data.ai
 
+import com.qdash.core.utils.AmountConversionEngine
 import com.qdash.core.utils.FormatterUtils
 import com.qdash.data.categorization.AlgerianKeywordDictionary
 import com.qdash.data.categorization.KeywordMatcher
@@ -96,6 +97,9 @@ class AiToolExecutor(
                 put("name", acc.name)
                 put("balance", acc.balance)
                 put("currency", acc.currency)
+                if (isDzdCurrency(acc.currency)) {
+                    put("balanceCentimesWords", colloquialSigned(acc.balance))
+                }
                 put("type", acc.type.name)
                 put("isDefault", acc.isDefault)
                 put("isActive", acc.isActive)
@@ -233,6 +237,13 @@ class AiToolExecutor(
         return JSONObject()
             .put("status", "success")
             .put("insertedId", id)
+            .put("amount", amount)
+            .put("currency", resolvedAccount.currency)
+            .apply {
+                if (isDzdCurrency(resolvedAccount.currency)) {
+                    put("amountCentimesWords", colloquialSigned(amount))
+                }
+            }
             .put("accountName", resolvedAccount.name)
             .put("categoryName", categories.firstOrNull { it.id == resolvedCategoryId }?.name ?: JSONObject.NULL)
     }
@@ -316,7 +327,18 @@ class AiToolExecutor(
                 note = note
             )
         )
-        return JSONObject().put("status", "success").put("updatedId", id)
+        val updatedAcc = accountRepository.getAllAccounts().first().firstOrNull { it.id == accountId }
+        val updatedCurrency = updatedAcc?.currency ?: "DZD"
+        return JSONObject()
+            .put("status", "success")
+            .put("updatedId", id)
+            .put("amount", amount)
+            .put("currency", updatedCurrency)
+            .apply {
+                if (isDzdCurrency(updatedCurrency)) {
+                    put("amountCentimesWords", colloquialSigned(amount))
+                }
+            }
     }
 
     private suspend fun handleDeleteTransaction(args: JSONObject): JSONObject {
@@ -362,6 +384,16 @@ class AiToolExecutor(
             is String -> value.trim().toLongOrNull()
             else -> null
         }
+    }
+
+    private fun isDzdCurrency(currency: String?): Boolean {
+        val c = currency?.trim().orEmpty()
+        return c.isEmpty() || c.equals("DZD", ignoreCase = true) || c.equals("DA", ignoreCase = true) || c == "دج" || c == "د.ج"
+    }
+
+    private fun colloquialSigned(amountDzd: Double): String {
+        val words = AmountConversionEngine.getAlgerianColloquialWords(kotlin.math.abs(amountDzd))
+        return if (amountDzd < 0.0 && words != "صفر سنتيم") "ناقص $words" else words
     }
 
     private fun errorJson(message: String): JSONObject =
@@ -427,7 +459,7 @@ class AiToolExecutor(
                 name = "create_transaction",
                 description = "Adds a new expense, income, or transfer transaction. For TRANSFER, toAccountId is required.",
                 properties = mapOf(
-                    "amount" to PropSpec("number", "Positive transaction amount."),
+                    "amount" to PropSpec("number", "Positive transaction amount in the account's base currency (DZD dinars for Algerian accounts, NEVER centimes; e.g. 50 ألف سنتيم = 500, مليون = 10000)."),
                     "type" to PropSpec("string", "Transaction type.", listOf("EXPENSE", "INCOME", "TRANSFER")),
                     "categoryId" to PropSpec("integer", "Category ID (optional for TRANSFER)."),
                     "accountId" to PropSpec("integer", "Source/primary account ID."),
@@ -452,7 +484,7 @@ class AiToolExecutor(
                 description = "Updates an existing transaction by ID.",
                 properties = mapOf(
                     "id" to PropSpec("integer", "Transaction ID."),
-                    "amount" to PropSpec("number", "New positive amount."),
+                    "amount" to PropSpec("number", "New positive amount in the account's base currency (DZD dinars for Algerian accounts, NEVER centimes)."),
                     "type" to PropSpec("string", "New type.", listOf("EXPENSE", "INCOME", "TRANSFER")),
                     "categoryId" to PropSpec("integer", "New category ID."),
                     "accountId" to PropSpec("integer", "New account ID."),

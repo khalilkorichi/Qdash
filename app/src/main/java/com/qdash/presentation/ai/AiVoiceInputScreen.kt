@@ -67,12 +67,10 @@ fun AiVoiceInputScreen(
     var showSettings by remember { mutableStateOf(false) }
 
     val selectedVoice = remember(uiState.voiceName) { AiVoiceOption.fromApiName(uiState.voiceName) }
-    val engineBadge = remember(selectedVoice, uiState.voicePreferCloudHd, uiState.voicePreferCloudStt, controller.isDeviceSttAvailable) {
-        when {
-            uiState.voicePreferCloudStt || !controller.isDeviceSttAvailable -> "صوت ${selectedVoice.displayNameAr} · تعرف ذكي بالدارجة"
-            uiState.voicePreferCloudHd -> "صوت ${selectedVoice.displayNameAr} · استماع فوري"
-            else -> "صوت الجهاز · استماع فوري"
-        }
+    val engineBadge = remember(selectedVoice, uiState.voicePreferCloudHd, uiState.voicePreferCloudStt, uiState.voiceCurrencyMode, controller.isDeviceSttAvailable) {
+        val voiceLabel = if (uiState.voicePreferCloudHd) "صوت ${selectedVoice.displayNameAr}" else "صوت الجهاز"
+        val sttLabel = if (uiState.voicePreferCloudStt || !controller.isDeviceSttAvailable) "دارجة جزائرية ذكية" else "استماع جزائري"
+        "$voiceLabel · $sttLabel · ${uiState.voiceCurrencyMode.labelAr}"
     }
 
     val handleClose: () -> Unit = {
@@ -332,8 +330,12 @@ fun AiVoiceInputScreen(
                 preferCloudHd = uiState.voicePreferCloudHd,
                 preferCloudStt = uiState.voicePreferCloudStt,
                 smartReader = uiState.voiceSmartReader,
+                currencyMode = uiState.voiceCurrencyMode,
+                dialectStyle = uiState.voiceDialectStyle,
                 onSelectVoice = viewModel::setVoiceName,
                 onSelectSpeed = viewModel::setVoiceSpeed,
+                onSelectCurrencyMode = viewModel::setVoiceCurrencyMode,
+                onSelectDialectStyle = viewModel::setVoiceDialectStyle,
                 onToggleAutoContinue = viewModel::setVoiceAutoContinue,
                 onTogglePreferCloudHd = viewModel::setVoicePreferCloudHd,
                 onTogglePreferCloudStt = viewModel::setVoicePreferCloudStt,

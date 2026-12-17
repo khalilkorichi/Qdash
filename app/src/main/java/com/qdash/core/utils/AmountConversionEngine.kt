@@ -139,58 +139,93 @@ object AmountConversionEngine {
 
     /**
      * Map Dinar amount to Algerian colloquial equivalent representation in Centimes (100% Arabic letters).
+     * Covers every positive value smoothly from fractional centimes up to billions of centimes
+     * while preserving exact QDash phrasing (e.g. 50 -> "خمس لاف سنتيم", 15000 -> "مليون ونص سنتيم",
+     * 12500 -> "مليون وميتين وخمسين ألف سنتيم", 10000000 -> "مليار سنتيم").
      */
     fun getAlgerianColloquialWords(amount: Double): String {
-        val dinars = amount.toLong()
-        if (dinars <= 0) return "صفر سنتيم"
+        if (!amount.isFinite()) return "صفر سنتيم"
+        val totalCentimes = kotlin.math.round(amount * 100.0).toLong()
+        if (totalCentimes <= 0L) return "صفر سنتيم"
+        return "${formatAlgerianCentimesBody(totalCentimes)} سنتيم"
+    }
 
-        return when {
-            dinars == 10L -> "ألف سنتيم"
-            dinars == 20L -> "ألفين سنتيم"
-            dinars == 50L -> "خمس لاف سنتيم"
-            dinars == 100L -> "عشر لاف سنتيم"
-            dinars == 200L -> "عشرين ألف سنتيم"
-            dinars == 500L -> "خمسين ألف سنتيم"
-            dinars == 1000L -> "مية ألف سنتيم"
-            dinars == 2000L -> "ميتين ألف سنتيم"
-            dinars == 5000L -> "خمس مية ألف سنتيم"
-            dinars == 10000L -> "مليون سنتيم"
-            dinars == 15000L -> "مليون ونص سنتيم"
-            dinars == 20000L -> "زوج ملايين سنتيم"
-            dinars == 30000L -> "ثلاثة ملايين سنتيم"
-            dinars == 40000L -> "أربعة ملايين سنتيم"
-            dinars == 50000L -> "خمس ملايين سنتيم"
-            dinars == 100000L -> "عشر ملايين سنتيم"
-            dinars == 200000L -> "عشرين مليون سنتيم"
-            dinars == 500000L -> "خمسين مليون سنتيم"
-            dinars == 1000000L -> "مية مليون سنتيم"
-            dinars == 2000000L -> "ميتين مليون سنتيم"
-            dinars == 5000000L -> "خمس مية مليون سنتيم"
-            dinars == 10000000L -> "مليار سنتيم"
-            else -> {
-                if (dinars >= 10000L) {
-                    val millions = dinars / 10000L
-                    val remainder = dinars % 10000L
-                    val millionsText = convertNumberToWords(millions)
-                    val millionWord = when {
-                        millions == 1L -> "مليون"
-                        millions == 2L -> "زوج ملايين"
-                        millions in 3..10 -> "$millionsText ملايين"
-                        else -> "$millionsText مليون"
-                    }
-                    if (remainder == 0L) {
-                        "$millionWord سنتيم"
-                    } else {
-                        val remainderText = getAlgerianColloquialWords(remainder.toDouble())
-                        "$millionWord و $remainderText"
-                    }
-                } else {
-                    val centimes = dinars * 100
-                    "${convertNumberToWords(centimes)} سنتيم"
-                }
+    private fun formatAlgerianCentimesBody(centimes: Long): String {
+        if (centimes <= 0L) return "صفر"
+        if (centimes >= 1_000_000_000L) {
+            val billions = centimes / 1_000_000_000L
+            val remainder = centimes % 1_000_000_000L
+            val billionWord = when {
+                billions == 1L -> "مليار"
+                billions == 2L -> "زوج ملاير"
+                billions in 3L..10L -> "${algerianThousandConstruct[billions.toInt()]} ملاير"
+                billions < 1_000L -> "${algerianBelow1000(billions.toInt())} مليار"
+                else -> "${formatAlgerianCentimesBody(billions)} مليار"
+            }
+            return when {
+                remainder == 0L -> billionWord
+                billions in 1L..99L && remainder == 500_000_000L -> "$billionWord ونص"
+                else -> "$billionWord و${formatAlgerianCentimesBody(remainder)}"
             }
         }
+        if (centimes >= 1_000_000L) {
+            val millions = centimes / 1_000_000L
+            val remainder = centimes % 1_000_000L
+            val millionWord = when {
+                millions == 1L -> "مليون"
+                millions == 2L -> "زوج ملايين"
+                millions in 3L..10L -> "${algerianMillionConstruct[millions.toInt()]} ملايين"
+                else -> "${algerianBelow1000(millions.toInt())} مليون"
+            }
+            return when {
+                remainder == 0L -> millionWord
+                millions in 1L..99L && remainder == 500_000L -> "$millionWord ونص"
+                else -> "$millionWord و${formatAlgerianCentimesBody(remainder)}"
+            }
+        }
+        if (centimes >= 1_000L) {
+            val thousands = (centimes / 1_000L).toInt()
+            val remainder = (centimes % 1_000L).toInt()
+            val thousandWord = when (thousands) {
+                1 -> "ألف"
+                2 -> "ألفين"
+                in 3..10 -> "${algerianThousandConstruct[thousands]} لاف"
+                else -> "${algerianBelow1000(thousands)} ألف"
+            }
+            return if (remainder == 0) thousandWord else "$thousandWord و${algerianBelow1000(remainder)}"
+        }
+        return algerianBelow1000(centimes.toInt())
     }
+
+    private fun algerianBelow1000(number: Int): String {
+        val n = number.coerceIn(0, 999)
+        if (n == 0) return ""
+        val hundred = n / 100
+        val rem = n % 100
+        val hundredWord = algerianHundreds[hundred]
+        val remWord = when {
+            rem == 0 -> ""
+            rem < 10 -> algerianUnits[rem]
+            rem < 20 -> algerianTeens[rem - 10]
+            else -> {
+                val unit = rem % 10
+                val ten = rem / 10
+                if (unit == 0) algerianTens[ten] else "${algerianUnits[unit]} و${algerianTens[ten]}"
+            }
+        }
+        return when {
+            hundredWord.isNotEmpty() && remWord.isNotEmpty() -> "$hundredWord و$remWord"
+            hundredWord.isNotEmpty() -> hundredWord
+            else -> remWord
+        }
+    }
+
+    private val algerianUnits = arrayOf("", "واحد", "زوج", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة")
+    private val algerianThousandConstruct = arrayOf("", "", "", "ثلاث", "أربع", "خمس", "ست", "سبع", "ثمان", "تسع", "عشر")
+    private val algerianMillionConstruct = arrayOf("", "", "", "ثلاثة", "أربعة", "خمس", "ست", "سبع", "ثمان", "تسع", "عشر")
+    private val algerianTeens = arrayOf("عشرة", "حداش", "ثناش", "ثلطاش", "ربعطاش", "خمسطاش", "سطاش", "سبعطاش", "ثمنطاش", "تسعطاش")
+    private val algerianTens = arrayOf("", "عشرة", "عشرين", "ثلاثين", "أربعين", "خمسين", "ستين", "سبعين", "ثمانين", "تسعين")
+    private val algerianHundreds = arrayOf("", "مية", "ميتين", "ثلاث مية", "أربع مية", "خمس مية", "ست مية", "سبع مية", "ثمان مية", "تسع مية")
 
     private val units = arrayOf("", "واحد", "اثنان", "ثلاثة", "أربعة", "خمسة", "ستة", "سبعة", "ثمانية", "تسعة")
     private val tens = arrayOf("", "عشرة", "عشرون", "ثلاثون", "أربعون", "خمسون", "ستون", "سبعون", "ثمانون", "تسعون")

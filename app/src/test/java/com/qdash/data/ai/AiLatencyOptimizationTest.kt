@@ -303,6 +303,12 @@ class AiLatencyOptimizationTest {
         assertFalse(AiDatabaseContextBuilder.needsFullContext("كم رصيدي الحالي؟"))
         assertTrue(AiDatabaseContextBuilder.needsFullContext("أضف مصروف 500 دج قهوة"))
         assertTrue(AiDatabaseContextBuilder.needsFullContext("شريت خبز ب 100 دج"))
+        assertTrue(AiDatabaseContextBuilder.needsFullContext("سلكت الضو بخمسين ألف"))
+
+        // Voice-mode colloquial centime hints
+        val withCentimes = builder.build(compact = true, includeColloquialCentimes = true)
+        assertTrue(withCentimes.contains("مليون ونص سنتيم"))
+        assertTrue(withCentimes.contains("مية وسبعين ألف سنتيم"))
     }
 
     private fun simpleTxRepo(list: List<Transaction>, onRead: () -> Unit) = object : TransactionRepository {

@@ -15,6 +15,7 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.ai.AiSpeechTextFormatter
+import com.qdash.domain.ai.AiSpokenCurrencyMode
 import com.qdash.domain.repository.AiSynthesizedAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -78,6 +79,7 @@ class AiVoiceSpeaker(private val context: Context) {
         speed: Float = 1.0f,
         preferCloudHd: Boolean = true,
         readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
+        currencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME,
         synthesizeCloudStream: CloudTtsStreamer? = null,
         synthesizeCloud: (suspend (String, String) -> Result<AiSynthesizedAudio>)? = null,
         onSynthesizing: () -> Unit = {},
@@ -85,7 +87,12 @@ class AiVoiceSpeaker(private val context: Context) {
         onInfo: (String?) -> Unit = {}
     ): Boolean {
         stop()
-        val spoken = AiSpeechTextFormatter.toSpokenArabic(rawText, mode = readingMode, fallbackToRawIfEmpty = true)
+        val spoken = AiSpeechTextFormatter.toSpokenArabic(
+            markdown = rawText,
+            mode = readingMode,
+            fallbackToRawIfEmpty = true,
+            currencyMode = currencyMode
+        )
         if (spoken.isBlank()) return false
 
         val chunks = AiSpeechTextFormatter.splitForStreaming(
@@ -171,6 +178,7 @@ class AiVoiceSpeaker(private val context: Context) {
         speed: Float = 1.0f,
         preferCloudHd: Boolean = true,
         readingMode: AiSpeechReadingMode = AiSpeechReadingMode.FOCUSED,
+        currencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME,
         synthesizeCloudStream: CloudTtsStreamer? = null,
         synthesizeCloud: (suspend (String, String) -> Result<AiSynthesizedAudio>)? = null,
         onPlaybackStarted: () -> Unit = {},
@@ -185,6 +193,7 @@ class AiVoiceSpeaker(private val context: Context) {
             speed = speed,
             preferCloudHd = preferCloudHd,
             readingMode = readingMode,
+            currencyMode = currencyMode,
             synthesizeCloudStream = synthesizeCloudStream,
             synthesizeCloud = synthesizeCloud,
             onPlaybackStarted = onPlaybackStarted,
@@ -201,6 +210,7 @@ class AiVoiceSpeaker(private val context: Context) {
         private val speed: Float,
         private val preferCloudHd: Boolean,
         private val readingMode: AiSpeechReadingMode,
+        private val currencyMode: AiSpokenCurrencyMode,
         private val synthesizeCloudStream: CloudTtsStreamer?,
         private val synthesizeCloud: (suspend (String, String) -> Result<AiSynthesizedAudio>)?,
         private val onPlaybackStarted: () -> Unit,
@@ -297,7 +307,8 @@ class AiVoiceSpeaker(private val context: Context) {
                 markdown = trimmed,
                 maxChars = 1_600,
                 mode = readingMode,
-                fallbackToRawIfEmpty = false
+                fallbackToRawIfEmpty = false,
+                currencyMode = currencyMode
             )
             if (spoken.isBlank()) return false
             return enqueuePreformatted(spoken)
@@ -647,6 +658,14 @@ class AiVoiceSpeaker(private val context: Context) {
             val res = runCatching { engine.isLanguageAvailable(loc) }.getOrDefault(TextToSpeech.LANG_NOT_SUPPORTED)
             if (res >= TextToSpeech.LANG_AVAILABLE) {
                 engine.language = loc
+                if (loc.country.isEmpty()) {
+                    runCatching {
+                        engine.voices?.firstOrNull {
+                            it.locale.language.equals("ar", ignoreCase = true) &&
+                                it.locale.country.uppercase(Locale.US) !in setOf("MA", "TN")
+                        }?.let { engine.voice = it }
+                    }
+                }
                 picked = true
                 break
             }

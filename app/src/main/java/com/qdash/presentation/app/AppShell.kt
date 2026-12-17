@@ -423,6 +423,7 @@ private fun MiniChatOverlayHost(
         voiceSpeed = aiChatState.voiceSpeed,
         preferCloudHdTts = aiChatState.voicePreferCloudHd,
         readingMode = if (aiChatState.voiceSmartReader) com.qdash.domain.ai.AiSpeechReadingMode.FOCUSED else com.qdash.domain.ai.AiSpeechReadingMode.FULL,
+        currencyMode = aiChatState.voiceCurrencyMode,
         currentSessionTitle = aiChatState.currentSessionTitle.takeIf { it != AiChatViewModel.NEW_SESSION_TITLE }
     )
 }
