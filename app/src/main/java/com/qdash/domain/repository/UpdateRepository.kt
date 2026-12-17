@@ -14,6 +14,7 @@ interface UpdateRepository {
     fun cancelDownload(info: UpdateInfo)
 
     suspend fun checkForUpdates(onStep: suspend (CheckingStep) -> Unit = {}): Result<UpdateInfo>
+    fun getCachedPendingUpdate(): UpdateInfo? = null
     fun downloadApk(url: String, startBytes: Long = 0L): Flow<DownloadState>
     fun verifyApkSha256(file: File, expectedSha256: String): Boolean
     suspend fun copyApkToDownloads(file: File, filename: String): Uri?

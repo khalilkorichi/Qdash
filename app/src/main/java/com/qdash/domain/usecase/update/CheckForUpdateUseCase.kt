@@ -8,4 +8,6 @@ class CheckForUpdateUseCase(private val updateRepository: UpdateRepository) {
     suspend operator fun invoke(onStep: suspend (CheckingStep) -> Unit = {}): Result<UpdateInfo> {
         return updateRepository.checkForUpdates(onStep)
     }
+
+    fun getCachedPendingUpdate(): UpdateInfo? = updateRepository.getCachedPendingUpdate()
 }

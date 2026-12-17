@@ -103,4 +103,20 @@ class UpdateIntegrityHelperTest {
         assertFalse(UpdateIntegrityHelper.isVersionNewer("1.0.0.121", "1.0.0.121"))
         assertFalse(UpdateIntegrityHelper.isVersionNewer("1.0.0.121", "1.0.0.120"))
     }
+
+    @Test
+    fun isUpdateNewer_handlesVersionCodeIdentityAndEpochFallback() {
+        assertTrue(UpdateIntegrityHelper.isUpdateNewer(123, "1.0.0.123", 224L, 124, "1.0.0.124", 225L))
+        assertTrue(UpdateIntegrityHelper.isUpdateNewer(124, "1.0.0.124", 225L, 124, "1.0.0.124", 226L))
+        assertFalse(UpdateIntegrityHelper.isUpdateNewer(124, "1.0.0.124", 225L, 124, "1.0.0.124", 225L))
+        assertFalse(UpdateIntegrityHelper.isUpdateNewer(125, "1.0.0.125", 226L, 124, "1.0.0.124", 225L))
+        // Epoch-millisecond identity from GitHub Releases fallback must never falsely trigger same-version update
+        assertFalse(UpdateIntegrityHelper.isUpdateNewer(125, "1.0.0.125", 226L, 125, "1.0.0.125", 1_797_470_347_000L))
+        assertTrue(UpdateIntegrityHelper.isUpdateNewer(124, "1.0.0.124", 225L, 125, "1.0.0.125", 1_797_470_347_000L))
+        assertFalse(
+            UpdateIntegrityHelper.isUpdateNewer(
+                124, "1.0.0.124", 225L, 124, "1.0.0.124", 226L, allowSameVersionIdentity = false
+            )
+        )
+    }
 }

@@ -133,4 +133,29 @@ object UpdateIntegrityHelper {
         }
         return false
     }
+
+    /**
+     * Checks whether a remote release is newer than the currently installed build.
+     * Same-version comparison by [remoteIdentity] only accepts sequential manifest identities
+     * (< 1e9) so epoch-millisecond timestamps from the GitHub Releases fallback never trigger
+     * false updates once the matching version is already installed.
+     */
+    fun isUpdateNewer(
+        localVersionCode: Int,
+        localVersionName: String,
+        localIdentity: Long,
+        remoteVersionCode: Int,
+        remoteVersionName: String,
+        remoteIdentity: Long,
+        allowSameVersionIdentity: Boolean = true
+    ): Boolean {
+        if (remoteVersionCode > localVersionCode) return true
+        if (isVersionNewer(localVersionName, remoteVersionName)) return true
+        if (!allowSameVersionIdentity) return false
+        val sameVersion = remoteVersionName.removePrefix("v").trim() ==
+            localVersionName.removePrefix("v").trim()
+        return sameVersion &&
+            remoteIdentity in 1L..999_999_999L &&
+            remoteIdentity > localIdentity
+    }
 }

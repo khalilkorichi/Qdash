@@ -46,6 +46,12 @@ class UpdateRepositoryImpl(
     private val backupManager: BackupManager
 ) : UpdateRepository {
 
+    private val moshi: Moshi = Moshi.Builder()
+        .addLast(KotlinJsonAdapterFactory())
+        .build()
+
+    private val updateInfoAdapter by lazy { moshi.adapter(UpdateInfo::class.java) }
+
     private val _downloadState = MutableStateFlow<DownloadState>(DownloadState.Idle)
     override val downloadState: StateFlow<DownloadState> = _downloadState.asStateFlow()
 
@@ -57,28 +63,66 @@ class UpdateRepositoryImpl(
     }
 
     private fun getSavedActiveUpdateInfo(): UpdateInfo? {
-        val json = context.getSharedPreferences("update_download_prefs", Context.MODE_PRIVATE)
-            .getString("active_update_info", null) ?: return null
+        val json = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+            .getString(KEY_ACTIVE_UPDATE_INFO, null) ?: return null
         return try {
-            val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
-            moshi.adapter(UpdateInfo::class.java).fromJson(json)
+            updateInfoAdapter.fromJson(json)
         } catch (e: Exception) {
             null
         }
     }
 
     private fun saveActiveUpdateInfo(info: UpdateInfo?) {
-        val prefs = context.getSharedPreferences("update_download_prefs", Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
         if (info == null) {
-            prefs.edit().remove("active_update_info").apply()
+            prefs.edit().remove(KEY_ACTIVE_UPDATE_INFO).apply()
         } else {
             try {
-                val moshi = Moshi.Builder().addLast(KotlinJsonAdapterFactory()).build()
-                val json = moshi.adapter(UpdateInfo::class.java).toJson(info)
-                prefs.edit().putString("active_update_info", json).apply()
+                prefs.edit().putString(KEY_ACTIVE_UPDATE_INFO, updateInfoAdapter.toJson(info)).apply()
             } catch (e: Exception) {
                 // ignore
             }
+        }
+    }
+
+    override fun getCachedPendingUpdate(): UpdateInfo? {
+        val prefs = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+        val json = prefs.getString(KEY_PENDING_UPDATE_INFO, null) ?: return null
+        val cached = try {
+            updateInfoAdapter.fromJson(json)
+        } catch (e: Exception) {
+            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).apply()
+            return null
+        } ?: return null
+
+        val normalizedSha = UpdateIntegrityHelper.normalizeSha256(cached.apkSha256)
+        val isStillNewer = cached.hasUpdate &&
+            normalizedSha != null &&
+            UpdateIntegrityHelper.isUpdateNewer(
+                localVersionCode = BuildConfig.VERSION_CODE,
+                localVersionName = BuildConfig.VERSION_NAME,
+                localIdentity = BuildConfig.UPDATE_IDENTITY,
+                remoteVersionCode = cached.versionCode,
+                remoteVersionName = cached.versionName,
+                remoteIdentity = cached.updateIdentity
+            )
+        if (!isStillNewer) {
+            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).apply()
+            return null
+        }
+        return cached.copy(apkSha256 = normalizedSha)
+    }
+
+    private fun saveCachedPendingUpdate(info: UpdateInfo?) {
+        val prefs = context.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+        if (info == null || !info.hasUpdate) {
+            prefs.edit().remove(KEY_PENDING_UPDATE_INFO).apply()
+            return
+        }
+        try {
+            prefs.edit().putString(KEY_PENDING_UPDATE_INFO, updateInfoAdapter.toJson(info)).apply()
+        } catch (e: Exception) {
+            // ignore
         }
     }
 
@@ -227,10 +271,6 @@ class UpdateRepositoryImpl(
         saveActiveUpdateInfo(null)
     }
 
-    private val moshi: Moshi = Moshi.Builder()
-        .addLast(KotlinJsonAdapterFactory())
-        .build()
-
     private val okHttpClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(15, TimeUnit.SECONDS)
@@ -284,14 +324,14 @@ class UpdateRepositoryImpl(
                 onStep(CheckingStep.ComparingVersions)
                 delay(400)
 
-                val remoteIdentity = manifest.updateIdentity
-                val remoteVersionName = manifest.versionName
-
-                val isNewerVersionCode = manifest.versionCode > localVersionCode
-                val isNewerVersion = UpdateIntegrityHelper.isVersionNewer(localVersionName, remoteVersionName)
-                val isSameVersionAndNewerIdentity = (remoteVersionName.removePrefix("v").trim() == localVersionName.removePrefix("v").trim()) && (remoteIdentity > localIdentity)
-
-                val hasUpdate = isNewerVersionCode || isNewerVersion || isSameVersionAndNewerIdentity
+                val hasUpdate = UpdateIntegrityHelper.isUpdateNewer(
+                    localVersionCode = localVersionCode,
+                    localVersionName = localVersionName,
+                    localIdentity = localIdentity,
+                    remoteVersionCode = manifest.versionCode,
+                    remoteVersionName = manifest.versionName,
+                    remoteIdentity = manifest.updateIdentity
+                )
 
                 val updateInfo = UpdateInfo(
                     hasUpdate = hasUpdate,
@@ -304,6 +344,26 @@ class UpdateRepositoryImpl(
                     mandatory = manifest.mandatory,
                     releaseNotes = manifest.releaseNotes
                 )
+                if (hasUpdate) {
+                    saveCachedPendingUpdate(updateInfo)
+                    onStep(CheckingStep.Success(updateInfo))
+                    return@withContext Result.success(updateInfo)
+                }
+
+                // raw.githubusercontent.com caches up to 5 minutes (max-age=300) and ignores query
+                // params on Fastly edge nodes. Cross-check the instant GitHub Releases API before
+                // declaring "no update" so users see newly published releases right away.
+                val fresherRelease = runCatching {
+                    val latest = client.fetchLatestRelease()
+                    buildReleaseUpdateInfo(latest, format, localVersionCode, localVersionName, localIdentity)
+                }.getOrNull()
+                if (fresherRelease != null && fresherRelease.hasUpdate && fresherRelease.apkSha256.isNotBlank()) {
+                    saveCachedPendingUpdate(fresherRelease)
+                    onStep(CheckingStep.Success(fresherRelease))
+                    return@withContext Result.success(fresherRelease)
+                }
+
+                saveCachedPendingUpdate(null)
                 onStep(CheckingStep.Success(updateInfo))
                 return@withContext Result.success(updateInfo)
             } else if (manifest != null) {
@@ -313,53 +373,74 @@ class UpdateRepositoryImpl(
             // 2. Fallback to GitHub Releases API if update.json doesn't exist, fails, or lacks valid SHA-256
             onStep(CheckingStep.FetchingReleaseFallback)
             val latestRelease = client.fetchLatestRelease()
-            val apkAsset = latestRelease.assets.firstOrNull { it.name.contains("release", ignoreCase = true) && it.name.endsWith(".apk") }
-                ?: latestRelease.assets.firstOrNull { it.name.endsWith(".apk") }
-                ?: return@withContext Result.failure(Exception("لم يتم العثور على ملف APK في إصدارات GitHub."))
-
-            val remoteTagName = latestRelease.tagName
-            val cleanTagName = remoteTagName.removePrefix("v").trim()
-
-            val remoteTime = try {
-                format.parse(latestRelease.publishedAt)?.time ?: 0L
-            } catch (e: Exception) {
-                0L
-            }
-
             onStep(CheckingStep.ComparingVersions)
             delay(400)
 
-            val fallbackVersionCode = UpdateIntegrityHelper.extractVersionCodeFallback(cleanTagName)
-            val isNewerVersion = UpdateIntegrityHelper.isVersionNewer(localVersionName, cleanTagName) ||
-                fallbackVersionCode > localVersionCode
+            val updateInfo = buildReleaseUpdateInfo(
+                latestRelease = latestRelease,
+                format = format,
+                localVersionCode = localVersionCode,
+                localVersionName = localVersionName,
+                localIdentity = localIdentity
+            ) ?: return@withContext Result.failure(Exception("لم يتم العثور على ملف APK في إصدارات GitHub."))
 
-            val sha256 = UpdateIntegrityHelper.extractSha256FromRelease(
-                assetDigest = apkAsset.digest,
-                releaseBody = latestRelease.body
-            )
-            if (isNewerVersion && sha256.isNullOrBlank()) {
+            if (updateInfo.hasUpdate && updateInfo.apkSha256.isBlank()) {
                 val errMsg = "إصدار GitHub لا يحتوي على بصمة تحقق (SHA-256) صالحة لملف APK."
                 onStep(CheckingStep.Error(errMsg))
                 return@withContext Result.failure(Exception(errMsg))
             }
 
-            val updateInfo = UpdateInfo(
-                hasUpdate = isNewerVersion,
-                versionCode = fallbackVersionCode,
-                versionName = cleanTagName,
-                updateIdentity = remoteTime,
-                apkUrl = apkAsset.browserDownloadUrl,
-                apkSize = apkAsset.size,
-                apkSha256 = sha256.orEmpty(),
-                mandatory = false,
-                releaseNotes = latestRelease.body
-            )
+            saveCachedPendingUpdate(if (updateInfo.hasUpdate) updateInfo else null)
             onStep(CheckingStep.Success(updateInfo))
             Result.success(updateInfo)
         } catch (e: Exception) {
             onStep(CheckingStep.Error(e.localizedMessage ?: "حدث خطأ أثناء فحص التحديثات"))
             Result.failure(e)
         }
+    }
+
+    private fun buildReleaseUpdateInfo(
+        latestRelease: GitHubReleaseResponse,
+        format: java.text.SimpleDateFormat,
+        localVersionCode: Int,
+        localVersionName: String,
+        localIdentity: Long
+    ): UpdateInfo? {
+        val apkAsset = latestRelease.assets.firstOrNull {
+            it.name.contains("release", ignoreCase = true) && it.name.endsWith(".apk")
+        } ?: latestRelease.assets.firstOrNull { it.name.endsWith(".apk") } ?: return null
+
+        val cleanTagName = latestRelease.tagName.removePrefix("v").trim()
+        val remoteTime = try {
+            format.parse(latestRelease.publishedAt)?.time ?: 0L
+        } catch (e: Exception) {
+            0L
+        }
+        val fallbackVersionCode = UpdateIntegrityHelper.extractVersionCodeFallback(cleanTagName)
+        val isNewerVersion = UpdateIntegrityHelper.isUpdateNewer(
+            localVersionCode = localVersionCode,
+            localVersionName = localVersionName,
+            localIdentity = localIdentity,
+            remoteVersionCode = fallbackVersionCode,
+            remoteVersionName = cleanTagName,
+            remoteIdentity = 0L,
+            allowSameVersionIdentity = false
+        )
+        val sha256 = UpdateIntegrityHelper.extractSha256FromRelease(
+            assetDigest = apkAsset.digest,
+            releaseBody = latestRelease.body
+        )
+        return UpdateInfo(
+            hasUpdate = isNewerVersion,
+            versionCode = fallbackVersionCode,
+            versionName = cleanTagName,
+            updateIdentity = remoteTime,
+            apkUrl = apkAsset.browserDownloadUrl,
+            apkSize = apkAsset.size,
+            apkSha256 = sha256.orEmpty(),
+            mandatory = false,
+            releaseNotes = latestRelease.body
+        )
     }
 
     override fun downloadApk(url: String, startBytes: Long): Flow<DownloadState> {
@@ -505,16 +586,9 @@ class UpdateRepositoryImpl(
         }
     }
 
-    private fun isVersionNewer(local: String, remote: String): Boolean {
-        val localParts = local.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
-        val remoteParts = remote.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
-        val maxLength = maxOf(localParts.size, remoteParts.size)
-        for (i in 0 until maxLength) {
-            val localVal = localParts.getOrElse(i) { 0 }
-            val remoteVal = remoteParts.getOrElse(i) { 0 }
-            if (remoteVal > localVal) return true
-            if (localVal > remoteVal) return false
-        }
-        return false
+    companion object {
+        internal const val UPDATE_PREFS_NAME = "update_download_prefs"
+        private const val KEY_ACTIVE_UPDATE_INFO = "active_update_info"
+        internal const val KEY_PENDING_UPDATE_INFO = "pending_update_info"
     }
 }

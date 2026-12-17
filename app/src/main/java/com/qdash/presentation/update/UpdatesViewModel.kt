@@ -11,6 +11,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.qdash.BuildConfig
+import com.qdash.data.update.UpdateIntegrityHelper
 import com.qdash.domain.model.CheckingStep
 import com.qdash.domain.model.DownloadState
 import com.qdash.domain.model.UpdateInfo
@@ -84,10 +85,24 @@ class UpdatesViewModel(
     private var lastTriggeredApkFile: File? = null
     private var lastUpdateInfo: UpdateInfo? = null
     private var currentProgress = 0
+    private var hasCheckedThisSession = false
+    private var isCheckInFlight = false
 
     init {
+        checkForUpdateUseCase.getCachedPendingUpdate()?.let { cached ->
+            lastUpdateInfo = cached
+            _uiState.value = UpdateUiState.UpdateAvailable(cached)
+        }
         loadDownloadedApks()
         observeDownloadState()
+    }
+
+    private fun isActiveTransferState(state: UpdateUiState): Boolean {
+        return state is UpdateUiState.Downloading ||
+            state is UpdateUiState.Paused ||
+            state is UpdateUiState.ReadyToInstall ||
+            state is UpdateUiState.BackupInProgress ||
+            state is UpdateUiState.BackupSuccess
     }
 
     private fun observeDownloadState() {
@@ -95,11 +110,17 @@ class UpdatesViewModel(
             downloadUpdateUseCase.downloadState.collect { downloadState ->
                 when (downloadState) {
                     is DownloadState.Idle -> {
-                        val lastInfo = lastUpdateInfo
-                        if (lastInfo != null) {
-                            _uiState.value = UpdateUiState.UpdateAvailable(lastInfo)
-                        } else {
-                            _uiState.value = UpdateUiState.Idle
+                        val current = _uiState.value
+                        if (current is UpdateUiState.Downloading ||
+                            current is UpdateUiState.Paused ||
+                            current is UpdateUiState.DownloadFailed
+                        ) {
+                            val lastInfo = lastUpdateInfo
+                            _uiState.value = if (lastInfo != null) {
+                                UpdateUiState.UpdateAvailable(lastInfo)
+                            } else {
+                                UpdateUiState.Idle
+                            }
                         }
                     }
                     is DownloadState.Downloading -> {
@@ -160,101 +181,112 @@ class UpdatesViewModel(
     }
 
     fun checkForUpdates(isBackground: Boolean = false) {
+        if (isCheckInFlight) return
+        if (isBackground && isActiveTransferState(_uiState.value)) return
+        isCheckInFlight = true
         viewModelScope.launch {
-            if (!isBackground) {
-                initCheckingSteps()
-                _uiState.value = UpdateUiState.Checking
-            }
-            val result = checkForUpdateUseCase { step ->
+            try {
                 if (!isBackground) {
-                    when (step) {
-                        is CheckingStep.ReadingLocalVersion -> {
-                            updateStepStatus(CheckingStepType.READ_LOCAL, CheckStepStatus.RUNNING)
-                        }
-                        is CheckingStep.FetchingManifest -> {
-                            updateStepStatus(CheckingStepType.READ_LOCAL, CheckStepStatus.COMPLETED)
-                            updateStepStatus(CheckingStepType.FETCH_MANIFEST, CheckStepStatus.RUNNING)
-                        }
-                        is CheckingStep.FetchingReleaseFallback -> {
-                            updateStepStatus(CheckingStepType.FETCH_MANIFEST, CheckStepStatus.FAILED)
-                            updateStepStatus(CheckingStepType.FETCH_RELEASE, CheckStepStatus.RUNNING)
-                        }
-                        is CheckingStep.ComparingVersions -> {
-                            val currentSteps = _checkingSteps.value
-                            val manifestStep = currentSteps.find { it.type == CheckingStepType.FETCH_MANIFEST }
-                            if (manifestStep?.status == CheckStepStatus.RUNNING) {
-                                updateStepStatus(CheckingStepType.FETCH_MANIFEST, CheckStepStatus.COMPLETED)
-                                updateStepStatus(CheckingStepType.FETCH_RELEASE, CheckStepStatus.COMPLETED)
-                            } else {
-                                updateStepStatus(CheckingStepType.FETCH_RELEASE, CheckStepStatus.COMPLETED)
-                            }
-                            updateStepStatus(CheckingStepType.COMPARE, CheckStepStatus.RUNNING)
-                        }
-                        is CheckingStep.Success -> {
-                            updateStepStatus(CheckingStepType.COMPARE, CheckStepStatus.COMPLETED)
-                        }
-                        is CheckingStep.Error -> {
-                            updateStepStatus(CheckingStepType.COMPARE, CheckStepStatus.FAILED)
-                        }
-                        else -> {}
-                    }
+                    initCheckingSteps()
+                    _uiState.value = UpdateUiState.Checking
                 }
-            }
-
-            preferencesManager.lastUpdateCheckTime = System.currentTimeMillis()
-
-            result.onSuccess { info ->
-                if (info.hasUpdate) {
-                    val localVersionName = BuildConfig.VERSION_NAME
-                    val localVersionCode = BuildConfig.VERSION_CODE
-                    val isNewerVersion = isVersionNewer(localVersionName, info.versionName)
-                    val isNewerVersionCode = info.versionCode > localVersionCode
-
-                    if ((isNewerVersion || isNewerVersionCode) && preferencesManager.lastNotifiedUpdateVersion != info.versionName) {
-                        preferencesManager.lastNotifiedUpdateVersion = info.versionName
-                        val notification = com.qdash.domain.model.AppNotification(
-                            title = "تحديث جديد متوفر! 🎉",
-                            message = "إصدار جديد من التطبيق (${info.versionName}) متوفر الآن للتحميل.",
-                            type = com.qdash.domain.model.NotificationType.APP_UPDATE,
-                            deepLinkRoute = com.qdash.presentation.navigation.Screen.Updates.route
-                        )
-                        notificationRepository.insertNotification(notification)
-                    }
-
-                    _uiState.value = UpdateUiState.UpdateAvailable(info)
-                } else {
+                val result = checkForUpdateUseCase { step ->
                     if (!isBackground) {
-                        val versionStr = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
-                        _uiState.value = UpdateUiState.NoUpdate(versionStr)
-                    } else {
-                        _uiState.value = UpdateUiState.Idle
+                        when (step) {
+                            is CheckingStep.ReadingLocalVersion -> {
+                                updateStepStatus(CheckingStepType.READ_LOCAL, CheckStepStatus.RUNNING)
+                            }
+                            is CheckingStep.FetchingManifest -> {
+                                updateStepStatus(CheckingStepType.READ_LOCAL, CheckStepStatus.COMPLETED)
+                                updateStepStatus(CheckingStepType.FETCH_MANIFEST, CheckStepStatus.RUNNING)
+                            }
+                            is CheckingStep.FetchingReleaseFallback -> {
+                                updateStepStatus(CheckingStepType.FETCH_MANIFEST, CheckStepStatus.FAILED)
+                                updateStepStatus(CheckingStepType.FETCH_RELEASE, CheckStepStatus.RUNNING)
+                            }
+                            is CheckingStep.ComparingVersions -> {
+                                val currentSteps = _checkingSteps.value
+                                val manifestStep = currentSteps.find { it.type == CheckingStepType.FETCH_MANIFEST }
+                                if (manifestStep?.status == CheckStepStatus.RUNNING) {
+                                    updateStepStatus(CheckingStepType.FETCH_MANIFEST, CheckStepStatus.COMPLETED)
+                                    updateStepStatus(CheckingStepType.FETCH_RELEASE, CheckStepStatus.COMPLETED)
+                                } else {
+                                    updateStepStatus(CheckingStepType.FETCH_RELEASE, CheckStepStatus.COMPLETED)
+                                }
+                                updateStepStatus(CheckingStepType.COMPARE, CheckStepStatus.RUNNING)
+                            }
+                            is CheckingStep.Success -> {
+                                updateStepStatus(CheckingStepType.COMPARE, CheckStepStatus.COMPLETED)
+                            }
+                            is CheckingStep.Error -> {
+                                updateStepStatus(CheckingStepType.COMPARE, CheckStepStatus.FAILED)
+                            }
+                            else -> {}
+                        }
                     }
                 }
-            }.onFailure { error ->
-                if (!isBackground) {
-                    _uiState.value = UpdateUiState.Error(error.localizedMessage ?: "حدث خطأ أثناء فحص التحديثات")
+
+                result.onSuccess { info ->
+                    preferencesManager.lastUpdateCheckTime = System.currentTimeMillis()
+                    hasCheckedThisSession = true
+                    if (isBackground && isActiveTransferState(_uiState.value)) return@onSuccess
+
+                    if (info.hasUpdate) {
+                        lastUpdateInfo = info
+                        val isNewer = UpdateIntegrityHelper.isUpdateNewer(
+                            localVersionCode = BuildConfig.VERSION_CODE,
+                            localVersionName = BuildConfig.VERSION_NAME,
+                            localIdentity = BuildConfig.UPDATE_IDENTITY,
+                            remoteVersionCode = info.versionCode,
+                            remoteVersionName = info.versionName,
+                            remoteIdentity = info.updateIdentity
+                        )
+
+                        if (isNewer && preferencesManager.lastNotifiedUpdateVersion != info.versionName) {
+                            preferencesManager.lastNotifiedUpdateVersion = info.versionName
+                            val notification = com.qdash.domain.model.AppNotification(
+                                title = "تحديث جديد متوفر! 🎉",
+                                message = "إصدار جديد من التطبيق (${info.versionName}) متوفر الآن للتحميل.",
+                                type = com.qdash.domain.model.NotificationType.APP_UPDATE,
+                                deepLinkRoute = com.qdash.presentation.navigation.Screen.Updates.route
+                            )
+                            notificationRepository.insertNotification(notification)
+                        }
+
+                        _uiState.value = UpdateUiState.UpdateAvailable(info)
+                    } else {
+                        lastUpdateInfo = null
+                        if (!isBackground) {
+                            val versionStr = "v${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                            _uiState.value = UpdateUiState.NoUpdate(versionStr)
+                        } else {
+                            _uiState.value = UpdateUiState.Idle
+                        }
+                    }
+                }.onFailure { error ->
+                    if (!isBackground) {
+                        _uiState.value = UpdateUiState.Error(error.localizedMessage ?: "حدث خطأ أثناء فحص التحديثات")
+                    }
                 }
+            } finally {
+                isCheckInFlight = false
             }
         }
-    }
-
-    private fun isVersionNewer(local: String, remote: String): Boolean {
-        val localParts = local.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
-        val remoteParts = remote.removePrefix("v").split(".").map { it.toIntOrNull() ?: 0 }
-        val maxLength = maxOf(localParts.size, remoteParts.size)
-        for (i in 0 until maxLength) {
-            val localVal = localParts.getOrElse(i) { 0 }
-            val remoteVal = remoteParts.getOrElse(i) { 0 }
-            if (remoteVal > localVal) return true
-            if (localVal > remoteVal) return false
-        }
-        return false
     }
 
     fun checkForUpdatesThrottled() {
+        val current = _uiState.value
+        if (isActiveTransferState(current)) return
+        if (current is UpdateUiState.Idle) {
+            checkForUpdateUseCase.getCachedPendingUpdate()?.let { cached ->
+                lastUpdateInfo = cached
+                _uiState.value = UpdateUiState.UpdateAvailable(cached)
+            }
+        }
         val lastCheck = preferencesManager.lastUpdateCheckTime
         val now = System.currentTimeMillis()
-        if (now - lastCheck >= 30 * 60 * 1000L) { // 30 minutes throttle
+        val elapsed = now - lastCheck
+        if (!hasCheckedThisSession || elapsed < 0L || elapsed >= FOREGROUND_CHECK_INTERVAL_MS) {
             checkForUpdates(isBackground = true)
         }
     }
@@ -441,5 +473,9 @@ class UpdatesViewModel(
 
     fun cancelFallback(info: UpdateInfo, file: File) {
         _uiState.value = UpdateUiState.ReadyToInstall(info, file)
+    }
+
+    companion object {
+        internal const val FOREGROUND_CHECK_INTERVAL_MS = 5 * 60 * 1000L
     }
 }

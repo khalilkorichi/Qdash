@@ -41,6 +41,10 @@ interface GitHubReleaseClient {
     @GET
     suspend fun fetchUpdateManifest(@Url url: String): UpdateManifest
 
+    @Headers(
+        "Cache-Control: no-cache, no-store, must-revalidate",
+        "Accept: application/vnd.github+json"
+    )
     @GET("repos/khalilkorichi/Qdash/releases/latest")
     suspend fun fetchLatestRelease(): GitHubReleaseResponse
 }

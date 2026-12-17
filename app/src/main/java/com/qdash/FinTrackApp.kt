@@ -101,13 +101,13 @@ class FinTrackApp : Application() {
                 .setRequiredNetworkType(NetworkType.CONNECTED)
                 .build()
 
-            val updateCheckRequest = PeriodicWorkRequestBuilder<UpdateCheckWorker>(12, TimeUnit.HOURS)
+            val updateCheckRequest = PeriodicWorkRequestBuilder<UpdateCheckWorker>(4, TimeUnit.HOURS)
                 .setConstraints(constraints)
                 .build()
 
             WorkManager.getInstance(this).enqueueUniquePeriodicWork(
                 "PeriodicUpdateCheck",
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 updateCheckRequest
             )
         } catch (e: Exception) {

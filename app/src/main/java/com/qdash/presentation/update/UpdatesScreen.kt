@@ -36,6 +36,16 @@ fun UpdatesScreen(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val scrollState = rememberScrollState()
     
+    LaunchedEffect(Unit) {
+        val current = viewModel.uiState.value
+        if (current is UpdateUiState.Idle ||
+            current is UpdateUiState.NoUpdate ||
+            current is UpdateUiState.Error
+        ) {
+            viewModel.checkForUpdates()
+        }
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
