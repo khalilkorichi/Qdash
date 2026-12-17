@@ -1,8 +1,0 @@
-perf(db): Add index structures to large Room entities and bump version
-
-Add index declarations to AccountEntity, NotificationEntity, PostalProfileEntity, FinancialPlanEntity, and UserProfileEntity.
-This improves query performance by matching DAO filtering/sorting predicates and prevents full table scans.
-Bump database version to 24 and implement MIGRATION_22_23 and MIGRATION_23_24.
-Export the Room schema files and rebuild the debug APK to update the live update metadata.
-
-Co-Authored-By: Claude <noreply@anthropic.com>
