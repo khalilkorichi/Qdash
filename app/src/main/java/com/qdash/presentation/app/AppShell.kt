@@ -415,6 +415,7 @@ private fun MiniChatOverlayHost(
             onNavigateToVoiceAssistant()
         },
         onTranscribeAudio = { b64 -> aiChatViewModel.transcribeAudioClip(b64) },
+        onTranscribeAudioStream = { b64, onPartial -> aiChatViewModel.transcribeAudioClipStream(b64, onPartialTranscript = onPartial) },
         onSynthesizeSpeech = { spoken, voice -> aiChatViewModel.synthesizeVoiceReply(spoken, voice) },
         onSynthesizeSpeechStream = aiChatViewModel::synthesizeVoiceReplyStream,
         streamingTextFlow = aiChatViewModel.streamingText,

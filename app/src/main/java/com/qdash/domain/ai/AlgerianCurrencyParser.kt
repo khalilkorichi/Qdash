@@ -61,7 +61,7 @@ object AlgerianCurrencyParser {
 
     private val UNITS_MAP = mapOf(
         "واحد" to 1, "واحده" to 1, "وحده" to 1, "احد" to 1, "احدي" to 1,
-        "اثنين" to 2, "اثنان" to 2, "ثنين" to 2, "تنين" to 2, "زوج" to 2, "زوز" to 2, "اثنا" to 2, "اثني" to 2,
+        "اثنين" to 2, "اثنان" to 2, "ثنين" to 2, "تنين" to 2, "زوج" to 2, "زوز" to 2, "اثنا" to 2, "اثني" to 2, "اثنتا" to 2, "اثنتي" to 2, "اثنتان" to 2, "اثنتين" to 2,
         "ثلاثه" to 3, "ثلاث" to 3, "تلاته" to 3, "تلات" to 3, "تلت" to 3,
         "اربعه" to 4, "اربع" to 4, "ربعه" to 4,
         "خمسه" to 5, "خمس" to 5,
@@ -286,6 +286,20 @@ object AlgerianCurrencyParser {
                 return
             }
         }
+        // MSA singular accusative with tanween fath ("ألفاً", "مليوناً", "ملياراً") = 1x,
+        // whereas dual construct without tanween ("ألفا دينار", "مليونا دينار") = 2x.
+        if (raw.contains('\u064B')) {
+            val tanweenFactor = when (norm) {
+                "الفا" -> 1_000L
+                "مليونا" -> 1_000_000L
+                "مليارا" -> 1_000_000_000L
+                else -> null
+            }
+            if (tanweenFactor != null) {
+                out.add(Tok.Scale(tanweenFactor, 1L, start, end))
+                return
+            }
+        }
         emitClassifiedWord(norm, start, end, out)
     }
 
@@ -299,6 +313,9 @@ object AlgerianCurrencyParser {
             return
         }
         if (norm in DZD_UNITS) {
+            if (norm == "ديناران" || norm == "دينارين") {
+                out.add(Tok.Num(2.0, isDigit = false, raw = norm, start = start, end = end))
+            }
             out.add(Tok.CurrencyUnit(UnitKind.DZD, start, end))
             return
         }

@@ -376,6 +376,10 @@ class PreferencesManager(context: Context) {
         get() = mainPrefs.getBoolean("voice_prefer_cloud_stt", false)
         set(value) = mainPrefs.edit().putBoolean("voice_prefer_cloud_stt", value).apply()
 
+    var voiceRecognitionMode: String
+        get() = mainPrefs.getString("voice_recognition_mode", "") ?: ""
+        set(value) = mainPrefs.edit().putString("voice_recognition_mode", value.trim()).apply()
+
     var voiceSmartReader: Boolean
         get() = mainPrefs.getBoolean("voice_smart_reader", true)
         set(value) = mainPrefs.edit().putBoolean("voice_smart_reader", value).apply()

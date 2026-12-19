@@ -40,6 +40,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -48,6 +50,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qdash.domain.ai.AiVoiceOption
+import com.qdash.domain.ai.AiVoiceRecognitionMode
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
 import com.qdash.ui.designsystem.components.AppCircleIconButton
@@ -64,13 +67,32 @@ fun AiVoiceInputScreen(
     val voiceState by viewModel.voiceState.collectAsStateWithLifecycle()
     val voiceText by viewModel.voiceText.collectAsStateWithLifecycle()
     val controller = rememberAiVoiceSessionController(viewModel)
+    val haptics = LocalHapticFeedback.current
     var showSettings by remember { mutableStateOf(false) }
 
     val selectedVoice = remember(uiState.voiceName) { AiVoiceOption.fromApiName(uiState.voiceName) }
-    val engineBadge = remember(selectedVoice, uiState.voicePreferCloudHd, uiState.voicePreferCloudStt, uiState.voiceCurrencyMode, controller.isDeviceSttAvailable) {
+    val engineBadge = remember(
+        selectedVoice,
+        uiState.voicePreferCloudHd,
+        uiState.voiceRecognitionMode,
+        uiState.voiceCurrencyMode,
+        controller.isDeviceSttAvailable
+    ) {
         val voiceLabel = if (uiState.voicePreferCloudHd) "صوت ${selectedVoice.displayNameAr}" else "صوت الجهاز"
-        val sttLabel = if (uiState.voicePreferCloudStt || !controller.isDeviceSttAvailable) "دارجة جزائرية ذكية" else "استماع جزائري"
+        val sttLabel = if (!controller.isDeviceSttAvailable) {
+            "دقة سحابية"
+        } else {
+            when (uiState.voiceRecognitionMode) {
+                AiVoiceRecognitionMode.SMART_AUTO -> "فهم ذكي وسريع"
+                AiVoiceRecognitionMode.FAST_DEVICE -> "استماع فوري"
+                AiVoiceRecognitionMode.CLOUD_ACCURATE -> "دقة سحابية قصوى"
+            }
+        }
         "$voiceLabel · $sttLabel · ${uiState.voiceCurrencyMode.labelAr}"
+    }
+    val onPrimaryActionWithHaptics: () -> Unit = {
+        haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        controller.onPrimaryAction()
     }
 
     val handleClose: () -> Unit = {
@@ -226,7 +248,7 @@ fun AiVoiceInputScreen(
                 // Reactive minimalist QDash orb
                 AnimatedVoiceOrb(
                     state = voiceState,
-                    onClick = controller::onPrimaryAction
+                    onClick = onPrimaryActionWithHaptics
                 )
 
                 Spacer(modifier = Modifier.height(4.dp))
@@ -306,7 +328,7 @@ fun AiVoiceInputScreen(
                     state = voiceState,
                     isMuted = uiState.isVoiceMuted,
                     hasDictationText = voiceText.isNotBlank(),
-                    onPrimaryClick = controller::onPrimaryAction,
+                    onPrimaryClick = onPrimaryActionWithHaptics,
                     onSwitchToChat = handleSwitchToChat,
                     onToggleMute = controller::onToggleMute,
                     onClearDictation = viewModel::clearVoiceInput,
@@ -329,6 +351,7 @@ fun AiVoiceInputScreen(
                 autoContinue = uiState.voiceAutoContinue,
                 preferCloudHd = uiState.voicePreferCloudHd,
                 preferCloudStt = uiState.voicePreferCloudStt,
+                recognitionMode = uiState.voiceRecognitionMode,
                 smartReader = uiState.voiceSmartReader,
                 currencyMode = uiState.voiceCurrencyMode,
                 dialectStyle = uiState.voiceDialectStyle,
@@ -336,6 +359,7 @@ fun AiVoiceInputScreen(
                 onSelectSpeed = viewModel::setVoiceSpeed,
                 onSelectCurrencyMode = viewModel::setVoiceCurrencyMode,
                 onSelectDialectStyle = viewModel::setVoiceDialectStyle,
+                onSelectRecognitionMode = viewModel::setVoiceRecognitionMode,
                 onToggleAutoContinue = viewModel::setVoiceAutoContinue,
                 onTogglePreferCloudHd = viewModel::setVoicePreferCloudHd,
                 onTogglePreferCloudStt = viewModel::setVoicePreferCloudStt,

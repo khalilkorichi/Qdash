@@ -8,6 +8,7 @@ import com.qdash.domain.ai.AiProviderStatus
 import com.qdash.domain.ai.AiProviderType
 import com.qdash.domain.ai.AiSpokenCurrencyMode
 import com.qdash.domain.ai.AiVoiceDialectStyle
+import com.qdash.domain.ai.AiVoiceRecognitionMode
 import com.qdash.domain.ai.AiModelAvailability as DomainAiModelAvailability
 import com.qdash.domain.ai.AiModelInfo as DomainAiModelInfo
 import com.qdash.domain.model.Account
@@ -91,6 +92,7 @@ data class AiChatUiState(
     val voiceSpeed: Float = 1.0f,
     val voicePreferCloudHd: Boolean = true,
     val voicePreferCloudStt: Boolean = false,
+    val voiceRecognitionMode: AiVoiceRecognitionMode = AiVoiceRecognitionMode.SMART_AUTO,
     val voiceSmartReader: Boolean = true,
     val voiceCurrencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME,
     val voiceDialectStyle: AiVoiceDialectStyle = AiVoiceDialectStyle.ALGERIAN_AUTO,
@@ -103,7 +105,10 @@ data class AiChatUiState(
 internal object AiSessionTitleFormatter {
     private val WHITESPACE_REGEX = Regex("\\s+")
     private val QUESTION_PARTICLES = listOf(
+        "من فضلك ", "لو سمحت ", "يرحم والديك ",
         "هل يمكنني ", "هل يمكن ", "هل ", "كيف يمكنني ", "كيف يمكن ", "كيف ",
+        "أريد أن ", "اريد ان ", "أريد ", "اريد ", "ممكن ", "أخبرني ", "اخبرني ",
+        "احسبلي ", "احسب لي ", "قولي ", "وريني ", "حاب ", "حبيت ",
         "أين ", "ما هي ", "ما هو ", "ما ", "كم ", "لماذا ",
         "شحال راهو ", "شحال راهي ", "شحال راهم ", "شحال راه ", "شحال ",
         "قداش راهو ", "قداش راهي ", "قداش ", "واش راهو ", "واش راهي ", "واش "
@@ -111,10 +116,10 @@ internal object AiSessionTitleFormatter {
 
     fun buildUnique(prompt: String, existingSessions: List<String>, defaultTitle: String): String {
         var clean = prompt.trim().trimEnd('؟', '?', '.', '!', '،').trim()
-        for (particle in QUESTION_PARTICLES) {
-            if (clean.startsWith(particle)) {
-                clean = clean.removePrefix(particle).trim()
-                break
+        repeat(2) {
+            val matched = QUESTION_PARTICLES.firstOrNull { clean.startsWith(it) }
+            if (matched != null) {
+                clean = clean.removePrefix(matched).trim()
             }
         }
         if (clean.isBlank() || clean == defaultTitle) {

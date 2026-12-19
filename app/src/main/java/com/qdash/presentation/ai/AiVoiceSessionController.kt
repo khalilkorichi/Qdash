@@ -14,7 +14,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.ai.AiSpeechTextFormatter
+import com.qdash.domain.ai.AiVoiceRecognitionMode
 import com.qdash.domain.ai.AlgerianDialectGuide
+import com.qdash.domain.ai.VoiceActivityDetector
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
 import com.qdash.presentation.ai.components.AiAudioRecorder
@@ -38,20 +40,27 @@ internal class AiVoiceSessionController(
     private val audioRecorder = AiAudioRecorder(context)
     private val voiceSpeaker = AiVoiceSpeaker(context)
 
+    private var startCloudJob: Job? = null
     private var rmsPollJob: Job? = null
+    private var deviceStopWatchdogJob: Job? = null
     private var transcribeJob: Job? = null
     private var speakJob: Job? = null
     private var autoContinueJob: Job? = null
     private var activeStreamSession: AiVoiceSpeaker.VoiceStreamSession? = null
+    private var activeVad: VoiceActivityDetector? = null
     private var usingCloudStt = false
     private var pendingAutoContinue = false
     private var isActiveScreen = true
     private var generation = 0L
+    private var sessionDeviceFailures = 0
 
     private var requestMicPermission: (() -> Unit)? = null
 
     init {
-        viewModel.warmUpAi()
+        viewModel.warmUpVoicePipeline()
+        if (viewModel.uiState.value.voiceRecognitionMode != AiVoiceRecognitionMode.CLOUD_ACCURATE) {
+            speechHelper.warmUp()
+        }
         if (!viewModel.uiState.value.voicePreferCloudHd) {
             voiceSpeaker.warmUpDeviceTts(scope)
         }
@@ -85,7 +94,7 @@ internal class AiVoiceSessionController(
 
     fun onPrimaryAction() {
         when (viewModel.voiceState.value) {
-            is AiVoiceState.Listening -> stopListeningAndProcess()
+            is AiVoiceState.Listening -> stopListeningAndProcess(manualStop = true)
             is AiVoiceState.Speaking -> {
                 // Barge-in: immediately interrupt LLM stream & playback, then listen
                 stopAudioAndJobs()
@@ -170,8 +179,12 @@ internal class AiVoiceSessionController(
 
     private fun stopAudioAndJobs() {
         generation++
+        startCloudJob?.cancel()
+        startCloudJob = null
         rmsPollJob?.cancel()
         rmsPollJob = null
+        deviceStopWatchdogJob?.cancel()
+        deviceStopWatchdogJob = null
         transcribeJob?.cancel()
         transcribeJob = null
         activeStreamSession?.cancel()
@@ -180,6 +193,7 @@ internal class AiVoiceSessionController(
         speakJob = null
         autoContinueJob?.cancel()
         autoContinueJob = null
+        activeVad = null
         speechHelper.cancel()
         audioRecorder.cancel()
         voiceSpeaker.stop()
@@ -190,8 +204,12 @@ internal class AiVoiceSessionController(
         if (!isActiveScreen) return
         stopAudioAndJobs()
         val gen = ++generation
-        val preferCloud = viewModel.uiState.value.voicePreferCloudStt
-        if (preferCloud || !speechHelper.isAvailable()) {
+        viewModel.warmUpVoicePipeline()
+        val recMode = viewModel.uiState.value.voiceRecognitionMode
+        val forceCloud = recMode == AiVoiceRecognitionMode.CLOUD_ACCURATE ||
+            !speechHelper.isAvailable() ||
+            (recMode == AiVoiceRecognitionMode.SMART_AUTO && sessionDeviceFailures >= 2)
+        if (forceCloud) {
             startCloudListening(gen, fromAutoContinue)
         } else {
             startDeviceListening(gen, fromAutoContinue)
@@ -203,9 +221,16 @@ internal class AiVoiceSessionController(
         val isConversation = viewModel.uiState.value.voiceMode == AiVoiceMode.CONVERSATION
         viewModel.startVoiceListening(clearExistingText = isConversation, usingCloudFallback = false)
         speechHelper.startListening(
+            isConversationMode = isConversation,
             onReadyForSpeech = {
                 if (gen == generation) {
                     viewModel.startVoiceListening(clearExistingText = false, usingCloudFallback = false)
+                }
+            },
+            onBeginningOfSpeech = {
+                if (gen == generation) {
+                    viewModel.updateVoiceRms(0.26f, speechDetected = true)
+                    viewModel.warmUpVoicePipeline()
                 }
             },
             onRmsChanged = { rms ->
@@ -220,93 +245,132 @@ internal class AiVoiceSessionController(
                 }
             },
             onResult = { text ->
-                if (gen == generation) handleTranscriptReady(text, gen)
+                if (gen == generation) {
+                    deviceStopWatchdogJob?.cancel()
+                    deviceStopWatchdogJob = null
+                    sessionDeviceFailures = 0
+                    handleTranscriptReady(text, gen)
+                }
             },
+            onSilentTimeout = if (fromAutoContinue) {
+                {
+                    if (gen == generation) {
+                        deviceStopWatchdogJob?.cancel()
+                        deviceStopWatchdogJob = null
+                        viewModel.setVoiceIdle()
+                    }
+                }
+            } else null,
             onError = { message ->
-                if (gen == generation) viewModel.setVoiceError(message, canRetry = true)
+                if (gen == generation) {
+                    deviceStopWatchdogJob?.cancel()
+                    deviceStopWatchdogJob = null
+                    viewModel.setVoiceError(message, canRetry = true)
+                }
             },
             onUnavailable = {
-                if (gen == generation) startCloudListening(gen, fromAutoContinue)
+                if (gen == generation) {
+                    deviceStopWatchdogJob?.cancel()
+                    deviceStopWatchdogJob = null
+                    sessionDeviceFailures++
+                    startCloudListening(gen, fromAutoContinue)
+                }
             }
         )
     }
 
     private fun startCloudListening(gen: Long, fromAutoContinue: Boolean) {
-        audioRecorder.start().fold(
-            onSuccess = {
-                usingCloudStt = true
-                val isConversation = viewModel.uiState.value.voiceMode == AiVoiceMode.CONVERSATION
-                val silentTimeoutMs = if (fromAutoContinue) 7_000L else 14_000L
-                viewModel.startVoiceListening(clearExistingText = isConversation, usingCloudFallback = true)
-                rmsPollJob?.cancel()
-                rmsPollJob = scope.launch {
-                    var peakRms = 0f
-                    var speechStartMs = -1L
-                    var quietMs = 0L
-                    var elapsedMs = 0L
-                    val stepMs = 50L
-                    while (isActive && gen == generation && audioRecorder.isRecording) {
-                        val rms = audioRecorder.readAmplitudeLevel()
-                        viewModel.updateVoiceRms(rms)
-                        if (rms > peakRms) peakRms = rms
-                        if (speechStartMs < 0L && rms > 0.14f) speechStartMs = elapsedMs
-                        if (elapsedMs >= 40_000L) {
-                            if (peakRms > 0.14f) stopListeningAndProcess()
-                            else {
-                                stopAudioAndJobs()
-                                viewModel.setVoiceIdle()
+        val isConversation = viewModel.uiState.value.voiceMode == AiVoiceMode.CONVERSATION
+        usingCloudStt = true
+        viewModel.startVoiceListening(clearExistingText = isConversation, usingCloudFallback = true)
+        startCloudJob?.cancel()
+        startCloudJob = scope.launch {
+            val startResult = audioRecorder.startAsync()
+            if (gen != generation || !isActiveScreen) {
+                audioRecorder.cancel()
+                return@launch
+            }
+            startResult.fold(
+                onSuccess = {
+                    val vad = VoiceActivityDetector(
+                        isConversationMode = isConversation,
+                        fromAutoContinue = fromAutoContinue,
+                        stepMs = VAD_STEP_MS
+                    )
+                    activeVad = vad
+                    var warmedOnSpeech = false
+                    rmsPollJob?.cancel()
+                    rmsPollJob = scope.launch {
+                        while (isActive && gen == generation && audioRecorder.isRecording) {
+                            val rawRms = audioRecorder.readAmplitudeLevel()
+                            val frame = vad.processFrame(rawRms)
+                            viewModel.updateVoiceRms(
+                                rmsLevel = frame.visualLevel,
+                                speechDetected = frame.speechDetected
+                            )
+                            if (frame.speechDetected && !warmedOnSpeech) {
+                                warmedOnSpeech = true
+                                viewModel.warmUpVoicePipeline()
                             }
-                            break
-                        }
-                        if (peakRms <= 0.14f && elapsedMs >= silentTimeoutMs) {
-                            stopAudioAndJobs()
-                            viewModel.setVoiceIdle()
-                            break
-                        }
-                        if (isConversation && peakRms > 0.14f) {
-                            if (rms < 0.06f) {
-                                quietMs += stepMs
-                                val spokenDuration = if (speechStartMs >= 0L) elapsedMs - speechStartMs else elapsedMs
-                                val silenceLimitMs = if (spokenDuration < 600L) 1_300L else 1_050L
-                                if (quietMs >= silenceLimitMs) {
-                                    stopListeningAndProcess()
+                            when (frame.action) {
+                                VoiceActivityDetector.Action.END_OF_SPEECH -> {
+                                    stopListeningAndProcess(manualStop = false)
                                     break
                                 }
-                            } else {
-                                quietMs = 0L
+                                VoiceActivityDetector.Action.TIMEOUT_NO_SPEECH -> {
+                                    stopAudioAndJobs()
+                                    viewModel.setVoiceIdle()
+                                    break
+                                }
+                                VoiceActivityDetector.Action.CONTINUE -> Unit
                             }
+                            delay(VAD_STEP_MS)
                         }
-                        delay(stepMs)
-                        elapsedMs += stepMs
                     }
+                },
+                onFailure = {
+                    usingCloudStt = false
+                    activeVad = null
+                    viewModel.setVoiceError("تعذّر بدء تسجيل الميكروفون.", canRetry = true)
                 }
-            },
-            onFailure = {
-                usingCloudStt = false
-                viewModel.setVoiceError("تعذّر بدء تسجيل الميكروفون.", canRetry = true)
-            }
-        )
+            )
+        }
     }
 
-    private fun stopListeningAndProcess() {
+    private fun stopListeningAndProcess(manualStop: Boolean) {
         val gen = generation
+        startCloudJob?.cancel()
+        startCloudJob = null
         rmsPollJob?.cancel()
         rmsPollJob = null
         if (usingCloudStt) {
             usingCloudStt = false
+            val vadSnapshot = activeVad
+            activeVad = null
             viewModel.setVoiceProcessing()
             transcribeJob?.cancel()
             transcribeJob = scope.launch {
                 val b64 = audioRecorder.stopAndEncodeBase64()
                 if (gen != generation) return@launch
                 if (b64.isNullOrBlank()) {
-                    viewModel.setVoiceError("التسجيل قصير جداً، اضغط وحاول مجدداً.", canRetry = true)
+                    viewModel.setVoiceError("التسجيل قصير جداً، اضغط وتحدّث بوضوح.", canRetry = true)
                     return@launch
                 }
-                viewModel.transcribeAudioClip(b64).fold(
+                if (!manualStop && vadSnapshot != null && !vadSnapshot.hasMeaningfulSpeech()) {
+                    viewModel.setVoiceIdle()
+                    return@launch
+                }
+                viewModel.transcribeAudioClipStream(
+                    audioBase64 = b64,
+                    onPartialTranscript = { partial ->
+                        if (gen == generation && partial.isNotBlank()) {
+                            viewModel.updateVoicePartial(partial)
+                        }
+                    }
+                ).fold(
                     onSuccess = { spoken ->
                         if (gen != generation) return@fold
-                        if (spoken.isBlank()) {
+                        if (AlgerianDialectGuide.isLowQualityTranscript(spoken)) {
                             viewModel.setVoiceError("لم أسمع كلاماً واضحاً، حاول مجدداً.", canRetry = true)
                         } else {
                             handleTranscriptReady(spoken, gen)
@@ -322,6 +386,20 @@ internal class AiVoiceSessionController(
         } else {
             speechHelper.stopListening()
             viewModel.setVoiceProcessing()
+            deviceStopWatchdogJob?.cancel()
+            deviceStopWatchdogJob = scope.launch {
+                delay(1_500L)
+                if (gen == generation && viewModel.voiceState.value == AiVoiceState.Processing) {
+                    val fallbackPartial = speechHelper.latestPartialTranscript()
+                        .ifBlank { viewModel.voiceText.value }
+                    speechHelper.cancel()
+                    if (!AlgerianDialectGuide.isLowQualityTranscript(fallbackPartial)) {
+                        handleTranscriptReady(fallbackPartial, gen)
+                    } else {
+                        viewModel.setVoiceError("لم أسمع كلاماً واضحاً، حاول مجدداً.", canRetry = true)
+                    }
+                }
+            }
         }
     }
 
@@ -522,6 +600,10 @@ internal class AiVoiceSessionController(
                 }
             }
         }
+    }
+
+    companion object {
+        private const val VAD_STEP_MS = 50L
     }
 }
 

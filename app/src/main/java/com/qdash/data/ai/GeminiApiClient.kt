@@ -43,8 +43,11 @@ class GeminiApiClient(
     private val fastPingClient: OkHttpClient by lazy {
         httpClient.newBuilder().readTimeout(12, TimeUnit.SECONDS).callTimeout(15, TimeUnit.SECONDS).build()
     }
+    private val sttFastClient: OkHttpClient by lazy {
+        httpClient.newBuilder().readTimeout(7, TimeUnit.SECONDS).callTimeout(14, TimeUnit.SECONDS).build()
+    }
     private val audioClient: OkHttpClient by lazy {
-        httpClient.newBuilder().readTimeout(16, TimeUnit.SECONDS).callTimeout(24, TimeUnit.SECONDS).build()
+        httpClient.newBuilder().readTimeout(14, TimeUnit.SECONDS).callTimeout(22, TimeUnit.SECONDS).build()
     }
     private val ttsClient: OkHttpClient by lazy {
         httpClient.newBuilder().readTimeout(16, TimeUnit.SECONDS).callTimeout(32, TimeUnit.SECONDS).build()
@@ -445,46 +448,113 @@ class GeminiApiClient(
         audioBase64: String,
         mimeType: String,
         thinkingLevel: String? = null,
-        thinkingBudget: Int? = null
+        thinkingBudget: Int? = null,
+        accountHints: List<String> = emptyList(),
+        useFastTimeout: Boolean = false
+    ): String = transcribeAudioStream(
+        apiKey = apiKey,
+        apiModelId = apiModelId,
+        audioBase64 = audioBase64,
+        mimeType = mimeType,
+        thinkingLevel = thinkingLevel,
+        thinkingBudget = thinkingBudget,
+        accountHints = accountHints,
+        useFastTimeout = useFastTimeout,
+        onPartialTranscript = null
+    )
+
+    suspend fun transcribeAudioStream(
+        apiKey: String,
+        apiModelId: String,
+        audioBase64: String,
+        mimeType: String,
+        thinkingLevel: String? = null,
+        thinkingBudget: Int? = null,
+        accountHints: List<String> = emptyList(),
+        useFastTimeout: Boolean = false,
+        onPartialTranscript: ((String) -> Unit)? = null
     ): String = withContext(Dispatchers.IO) {
         requireKey(apiKey)
-        val parts = JSONArray()
-            .put(
-                JSONObject().put(
-                    "inlineData",
-                    JSONObject().put("mimeType", mimeType).put("data", audioBase64)
-                )
+        val activeClient = if (useFastTimeout) sttFastClient else audioClient
+        val usesMinimal = thinkingLevel.equals("MINIMAL", ignoreCase = true)
+        var includeThinking = apiModelId !in unsupportedThinkingModels
+        var downgradeMinimalToLow = apiModelId in unsupportedMinimalModels
+        var useStream = onPartialTranscript != null
+
+        while (true) {
+            val effectiveLevel = when {
+                !includeThinking -> null
+                usesMinimal && downgradeMinimalToLow -> "LOW"
+                else -> thinkingLevel
+            }
+            val effectiveBudget = if (includeThinking) thinkingBudget else null
+            val payload = buildSttPayload(
+                audioBase64 = audioBase64,
+                mimeType = mimeType,
+                accountHints = accountHints,
+                thinkingLevel = effectiveLevel,
+                thinkingBudget = effectiveBudget
             )
-            .put(
-                JSONObject().put(
-                    "text",
-                    AlgerianDialectGuide.STT_PROMPT_ALGERIAN
-                )
-            )
-        val genConfig = JSONObject()
-            .put("temperature", 0.0)
-            .put("maxOutputTokens", 256)
-        if (apiModelId !in unsupportedThinkingModels) {
-            when {
-                thinkingLevel != null -> genConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
-                thinkingBudget != null -> genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", thinkingBudget))
+
+            if (useStream) {
+                when (
+                    val outcome = executeStreamTurn(
+                        client = activeClient,
+                        apiKey = apiKey,
+                        apiModelId = apiModelId,
+                        payload = payload,
+                        onPartialText = onPartialTranscript?.let { cb ->
+                            { rawPartial ->
+                                val cleaned = AlgerianDialectGuide.normalizeAsrTranscript(rawPartial)
+                                if (cleaned.isNotEmpty()) cb(cleaned)
+                            }
+                        }
+                    )
+                ) {
+                    is StreamOutcome.Success -> return@withContext AlgerianDialectGuide.normalizeAsrTranscript(outcome.result.visibleText)
+                    is StreamOutcome.HttpError -> {
+                        if (includeThinking && usesMinimal && !downgradeMinimalToLow &&
+                            AiHttpClient.isMinimalThinkingUnsupportedError(outcome.code, outcome.body)
+                        ) {
+                            unsupportedMinimalModels.add(apiModelId)
+                            downgradeMinimalToLow = true
+                            continue
+                        }
+                        if (includeThinking && AiHttpClient.isThinkingUnsupportedError(outcome.code, outcome.body)) {
+                            unsupportedThinkingModels.add(apiModelId)
+                            includeThinking = false
+                            continue
+                        }
+                        if (outcome.code == 400 && outcome.body.lowercase().contains("stream")) {
+                            useStream = false
+                            continue
+                        }
+                        throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, outcome.code, outcome.body)
+                    }
+                }
+            } else {
+                val (code, body) = executeRaw(activeClient, apiKey, apiModelId, payload)
+                if (code in 200..299) {
+                    val parsed = parseContentParts(extractFirstCandidateContent(JSONObject(body)))
+                    return@withContext AlgerianDialectGuide.normalizeAsrTranscript(parsed.text)
+                }
+                if (includeThinking && usesMinimal && !downgradeMinimalToLow &&
+                    AiHttpClient.isMinimalThinkingUnsupportedError(code, body)
+                ) {
+                    unsupportedMinimalModels.add(apiModelId)
+                    downgradeMinimalToLow = true
+                    continue
+                }
+                if (includeThinking && AiHttpClient.isThinkingUnsupportedError(code, body)) {
+                    unsupportedThinkingModels.add(apiModelId)
+                    includeThinking = false
+                    continue
+                }
+                throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, code, body)
             }
         }
-        val payload = JSONObject()
-            .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
-            .put("generationConfig", genConfig)
-        val (code, body) = executeRaw(audioClient, apiKey, apiModelId, payload)
-        val finalBody = if (code !in 200..299 && AiHttpClient.isThinkingUnsupportedError(code, body)) {
-            unsupportedThinkingModels.add(apiModelId)
-            genConfig.remove("thinkingConfig")
-            postGenerate(audioClient, apiKey, apiModelId, payload)
-        } else if (code !in 200..299) {
-            throw AiHttpClient.classifyHttpError(AiProviderType.GEMINI, code, body)
-        } else {
-            body
-        }
-        val parsed = parseContentParts(extractFirstCandidateContent(JSONObject(finalBody)))
-        AlgerianDialectGuide.normalizeAsrTranscript(parsed.text)
+        @Suppress("UNREACHABLE_CODE")
+        ""
     }
 
     suspend fun synthesizeSpeech(
@@ -782,6 +852,38 @@ class GeminiApiClient(
         }
 
         private val RATE_REGEX = Regex("rate=(\\d+)", RegexOption.IGNORE_CASE)
+
+        internal fun buildSttPayload(
+            audioBase64: String,
+            mimeType: String,
+            accountHints: List<String> = emptyList(),
+            thinkingLevel: String? = null,
+            thinkingBudget: Int? = null
+        ): JSONObject {
+            val parts = JSONArray()
+                .put(
+                    JSONObject().put(
+                        "inlineData",
+                        JSONObject().put("mimeType", mimeType).put("data", audioBase64)
+                    )
+                )
+                .put(
+                    JSONObject().put(
+                        "text",
+                        AlgerianDialectGuide.buildSttPrompt(accountHints)
+                    )
+                )
+            val genConfig = JSONObject()
+                .put("temperature", 0.0)
+                .put("maxOutputTokens", 256)
+            when {
+                thinkingLevel != null -> genConfig.put("thinkingConfig", JSONObject().put("thinkingLevel", thinkingLevel))
+                thinkingBudget != null -> genConfig.put("thinkingConfig", JSONObject().put("thinkingBudget", thinkingBudget))
+            }
+            return JSONObject()
+                .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", parts)))
+                .put("generationConfig", genConfig)
+        }
 
         /**
          * Builds the Gemini TTS request payload with the verbatim spoken text only.

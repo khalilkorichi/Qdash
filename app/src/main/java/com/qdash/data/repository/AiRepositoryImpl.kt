@@ -131,6 +131,16 @@ class AiRepositoryImpl(
         }
     }
 
+    override suspend fun warmUpVoiceContext() {
+        if (isTesting) return
+        warmUp(preferencesManager?.selectedAiModel)
+        withContext(Dispatchers.IO) {
+            runCatching {
+                dbContextBuilder.build(compact = true, includeColloquialCentimes = true)
+            }
+        }
+    }
+
     override fun invalidateContextCache() {
         dbContextBuilder.invalidate()
     }
@@ -560,38 +570,59 @@ class AiRepositoryImpl(
         }
     }
 
-    override suspend fun transcribeAudio(audioBase64: String, mimeType: String): Result<String> {
-        if (isTesting) return Result.success("كم رصيدي الحالي؟")
+    override suspend fun transcribeAudio(audioBase64: String, mimeType: String): Result<String> =
+        transcribeAudioStream(audioBase64, mimeType, emptyList(), null)
+
+    override suspend fun transcribeAudioStream(
+        audioBase64: String,
+        mimeType: String,
+        accountHints: List<String>,
+        onPartialTranscript: ((String) -> Unit)?
+    ): Result<String> {
+        if (isTesting) {
+            val sample = "كم رصيدي الحالي؟"
+            onPartialTranscript?.invoke(sample)
+            return Result.success(sample)
+        }
         val apiKey = keyResolver.resolveKey(AiProviderType.GEMINI)
         if (apiKey.isBlank()) {
             return Result.failure(
                 AiFailureException.ConfigurationFailure("مفتاح Google Gemini غير مضبوط لتحويل الصوت إلى نص.", AiProviderType.GEMINI.displayName)
             )
         }
-        // Live-benchmarked STT order with minimal/low thinking to avoid reasoning delay
-        val candidates = listOf(
-            Triple("gemini-3.5-flash-lite", "LOW", null as Int?),
-            Triple("gemini-2.5-flash-lite", null, 0),
-            Triple("gemini-3.1-flash-lite", "MINIMAL", null)
-        )
+        val ordered = orderedSttCandidates()
         var lastErr: Exception? = null
-        for ((modelId, thinkingLevel, thinkingBudget) in candidates) {
+        for ((idx, candidate) in ordered.withIndex()) {
+            val (modelId, thinkingLevel, thinkingBudget) = candidate
+            val hasMore = idx < ordered.lastIndex
             try {
-                val transcript = geminiClient.transcribeAudio(
+                val transcript = geminiClient.transcribeAudioStream(
                     apiKey = apiKey,
                     apiModelId = modelId,
                     audioBase64 = audioBase64,
                     mimeType = mimeType,
                     thinkingLevel = thinkingLevel,
-                    thinkingBudget = thinkingBudget
+                    thinkingBudget = thinkingBudget,
+                    accountHints = accountHints,
+                    useFastTimeout = hasMore,
+                    onPartialTranscript = onPartialTranscript
                 )
                 failedAuthFingerprints.remove(AiProviderType.GEMINI)
+                degradedModelsUntil.remove("STT:$modelId")
                 return Result.success(transcript)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: AiFailureException.AuthFailure) {
                 failedAuthFingerprints[AiProviderType.GEMINI] = keyFingerprint(apiKey)
                 return Result.failure(e)
+            } catch (e: AiFailureException.RateLimitFailure) {
+                degradedModelsUntil["STT:$modelId"] = System.currentTimeMillis() + DEGRADED_COOLDOWN_MS
+                lastErr = e
+            } catch (e: AiFailureException.NetworkFailure) {
+                if (e.cause is SocketTimeoutException) {
+                    degradedModelsUntil["STT:$modelId"] = System.currentTimeMillis() + DEGRADED_COOLDOWN_MS
+                }
+                lastErr = e
             } catch (e: Exception) {
                 lastErr = e
             }
@@ -954,6 +985,15 @@ class AiRepositoryImpl(
 
     private fun degradedKey(model: AiModelInfo): String = "${model.provider.name}:${model.apiModelId}"
 
+    private fun orderedSttCandidates(): List<Triple<String, String?, Int?>> {
+        val now = System.currentTimeMillis()
+        val (healthy, degraded) = STT_CANDIDATES.partition { (id, _, _) ->
+            val until = degradedModelsUntil["STT:$id"]
+            until == null || now >= until
+        }
+        return if (healthy.isNotEmpty()) healthy + degraded else STT_CANDIDATES
+    }
+
     private fun orderedTtsModels(): List<String> {
         val now = System.currentTimeMillis()
         val (healthy, degraded) = TTS_MODEL_ORDER.partition { id ->
@@ -978,12 +1018,19 @@ class AiRepositoryImpl(
         private const val GEMINI_ORIGIN = "https://generativelanguage.googleapis.com/"
         private const val DEGRADED_COOLDOWN_MS = 90_000L
         private const val MAX_CACHED_TTS_ENTRY_BYTES = 1_048_576
+        // Zero/minimal-thinking STT order: 3.5 Flash-Lite (MINIMAL -> auto LOW if needed) for best
+        // Algerian Darja + MSA accuracy, backed by zero-thinking 2.5 Flash-Lite and 3.1 Flash-Lite.
+        private val STT_CANDIDATES = listOf(
+            Triple("gemini-3.5-flash-lite", "MINIMAL" as String?, null as Int?),
+            Triple("gemini-2.5-flash-lite", null as String?, 0 as Int?),
+            Triple("gemini-3.1-flash-lite", "MINIMAL" as String?, null as Int?)
+        )
         private val TTS_MODEL_ORDER = listOf(
             "gemini-3.8-flash-lite-tts",
             "gemini-3.8-flash-tts",
             "gemini-3.1-flash-tts-preview"
         )
-        private val DRAFT_COMMAND_PREFIX = Regex("^(?:أضف|اضف|إضافة|ضيفلي|ضيف|سجّل|سجل|قيّد|قيد|زيدلي|زيد|حطلي|حط|نحيلي|نحي|add|insert|record)\\s+")
+        private val DRAFT_COMMAND_PREFIX = Regex("^(?:أضف(?:\\s+لي)?|اضف(?:\\s+لي)?|إضافة|ضيفلي|ضيف|سجّل(?:\\s+لي)?|سجل(?:\\s+لي)?|قيّد|قيد|زيدلي|زيد|حطلي|حط|نحيلي|نحي|أنفقت|انفقت|أريد\\s+(?:تسجيل|إضافة)|add|insert|record)\\s+")
         private val NUMBER_REGEX = Regex("\\d+(?:[.,]\\d+)?")
     }
 }

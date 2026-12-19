@@ -89,6 +89,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.qdash.domain.ai.AiSpokenCurrencyMode
 import com.qdash.domain.ai.AiVoiceDialectStyle
 import com.qdash.domain.ai.AiVoiceOption
+import com.qdash.domain.ai.AiVoiceRecognitionMode
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
 import com.qdash.presentation.ai.components.MarkdownMessageText
@@ -104,9 +105,9 @@ import kotlin.math.sin
 
 private val VOICE_QUICK_PROMPTS = listOf(
     "شحال راهو رصيدي؟",
-    "شحال صرفت هاد الشهر؟",
+    "كم صرفت هذا الشهر؟",
     "سجّل خمسين ألف قضيان",
-    "سجّل 500 دج قهوة"
+    "أضف 500 دج قهوة"
 )
 
 private val VOICE_SPEED_OPTIONS = listOf(
@@ -593,6 +594,7 @@ private fun VoiceTransientRow(
 
     val label = when {
         state is AiVoiceState.Listening && voiceText.isNotBlank() -> voiceText
+        state is AiVoiceState.Processing && voiceText.isNotBlank() -> voiceText
         state is AiVoiceState.Processing -> "جارٍ فهم كلامك..."
         state is AiVoiceState.Thinking -> "يفكر قداشّ في الرد..."
         state is AiVoiceState.Speaking && state.isSynthesizing -> "جارٍ تجهيز الصوت..."
@@ -799,6 +801,7 @@ internal fun VoiceSettingsSheet(
     autoContinue: Boolean,
     preferCloudHd: Boolean,
     preferCloudStt: Boolean,
+    recognitionMode: AiVoiceRecognitionMode = if (preferCloudStt) AiVoiceRecognitionMode.CLOUD_ACCURATE else AiVoiceRecognitionMode.SMART_AUTO,
     smartReader: Boolean = true,
     currencyMode: AiSpokenCurrencyMode = AiSpokenCurrencyMode.CENTIME,
     dialectStyle: AiVoiceDialectStyle = AiVoiceDialectStyle.ALGERIAN_AUTO,
@@ -806,9 +809,10 @@ internal fun VoiceSettingsSheet(
     onSelectSpeed: (Float) -> Unit,
     onSelectCurrencyMode: (AiSpokenCurrencyMode) -> Unit = {},
     onSelectDialectStyle: (AiVoiceDialectStyle) -> Unit = {},
+    onSelectRecognitionMode: (AiVoiceRecognitionMode) -> Unit = {},
     onToggleAutoContinue: (Boolean) -> Unit,
     onTogglePreferCloudHd: (Boolean) -> Unit,
-    onTogglePreferCloudStt: (Boolean) -> Unit,
+    onTogglePreferCloudStt: (Boolean) -> Unit = {},
     onToggleSmartReader: (Boolean) -> Unit = {},
     onDismiss: () -> Unit
 ) {
@@ -931,6 +935,17 @@ internal fun VoiceSettingsSheet(
             }
 
             VoicePillSelectorSection(
+                title = "محرك الفهم الصوتي",
+                subtitle = "فهم سريع ودقيق للعربية الفصحى والدارجة الجزائرية ومبالغ السنتيم",
+                options = AiVoiceRecognitionMode.entries.map { it to it.labelAr },
+                selected = recognitionMode,
+                onSelect = { mode ->
+                    onSelectRecognitionMode(mode)
+                    onTogglePreferCloudStt(mode == AiVoiceRecognitionMode.CLOUD_ACCURATE)
+                }
+            )
+
+            VoicePillSelectorSection(
                 title = "وحدة نطق المبالغ",
                 subtitle = "طريقة نطق مبالغ الدينار الجزائري في المساعد الصوتي وقراءة الرسائل",
                 options = AiSpokenCurrencyMode.entries.map { it to it.labelAr },
@@ -966,12 +981,6 @@ internal fun VoiceSettingsSheet(
                     subtitle = "نطق عربي واضح عبر Gemini مع بديل تلقائي من الجهاز",
                     checked = preferCloudHd,
                     onCheckedChange = onTogglePreferCloudHd
-                )
-                VoiceSettingToggleRow(
-                    title = "دقة ذكية للدارجة الجزائرية (سحابي)",
-                    subtitle = "تحويل التسجيل الصوتي سحابياً لفهم أدق للهجة الجزائرية ومبالغ السنتيم",
-                    checked = preferCloudStt,
-                    onCheckedChange = onTogglePreferCloudStt
                 )
             }
         }
@@ -1078,8 +1087,12 @@ private fun VoiceSettingToggleRow(
 
 internal fun voiceStatusLabel(state: AiVoiceState, mode: AiVoiceMode): String = when (state) {
     AiVoiceState.Idle -> if (mode == AiVoiceMode.CONVERSATION) "اضغط للتحدث" else "اضغط لبدء الإملاء"
-    is AiVoiceState.Listening -> if (state.usingCloudFallback) "جارٍ الاستماع (سحابي)…" else "جارٍ الاستماع…"
-    AiVoiceState.Processing -> "جارٍ تحويل الصوت…"
+    is AiVoiceState.Listening -> when {
+        state.speechDetected -> "أسمعك بوضوح…"
+        state.usingCloudFallback -> "تحدّث الآن (دقة سحابية)…"
+        else -> "تحدّث الآن…"
+    }
+    AiVoiceState.Processing -> "جارٍ فهم كلامك…"
     is AiVoiceState.Thinking -> "يفكر قداشّ…"
     is AiVoiceState.Speaking -> if (state.isSynthesizing) "جارٍ تجهيز الرد الصوتي…" else "يتحدث قداشّ…"
     is AiVoiceState.Transcribed -> "تم التقاط النص، يمكنك الإرسال أو التعديل"
@@ -1087,8 +1100,12 @@ internal fun voiceStatusLabel(state: AiVoiceState, mode: AiVoiceMode): String = 
 }
 
 internal fun voiceStatusSubtitle(state: AiVoiceState, mode: AiVoiceMode): String = when (state) {
-    AiVoiceState.Idle -> if (mode == AiVoiceMode.CONVERSATION) "محادثة صوتية ثنائية الاتجاه" else "كتابة صوتية ذكية"
-    is AiVoiceState.Listening -> "اضغط للإيقاف عند الانتهاء"
+    AiVoiceState.Idle -> if (mode == AiVoiceMode.CONVERSATION) "بالعربية الفصحى أو الدارجة الجزائرية" else "كتابة صوتية سريعة ودقيقة"
+    is AiVoiceState.Listening -> if (state.speechDetected) {
+        "توقّف عند الانتهاء وسأفهمك تلقائياً"
+    } else {
+        "بالعربية الفصحى أو الدارجة الجزائرية · اضغط للإيقاف"
+    }
     AiVoiceState.Processing, is AiVoiceState.Thinking -> "اضغط للإلغاء"
     is AiVoiceState.Speaking -> "اضغط في أي لحظة للمقاطعة والتحدث"
     is AiVoiceState.Transcribed -> "راجع النص أو اضغط إرسال"

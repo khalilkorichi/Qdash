@@ -128,6 +128,17 @@ interface AiRepository {
         mimeType: String = "audio/mp4"
     ): Result<String> = Result.failure(UnsupportedOperationException("Not implemented"))
 
+    suspend fun transcribeAudioStream(
+        audioBase64: String,
+        mimeType: String = "audio/mp4",
+        accountHints: List<String> = emptyList(),
+        onPartialTranscript: ((String) -> Unit)? = null
+    ): Result<String> = transcribeAudio(audioBase64, mimeType).onSuccess { text ->
+        if (text.isNotBlank()) onPartialTranscript?.invoke(text)
+    }
+
+    suspend fun warmUpVoiceContext() {}
+
     suspend fun synthesizeSpeech(
         text: String,
         voiceName: String = "Kore"

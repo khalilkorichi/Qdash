@@ -3,6 +3,7 @@ package com.qdash.presentation.ai
 import androidx.lifecycle.viewModelScope
 import com.qdash.domain.ai.AiSpokenCurrencyMode
 import com.qdash.domain.ai.AiVoiceDialectStyle
+import com.qdash.domain.ai.AiVoiceRecognitionMode
 import com.qdash.domain.model.AiVoiceMode
 import com.qdash.domain.model.AiVoiceState
 import com.qdash.domain.repository.AiSynthesizedAudio
@@ -14,22 +15,34 @@ fun AiChatViewModel.startVoiceListening(
     clearExistingText: Boolean = true,
     usingCloudFallback: Boolean = false
 ) {
-    _voiceState.value = AiVoiceState.Listening(rmsLevel = 0f, usingCloudFallback = usingCloudFallback)
+    _voiceState.value = AiVoiceState.Listening(
+        rmsLevel = 0f,
+        usingCloudFallback = usingCloudFallback,
+        speechDetected = false
+    )
     if (clearExistingText) _voiceText.value = ""
     _uiState.update { it.copy(voiceInfoBanner = null) }
 }
 
-fun AiChatViewModel.updateVoiceRms(rmsLevel: Float) {
+fun AiChatViewModel.updateVoiceRms(rmsLevel: Float, speechDetected: Boolean? = null) {
     val current = _voiceState.value
     if (current is AiVoiceState.Listening) {
-        _voiceState.value = current.copy(rmsLevel = rmsLevel.coerceIn(0f, 1f))
+        _voiceState.value = current.copy(
+            rmsLevel = rmsLevel.coerceIn(0f, 1f),
+            speechDetected = speechDetected ?: current.speechDetected
+        )
     }
 }
 
 fun AiChatViewModel.updateVoicePartial(text: String) {
     _voiceText.value = text
-    if (text.isNotBlank() && _voiceState.value is AiVoiceState.Idle) {
-        _voiceState.value = AiVoiceState.Listening()
+    val current = _voiceState.value
+    if (text.isNotBlank()) {
+        if (current is AiVoiceState.Idle) {
+            _voiceState.value = AiVoiceState.Listening(speechDetected = true)
+        } else if (current is AiVoiceState.Listening && !current.speechDetected) {
+            _voiceState.value = current.copy(speechDetected = true)
+        }
     }
 }
 
@@ -142,8 +155,15 @@ fun AiChatViewModel.setVoicePreferCloudHd(prefer: Boolean) {
 }
 
 fun AiChatViewModel.setVoicePreferCloudStt(prefer: Boolean) {
-    preferencesManager.voicePreferCloudStt = prefer
-    _uiState.update { it.copy(voicePreferCloudStt = prefer) }
+    val mode = if (prefer) AiVoiceRecognitionMode.CLOUD_ACCURATE else AiVoiceRecognitionMode.SMART_AUTO
+    setVoiceRecognitionMode(mode)
+}
+
+fun AiChatViewModel.setVoiceRecognitionMode(mode: AiVoiceRecognitionMode) {
+    val preferCloud = mode == AiVoiceRecognitionMode.CLOUD_ACCURATE
+    preferencesManager.voiceRecognitionMode = mode.key
+    preferencesManager.voicePreferCloudStt = preferCloud
+    _uiState.update { it.copy(voiceRecognitionMode = mode, voicePreferCloudStt = preferCloud) }
 }
 
 fun AiChatViewModel.setVoiceSmartReader(enabled: Boolean) {
@@ -169,10 +189,37 @@ fun AiChatViewModel.setSpeakingMessageId(messageId: String?) {
     _uiState.update { it.copy(speakingMessageId = messageId) }
 }
 
+fun AiChatViewModel.warmUpVoicePipeline() {
+    viewModelScope.launch {
+        aiRepository.warmUpVoiceContext()
+    }
+}
+
 suspend fun AiChatViewModel.transcribeAudioClip(
     audioBase64: String,
     mimeType: String = "audio/mp4"
-): Result<String> = aiRepository.transcribeAudio(audioBase64, mimeType)
+): Result<String> = transcribeAudioClipStream(audioBase64, mimeType, onPartialTranscript = null)
+
+suspend fun AiChatViewModel.transcribeAudioClipStream(
+    audioBase64: String,
+    mimeType: String = "audio/mp4",
+    onPartialTranscript: ((String) -> Unit)? = null
+): Result<String> {
+    val hints = _uiState.value.accounts
+        .asSequence()
+        .filter { !it.isArchived }
+        .map { it.name.trim() }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .take(6)
+        .toList()
+    return aiRepository.transcribeAudioStream(
+        audioBase64 = audioBase64,
+        mimeType = mimeType,
+        accountHints = hints,
+        onPartialTranscript = onPartialTranscript
+    )
+}
 
 suspend fun AiChatViewModel.synthesizeVoiceReply(
     text: String,

@@ -100,6 +100,8 @@ private fun CardAiChatComposerBar(
         onStop = onStop,
         isDictating = dictation.isDictating,
         isTranscribing = dictation.isTranscribing,
+        dictationRms = dictation.rmsLevel,
+        dictationSpeechDetected = dictation.speechDetected,
         onCancelDictation = dictation.cancel,
         placeholder = "اسألني عن هذه البطاقة...",
         showTopDivider = true,
@@ -143,6 +145,7 @@ fun CardAiChatSheet(
         currentTextProvider = { viewModel.inputText.value },
         preferCloudStt = viewModel.voicePreferCloudStt,
         onTranscribeAudio = { b64 -> viewModel.transcribeAudio(b64) },
+        onTranscribeAudioStream = { b64, onPartial -> viewModel.transcribeAudioStream(b64, onPartial) },
         onTextUpdated = viewModel::updateInput,
         onBeforeStart = speaker.stop
     )

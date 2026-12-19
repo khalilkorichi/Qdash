@@ -324,6 +324,8 @@ fun ChatInputBar(
     onStop: () -> Unit = {},
     isDictating: Boolean = false,
     isTranscribing: Boolean = false,
+    dictationRms: Float = 0f,
+    dictationSpeechDetected: Boolean = false,
     onCancelDictation: (() -> Unit)? = null,
     onVoiceAssistantClick: (() -> Unit)? = null,
     placeholder: String = "اكتب رسالتك هنا...",
@@ -391,23 +393,28 @@ fun ChatInputBar(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Row(
+                    modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     if (isTranscribing) {
                         CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp)
                     } else {
-                        Box(
-                            modifier = Modifier
-                                .size(8.dp)
-                                .clip(CircleShape)
-                                .background(MaterialTheme.colorScheme.error)
+                        InlineDictationWaveform(
+                            rmsLevel = dictationRms,
+                            speechDetected = dictationSpeechDetected
                         )
                     }
                     Text(
-                        text = if (isTranscribing) "جارٍ تحويل الصوت إلى نص..." else "جارٍ الاستماع… اضغط على الميكروفون للإيقاف",
+                        text = when {
+                            isTranscribing -> "جارٍ التفريغ السريع بدقة…"
+                            dictationSpeechDetected -> "أسمعك بوضوح… توقّف عند الانتهاء"
+                            else -> "تحدّث الآن بالفصحى أو الدارجة الجزائرية…"
+                        },
                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
-                        color = if (isTranscribing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error
+                        color = if (isTranscribing) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 if (isDictating && onCancelDictation != null) {
@@ -552,6 +559,31 @@ fun ChatInputBar(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun InlineDictationWaveform(
+    rmsLevel: Float,
+    speechDetected: Boolean
+) {
+    val weights = remember { floatArrayOf(0.55f, 1.0f, 0.78f, 0.48f) }
+    val energy = (if (speechDetected) rmsLevel.coerceAtLeast(0.28f) else rmsLevel.coerceAtLeast(0.08f)).coerceIn(0f, 1f)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+        modifier = Modifier.height(16.dp)
+    ) {
+        weights.forEach { w ->
+            val barHeight = (4f + 11f * energy * w).dp
+            Box(
+                modifier = Modifier
+                    .width(2.8.dp)
+                    .height(barHeight)
+                    .clip(CircleShape)
+                    .background(MaterialTheme.colorScheme.error)
+            )
         }
     }
 }

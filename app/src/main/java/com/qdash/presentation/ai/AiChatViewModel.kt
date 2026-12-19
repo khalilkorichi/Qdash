@@ -136,6 +136,10 @@ class AiChatViewModel(
                 voiceSpeed = preferencesManager.voiceSpeed,
                 voicePreferCloudHd = preferencesManager.voicePreferCloudHd,
                 voicePreferCloudStt = preferencesManager.voicePreferCloudStt,
+                voiceRecognitionMode = com.qdash.domain.ai.AiVoiceRecognitionMode.fromKey(
+                    raw = preferencesManager.voiceRecognitionMode,
+                    legacyPreferCloudStt = preferencesManager.voicePreferCloudStt
+                ),
                 voiceSmartReader = preferencesManager.voiceSmartReader,
                 voiceCurrencyMode = com.qdash.domain.ai.AiSpokenCurrencyMode.fromKey(preferencesManager.voiceCurrencyMode),
                 voiceDialectStyle = com.qdash.domain.ai.AiVoiceDialectStyle.fromKey(preferencesManager.voiceDialectStyle)

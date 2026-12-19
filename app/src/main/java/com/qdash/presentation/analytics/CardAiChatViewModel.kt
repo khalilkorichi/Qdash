@@ -289,6 +289,15 @@ class CardAiChatViewModel(
     suspend fun transcribeAudio(audioBase64: String): Result<String> =
         aiRepository.transcribeAudio(audioBase64, "audio/mp4")
 
+    suspend fun transcribeAudioStream(
+        audioBase64: String,
+        onPartialTranscript: (String) -> Unit
+    ): Result<String> = aiRepository.transcribeAudioStream(
+        audioBase64 = audioBase64,
+        mimeType = "audio/mp4",
+        onPartialTranscript = onPartialTranscript
+    )
+
     suspend fun synthesizeSpeech(text: String, voice: String = voiceName): Result<AiSynthesizedAudio> =
         aiRepository.synthesizeSpeech(text, voice)
 

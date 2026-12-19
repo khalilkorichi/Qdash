@@ -96,6 +96,8 @@ private fun MiniChatComposerBar(
         onStop = onStop,
         isDictating = dictation.isDictating,
         isTranscribing = dictation.isTranscribing,
+        dictationRms = dictation.rmsLevel,
+        dictationSpeechDetected = dictation.speechDetected,
         onCancelDictation = dictation.cancel,
         onVoiceAssistantClick = onVoiceAssistantClick,
         placeholder = "اكتب رسالتك هنا...",
@@ -144,6 +146,7 @@ fun MiniChatOverlay(
     onNewChatClick: (() -> Unit)? = null,
     onVoiceAssistantClick: (() -> Unit)? = null,
     onTranscribeAudio: (suspend (String) -> Result<String>)? = null,
+    onTranscribeAudioStream: (suspend (String, (String) -> Unit) -> Result<String>)? = null,
     onSynthesizeSpeech: (suspend (String, String) -> Result<AiSynthesizedAudio>)? = null,
     onSynthesizeSpeechStream: CloudTtsStreamer? = null,
     streamingTextFlow: StateFlow<String>? = null,
@@ -179,6 +182,7 @@ fun MiniChatOverlay(
         currentTextProvider = { inputTextFlow.value },
         preferCloudStt = preferCloudStt,
         onTranscribeAudio = onTranscribeAudio,
+        onTranscribeAudioStream = onTranscribeAudioStream,
         onTextUpdated = onInputTextChange,
         onBeforeStart = speaker.stop
     )

@@ -74,6 +74,8 @@ private fun AiChatComposerBar(
         onStop = onStop,
         isDictating = dictation.isDictating,
         isTranscribing = dictation.isTranscribing,
+        dictationRms = dictation.rmsLevel,
+        dictationSpeechDetected = dictation.speechDetected,
         onCancelDictation = dictation.cancel,
         onVoiceAssistantClick = onVoiceAssistantClick,
         modifier = modifier
@@ -150,6 +152,7 @@ fun AiChatScreen(
         currentTextProvider = { viewModel.inputText.value },
         preferCloudStt = uiState.voicePreferCloudStt,
         onTranscribeAudio = { b64 -> viewModel.transcribeAudioClip(b64) },
+        onTranscribeAudioStream = { b64, onPartial -> viewModel.transcribeAudioClipStream(b64, onPartialTranscript = onPartial) },
         onTextUpdated = viewModel::setInputText,
         onBeforeStart = speaker.stop
     )

@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -18,36 +19,44 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import com.qdash.domain.ai.AiSpeechReadingMode
 import com.qdash.domain.ai.AiSpokenCurrencyMode
+import com.qdash.domain.ai.AlgerianDialectGuide
+import com.qdash.domain.ai.VoiceActivityDetector
 import com.qdash.domain.repository.AiSynthesizedAudio
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 @Stable
 class InlineDictationState(
     val isDictating: Boolean,
     val isTranscribing: Boolean,
+    val rmsLevel: Float = 0f,
+    val speechDetected: Boolean = false,
+    val usingCloudStt: Boolean = false,
     val toggle: () -> Unit,
     val cancel: () -> Unit
 )
 
 /**
  * Reusable inline speech-to-text controller used across AiChatScreen, MiniChatOverlay,
- * and CardAiChatSheet. Uses Android's SpeechRecognizer when available, and automatically
- * falls back to AiAudioRecorder + Gemini cloud transcription on devices lacking it
- * (or when the user opts into high-accuracy cloud STT).
+ * and CardAiChatSheet. Combines warmed on-device Android SpeechRecognizer (with live partial
+ * words and MSA/Algerian repair) and automatic failover to Adaptive-VAD + streaming Gemini STT.
  */
 @Composable
 fun rememberInlineDictationState(
     currentText: String,
     preferCloudStt: Boolean,
     onTranscribeAudio: (suspend (String) -> Result<String>)?,
+    onTranscribeAudioStream: (suspend (String, (String) -> Unit) -> Result<String>)? = null,
     onTextUpdated: (String) -> Unit,
     onBeforeStart: () -> Unit = {}
 ): InlineDictationState = rememberInlineDictationState(
     currentTextProvider = { currentText },
     preferCloudStt = preferCloudStt,
     onTranscribeAudio = onTranscribeAudio,
+    onTranscribeAudioStream = onTranscribeAudioStream,
     onTextUpdated = onTextUpdated,
     onBeforeStart = onBeforeStart
 )
@@ -57,6 +66,7 @@ fun rememberInlineDictationState(
     currentTextProvider: () -> String,
     preferCloudStt: Boolean,
     onTranscribeAudio: (suspend (String) -> Result<String>)?,
+    onTranscribeAudioStream: (suspend (String, (String) -> Unit) -> Result<String>)? = null,
     onTextUpdated: (String) -> Unit,
     onBeforeStart: () -> Unit = {}
 ): InlineDictationState {
@@ -68,44 +78,45 @@ fun rememberInlineDictationState(
     val latestTextProvider by rememberUpdatedState(currentTextProvider)
     val latestPreferCloud by rememberUpdatedState(preferCloudStt)
     val latestTranscribe by rememberUpdatedState(onTranscribeAudio)
+    val latestTranscribeStream by rememberUpdatedState(onTranscribeAudioStream)
     val latestOnTextUpdated by rememberUpdatedState(onTextUpdated)
     val latestOnBeforeStart by rememberUpdatedState(onBeforeStart)
 
     var isDictating by remember { mutableStateOf(false) }
     var usingCloudStt by remember { mutableStateOf(false) }
     var isTranscribing by remember { mutableStateOf(false) }
+    var rmsLevel by remember { mutableFloatStateOf(0f) }
+    var speechDetected by remember { mutableStateOf(false) }
+
+    var startCloudJob by remember { mutableStateOf<Job?>(null) }
+    var vadPollJob by remember { mutableStateOf<Job?>(null) }
     var transcribeJob by remember { mutableStateOf<Job?>(null) }
+    var stopWatchdogJob by remember { mutableStateOf<Job?>(null) }
+    var activeVad by remember { mutableStateOf<VoiceActivityDetector?>(null) }
+    var dictationBaseText by remember { mutableStateOf("") }
 
     fun mergeText(existing: String, addition: String): String =
         listOf(existing.trim(), addition.trim()).filter { it.isNotEmpty() }.joinToString(" ")
 
-    fun startCloudDictation() {
-        if (latestTranscribe == null) {
-            Toast.makeText(context, "التعرف على الصوت غير متوفر على هذا الجهاز.", Toast.LENGTH_SHORT).show()
-            isDictating = false
-            return
-        }
-        audioRecorder.start().fold(
-            onSuccess = {
-                usingCloudStt = true
-                isDictating = true
-            },
-            onFailure = {
-                Toast.makeText(context, "تعذّر بدء تسجيل الميكروفون.", Toast.LENGTH_SHORT).show()
-                isDictating = false
-                usingCloudStt = false
-            }
-        )
-    }
-
-    fun stopAndTranscribe() {
+    fun stopAndTranscribe(manualStop: Boolean) {
+        startCloudJob?.cancel()
+        startCloudJob = null
+        vadPollJob?.cancel()
+        vadPollJob = null
         if (usingCloudStt) {
             isDictating = false
             usingCloudStt = false
-            val transcriber = latestTranscribe ?: run {
+            rmsLevel = 0f
+            speechDetected = false
+            val vadSnapshot = activeVad
+            activeVad = null
+            val streamFn = latestTranscribeStream
+            val plainFn = latestTranscribe
+            if (streamFn == null && plainFn == null) {
                 audioRecorder.cancel()
                 return
             }
+            val baseText = dictationBaseText
             isTranscribing = true
             transcribeJob?.cancel()
             transcribeJob = scope.launch {
@@ -115,10 +126,24 @@ fun rememberInlineDictationState(
                         Toast.makeText(context, "التسجيل قصير جداً، حاول مجدداً.", Toast.LENGTH_SHORT).show()
                         return@launch
                     }
-                    transcriber(b64).fold(
-                        onSuccess = { spoken ->
-                            if (spoken.isNotBlank()) {
-                                latestOnTextUpdated(mergeText(latestTextProvider(), spoken))
+                    if (!manualStop && vadSnapshot != null && !vadSnapshot.hasMeaningfulSpeech()) {
+                        return@launch
+                    }
+                    val result = if (streamFn != null) {
+                        streamFn(b64) { partial ->
+                            val cleanPartial = AlgerianDialectGuide.normalizeAsrTranscript(partial)
+                            if (cleanPartial.isNotBlank()) {
+                                latestOnTextUpdated(mergeText(baseText, cleanPartial))
+                            }
+                        }
+                    } else {
+                        plainFn!!.invoke(b64)
+                    }
+                    result.fold(
+                        onSuccess = { rawSpoken ->
+                            val spoken = AlgerianDialectGuide.normalizeAsrTranscript(rawSpoken)
+                            if (!AlgerianDialectGuide.isLowQualityTranscript(spoken)) {
+                                latestOnTextUpdated(mergeText(baseText, spoken))
                             } else {
                                 Toast.makeText(context, "لم يتم التقاط كلام واضح.", Toast.LENGTH_SHORT).show()
                             }
@@ -136,41 +161,139 @@ fun rememberInlineDictationState(
                 }
             }
         } else {
+            val baseText = dictationBaseText
             speechHelper.stopListening()
             isDictating = false
+            rmsLevel = 0f
+            speechDetected = false
+            stopWatchdogJob?.cancel()
+            stopWatchdogJob = scope.launch {
+                delay(1_200L)
+                val fallback = speechHelper.latestPartialTranscript()
+                if (!AlgerianDialectGuide.isLowQualityTranscript(fallback)) {
+                    latestOnTextUpdated(mergeText(baseText, fallback))
+                    speechHelper.cancel()
+                }
+            }
+        }
+    }
+
+    fun startCloudDictation() {
+        if (latestTranscribeStream == null && latestTranscribe == null) {
+            Toast.makeText(context, "التعرف على الصوت غير متوفر على هذا الجهاز.", Toast.LENGTH_SHORT).show()
+            isDictating = false
+            return
+        }
+        dictationBaseText = latestTextProvider()
+        usingCloudStt = true
+        isDictating = true
+        rmsLevel = 0f
+        speechDetected = false
+        startCloudJob?.cancel()
+        startCloudJob = scope.launch {
+            audioRecorder.startAsync().fold(
+                onSuccess = {
+                    val vad = VoiceActivityDetector(isConversationMode = false, stepMs = 50L)
+                    activeVad = vad
+                    vadPollJob?.cancel()
+                    vadPollJob = scope.launch {
+                        while (isActive && isDictating && usingCloudStt && audioRecorder.isRecording) {
+                            val frame = vad.processFrame(audioRecorder.readAmplitudeLevel())
+                            rmsLevel = frame.visualLevel
+                            speechDetected = frame.speechDetected
+                            when (frame.action) {
+                                VoiceActivityDetector.Action.END_OF_SPEECH -> {
+                                    stopAndTranscribe(manualStop = false)
+                                    break
+                                }
+                                VoiceActivityDetector.Action.TIMEOUT_NO_SPEECH -> {
+                                    isDictating = false
+                                    usingCloudStt = false
+                                    rmsLevel = 0f
+                                    speechDetected = false
+                                    activeVad = null
+                                    audioRecorder.cancel()
+                                    break
+                                }
+                                VoiceActivityDetector.Action.CONTINUE -> Unit
+                            }
+                            delay(50L)
+                        }
+                    }
+                },
+                onFailure = {
+                    Toast.makeText(context, "تعذّر بدء تسجيل الميكروفون.", Toast.LENGTH_SHORT).show()
+                    isDictating = false
+                    usingCloudStt = false
+                    rmsLevel = 0f
+                    speechDetected = false
+                    activeVad = null
+                }
+            )
         }
     }
 
     fun cancel() {
+        startCloudJob?.cancel()
+        startCloudJob = null
+        vadPollJob?.cancel()
+        vadPollJob = null
         transcribeJob?.cancel()
         transcribeJob = null
+        stopWatchdogJob?.cancel()
+        stopWatchdogJob = null
+        activeVad = null
         speechHelper.cancel()
         audioRecorder.cancel()
         isDictating = false
         usingCloudStt = false
         isTranscribing = false
+        rmsLevel = 0f
+        speechDetected = false
     }
 
     fun startAfterPermissionGranted() {
         latestOnBeforeStart()
-        val useCloud = (latestPreferCloud || !speechHelper.isAvailable()) && latestTranscribe != null
+        val hasCloud = latestTranscribeStream != null || latestTranscribe != null
+        val useCloud = (latestPreferCloud || !speechHelper.isAvailable()) && hasCloud
         if (useCloud) {
             startCloudDictation()
         } else {
             val baseText = latestTextProvider()
+            dictationBaseText = baseText
             usingCloudStt = false
             isDictating = true
+            rmsLevel = 0f
+            speechDetected = false
             speechHelper.startListening(
+                isConversationMode = false,
+                onBeginningOfSpeech = { speechDetected = true },
+                onRmsChanged = { rms -> rmsLevel = rms },
                 onResult = { spoken ->
-                    latestOnTextUpdated(mergeText(baseText, spoken))
+                    stopWatchdogJob?.cancel()
+                    stopWatchdogJob = null
+                    val clean = AlgerianDialectGuide.normalizeAsrTranscript(spoken)
+                    if (clean.isNotBlank()) {
+                        latestOnTextUpdated(mergeText(baseText, clean))
+                    }
                     isDictating = false
+                    rmsLevel = 0f
+                    speechDetected = false
                 },
                 onPartialResult = { partial ->
+                    speechDetected = true
                     latestOnTextUpdated(mergeText(baseText, partial))
                 },
-                onEndOfSpeech = { isDictating = false },
-                onError = { msg ->
+                onEndOfSpeech = {
                     isDictating = false
+                    rmsLevel = 0f
+                },
+                onError = { msg ->
+                    stopWatchdogJob?.cancel()
+                    stopWatchdogJob = null
+                    isDictating = false
+                    rmsLevel = 0f
+                    speechDetected = false
                     Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
                 },
                 onUnavailable = { startCloudDictation() }
@@ -190,7 +313,10 @@ fun rememberInlineDictationState(
 
     DisposableEffect(speechHelper, audioRecorder) {
         onDispose {
+            startCloudJob?.cancel()
+            vadPollJob?.cancel()
             transcribeJob?.cancel()
+            stopWatchdogJob?.cancel()
             speechHelper.destroy()
             audioRecorder.cancel()
         }
@@ -199,10 +325,13 @@ fun rememberInlineDictationState(
     return InlineDictationState(
         isDictating = isDictating,
         isTranscribing = isTranscribing,
+        rmsLevel = rmsLevel,
+        speechDetected = speechDetected,
+        usingCloudStt = usingCloudStt,
         toggle = {
             if (isTranscribing) return@InlineDictationState
             if (isDictating) {
-                stopAndTranscribe()
+                stopAndTranscribe(manualStop = true)
             } else if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
                 startAfterPermissionGranted()
             } else {
